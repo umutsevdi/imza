@@ -86,6 +86,17 @@ struct McpModal { };
 
 struct PermissionsModal { };
 
+// First-launch import from another tool. The sources are what detection
+// found; the view re-parses the chosen one at commit time, so the payload
+// carries no file state.
+struct MigrateModal {
+    struct Source {
+        std::string id;
+        std::string label;
+    };
+    std::vector<Source> sources;
+};
+
 struct UsageModal { };
 
 struct SkillsModal {
@@ -104,7 +115,7 @@ struct SkillsModal {
 
 using ModalPayload = std::variant<std::monostate, ViewerModal, PermissionPrompt,
     QuestionForm, ConnectModal, SessionsModal, SkillsModal, McpModal,
-    PermissionsModal, UsageModal, CommitModal>;
+    PermissionsModal, UsageModal, CommitModal, MigrateModal>;
 
 struct CommitResult {
     std::string message;

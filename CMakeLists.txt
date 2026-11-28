@@ -268,6 +268,7 @@ add_library(imza_foundation
     src/platform/console_mode.cpp
     src/platform/file_lock.cpp
     src/platform/json_file.cpp
+    src/platform/migration.cpp
     src/platform/process.cpp
     src/platform/update.cpp
     src/providers/catalog.cpp
@@ -407,6 +408,7 @@ add_library(imza_ui
     src/ui/modals/commit.cpp
     src/ui/modals/connect.cpp
     src/ui/modals/mcp.cpp
+    src/ui/modals/migrate.cpp
     src/ui/modals/permissions.cpp
     src/ui/modals/signin.cpp
     src/ui/modals/sessions.cpp

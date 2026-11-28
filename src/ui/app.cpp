@@ -2,6 +2,7 @@
 #include "conversation/persistence.h"
 #include "platform/clipboard.h"
 #include "platform/command_runner.h"
+#include "platform/migration.h"
 #include "runtime/main_thread_queue.h"
 #include "tools/skills.h"
 #include "ui/frame_pulse.h"
@@ -690,6 +691,21 @@ namespace {
         bool _modal_was_open = false;
     };
 
+    // The import wizard belongs to a fresh install: no config document yet,
+    // or one without any provider. A source is still required; with none
+    // found the connect prompt opens directly.
+    bool migration_wizard_due(const ApplicationState& state,
+        const std::vector<MigrationSource>& sources)
+    {
+        std::error_code ec;
+        const bool first_run
+            = !std::filesystem::exists(config_path(), ec) || ec;
+        if (!first_run && !state.providers->config().providers.empty()) {
+            return false;
+        }
+        return !sources.empty();
+    }
+
 } // namespace
 
 ftxui::Component make_repl_root(
@@ -730,7 +746,14 @@ int run_repl(std::shared_ptr<ApplicationState> state)
     state->providers->ensure_catalog_fresh();
     state->environment->check_for_updates(
         IMZA_VERSION, state->config->snapshot()->preferences.update_checks);
-    if (state->providers->config().providers.empty()) {
+    const std::vector<MigrationSource> sources = migration_sources();
+    if (migration_wizard_due(*state, sources)) {
+        MigrateModal wizard;
+        for (const MigrationSource& source : sources) {
+            wizard.sources.push_back({ source.id, source.label });
+        }
+        imza::enqueue_user_modal(*state, std::move(wizard));
+    } else if (state->providers->config().providers.empty()) {
         imza::enqueue_user_modal(
             *state, ConnectModal { ConnectModal::Entry::MANAGE });
     }

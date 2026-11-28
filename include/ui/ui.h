@@ -653,6 +653,9 @@ ftxui::Component make_sessions(std::shared_ptr<ApplicationState> state);
 ftxui::Component make_usage(std::shared_ptr<ApplicationState> state);
 ftxui::Component make_commit(std::shared_ptr<ApplicationState> state);
 ftxui::Component make_skills(std::shared_ptr<ApplicationState> state);
+// First-launch import wizard: pick a detected source, then show what landed.
+ftxui::Component make_migrate(
+    std::shared_ptr<ApplicationState> state, const MigrateModal& modal);
 ftxui::Component make_modal(std::shared_ptr<ApplicationState> state);
 // Sidechat column: owns its chat pane, modal host, focus state, and mouse
 // box. `on_focus` fires when the pane gains or loses attention; `status`

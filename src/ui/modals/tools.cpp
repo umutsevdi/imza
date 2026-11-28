@@ -322,6 +322,12 @@ namespace {
                     && _body->OnEvent(event)) {
                     return true;
                 }
+                // The import wizard hands over to the connect prompt when it
+                // closes on a machine still without a provider.
+                if (std::holds_alternative<MigrateModal>(*payload) && _body
+                    && _body->OnEvent(event)) {
+                    return true;
+                }
                 if (std::holds_alternative<PermissionPrompt>(*payload)
                     && _tool_phase == ToolPhase::REASON) {
                     _set_tool_phase(ToolPhase::DECIDE);
@@ -397,6 +403,15 @@ namespace {
         void _ensure_built(const Session& st, const ModalPayload& payload)
         {
             if (_built && _serial == st.modal_serial()) {
+                return;
+            }
+            // The wizard's step is view state, and committing an import bumps
+            // the serial (model fetches publish); rebuilding would drop the
+            // user back on the choose step. The other payloads re-read their
+            // data from the payload and survive a rebuild.
+            if (_built && std::holds_alternative<MigrateModal>(payload)
+                && std::holds_alternative<MigrateModal>(st.modal())) {
+                _serial = st.modal_serial();
                 return;
             }
             _built  = true;
@@ -547,6 +562,11 @@ namespace {
         void _build(const CommitModal&) { _body = make_commit(_state); }
 
         void _build(const SkillsModal&) { _body = make_skills(_state); }
+
+        void _build(const MigrateModal& modal)
+        {
+            _body = make_migrate(_state, modal);
+        }
 
         void _build(const McpModal&) { _body = make_mcp(_state); }
 

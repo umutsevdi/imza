@@ -8,6 +8,14 @@ ISSUES & SUPPORT: <https://github.com/umutsevdi/imza/issues>
 
 CHANGELOG
 -------------------------------------------------------------------------------
+0.8.1 - Unreleased
+-------------------------------------------------------------------------------
+- Coming from OpenCode or Codex? On first launch Imza offers to import
+their provider connections, MCP servers and instruction files in one go;
+API keys land in your keychain, and a Codex ChatGPT login carries over as a
+working subscription connection.
+
+-------------------------------------------------------------------------------
 0.8.0 - 2026-11-28
 -------------------------------------------------------------------------------
 - Old sessions can now be cleaned up automatically: set
