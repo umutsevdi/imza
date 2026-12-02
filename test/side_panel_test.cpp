@@ -7,6 +7,7 @@
 
 #include <doctest/doctest.h>
 
+#include "app/flows.h"
 #include "loopback_mcp_server.h"
 #include "platform/command_runner.h"
 #include "runtime/mcp_subsystem.h"
@@ -464,4 +465,52 @@ TEST_CASE("clicking the permissions row opens a read-only viewer modal")
     CHECK(viewer->title == "Permissions");
     CHECK(viewer->lang == "md");
     CHECK(viewer->content.find(outside.string()) != std::string::npos);
+}
+TEST_CASE("subagents widget lists live tasks and restored chats")
+{
+    auto state = imza::test::make_test_state();
+    auto panel = imza::make_side_panel(
+        state,
+        [] { return imza::LayoutCtx { imza::LayoutCtx::Kind::WIDE, 120, 40 }; },
+        [] { return imza::WorkflowPhase::PLAN; }, [](imza::WorkflowPhase) { });
+
+    const std::string empty = imza::test::to_text(panel->Render(), 120, 40);
+    CHECK(empty.find("Subagents") == std::string::npos);
+
+    // A finished agent stays listed with its label and opens its chat.
+    auto handle = state->subagents->start(
+        "inspect", "model", "low", true,
+        [](std::stop_token) {
+            return imza::SubagentResult { imza::Status::OK, "report body" };
+        },
+        { }, { }, "Agent 1 (research)");
+    handle.completion.wait();
+
+    const std::string out = imza::test::to_text(panel->Render(), 120, 40);
+    CHECK(out.find("Subagents") != std::string::npos);
+    CHECK(out.find("Agent 1 (research)") != std::string::npos);
+    CHECK(out.find("report body") == std::string::npos);
+
+    REQUIRE(imza::test::click_label(panel, "Agent 1 (research)", 120, 40));
+    const imza::ModalPayload payload = state->session->modal();
+    const auto* viewer               = std::get_if<imza::ViewerModal>(&payload);
+    REQUIRE(viewer != nullptr);
+    CHECK(viewer->title == "Agent 1 (research)");
+    CHECK(viewer->content.find("report body") != std::string::npos);
+    imza::close_modal(*state);
+
+    // Restored-session fallback: a state whose subsystem holds no tasks
+    // renders the persisted chats on tool calls as rows.
+    auto restored_state = imza::test::make_test_state();
+    imza::ToolCall tool;
+    tool.name = "lua";
+    tool.subagent_chats.push_back({ "Agent 2 (build)", "restored transcript" });
+    restored_state->session->append_item(std::move(tool));
+    auto restored_panel = imza::make_side_panel(
+        restored_state,
+        [] { return imza::LayoutCtx { imza::LayoutCtx::Kind::WIDE, 120, 40 }; },
+        [] { return imza::WorkflowPhase::PLAN; }, [](imza::WorkflowPhase) { });
+    const std::string restored
+        = imza::test::to_text(restored_panel->Render(), 120, 40);
+    CHECK(restored.find("Agent 2 (build)") != std::string::npos);
 }

@@ -63,6 +63,10 @@ struct LuaRunContext {
     // Borrowed; set by the driver before any binding can run, so
     // binding code never null-checks it.
     const LuaHost* host = nullptr;
+    // The lua tool call this script runs under. The subagent bindings
+    // attach their live cards and transcripts to it, so a later turn
+    // renders them beside the call that produced them.
+    const ToolCallRequest* request = nullptr;
     // Dotted catalog path of the binding executing right now, set by the
     // registration trampoline. The gate logs under it, so the dispatch-log
     // vocabulary is the model-facing one by construction.
@@ -190,5 +194,6 @@ const LuaModule& plan_module();
 const LuaModule& build_module();
 const LuaModule& mcp_module();
 const LuaModule& bg_module();
+const LuaModule& subagent_module();
 
 } // namespace imza

@@ -66,9 +66,8 @@ struct ApplicationState {
     std::unique_ptr<LuaState> lua_state;
     std::unique_ptr<TurnRunner> runner;
     std::unique_ptr<Delegation> delegation;
-    // Lazy accessor the subagent tool uses to reach this state's
-    // delegation; wire() fills it once the delegation exists.
-    SubagentDeps subagent_deps;
+    // Only the root may spawn agents; a child's imza.subagent is disabled.
+    bool can_delegate = false;
 
     // Sidechat pane, declared last so it dies before the components it shares.
     std::shared_ptr<ApplicationState> sidechat;

@@ -14,42 +14,6 @@ namespace imza {
 
 namespace {
 
-    std::string subagent_args(const ToolCall& call)
-    {
-        const JsonValue parsed = parse_json(call.args);
-        const JsonValue* tasks = find_member(parsed, "tasks");
-        if (!parsed.is_object() || tasks == nullptr || !tasks->is_array()) {
-            return call.args;
-        }
-        int research_count = 0;
-        int build_count    = 0;
-        for (const JsonValue& task : tasks->get<JsonValue::array_t>()) {
-            const JsonValue* mode = find_member(task, "mode");
-            if (!task.is_object() || mode == nullptr || !mode->is_string()) {
-                continue;
-            }
-            const std::string value = mode->as<std::string>();
-            if (value == "research") {
-                ++research_count;
-            }
-            if (value == "build") {
-                ++build_count;
-            }
-        }
-        std::string summary;
-        if (research_count > 0) {
-            summary = std::to_string(research_count) + " research";
-        }
-        if (build_count > 0) {
-            if (!summary.empty()) {
-                summary += ", ";
-            }
-            summary += std::to_string(build_count)
-                + (build_count == 1 ? " builder" : " builders");
-        }
-        return summary;
-    }
-
     // Blockquote alert: renders bold red via the markdown sink's [!ERROR].
     std::string quoted_error(const std::string& text)
     {
@@ -80,23 +44,27 @@ namespace {
         { "read", "reads" },
         { "edit", "edits" },
         { "command", "commands" },
+        { "wait", "waits" },
         { "plan", "plans" },
         { "ask", "asks" },
         { "canvas", "canvases" },
         { "mcp call", "mcp calls" },
+        { "delegation", "delegations" },
     };
     constexpr std::size_t BUCKET_COUNT
         = sizeof(BUCKET_ORDER) / sizeof(BUCKET_ORDER[0]);
-    constexpr std::size_t FIXED_BUCKETS = 4;
+    constexpr std::size_t FIXED_BUCKETS = 5;
 
-    constexpr std::size_t SEARCH  = 0;
-    constexpr std::size_t READ    = 1;
-    constexpr std::size_t EDIT    = 2;
-    constexpr std::size_t COMMAND = 3;
-    constexpr std::size_t PLAN    = 4;
-    constexpr std::size_t ASK     = 5;
-    constexpr std::size_t CANVAS  = 6;
-    constexpr std::size_t MCP     = 7;
+    constexpr std::size_t SEARCH   = 0;
+    constexpr std::size_t READ     = 1;
+    constexpr std::size_t EDIT     = 2;
+    constexpr std::size_t COMMAND  = 3;
+    constexpr std::size_t WAIT     = 4;
+    constexpr std::size_t PLAN     = 5;
+    constexpr std::size_t ASK      = 6;
+    constexpr std::size_t CANVAS   = 7;
+    constexpr std::size_t MCP      = 8;
+    constexpr std::size_t DELEGATE = 9;
 
     struct BindingBucket {
         std::string_view binding;
@@ -120,9 +88,15 @@ namespace {
         { "fs.move", EDIT },
         { "shell", COMMAND },
         { "bg.shell", COMMAND },
+        { "bg.stop", COMMAND },
+        { "sleep", WAIT },
+        { "bg.wait", WAIT },
+        { "subagent.create", DELEGATE },
+        { "subagent.read", READ },
         { "plan.get", PLAN },
         { "plan.create", PLAN },
         { "plan.edit", PLAN },
+        { "build.decision", PLAN },
         { "ask", ASK },
         { "canvas.line", CANVAS },
         { "canvas.bar", CANVAS },
@@ -205,9 +179,6 @@ std::string tool_call_head(const ToolCall& call)
         (void)json_parse_checked(call.args, parsed);
         return parsed.name.empty() ? "Load Skill" : "Load Skill " + parsed.name;
     }
-    if (call.name == "subagent") {
-        return tool_display_name(call.name);
-    }
     if (call.name == "load_mcp") {
         LoadMcpToolArgs parsed;
         (void)json_parse_checked(call.args, parsed);
@@ -237,9 +208,6 @@ std::string tool_header_args(const ToolCall& call)
         SkillToolArgs parsed;
         (void)json_parse_checked(call.args, parsed);
         return parsed.name;
-    }
-    if (call.name == "subagent") {
-        return subagent_args(call);
     }
     if (call.name == "load_mcp") {
         LoadMcpToolArgs parsed;

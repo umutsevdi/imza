@@ -277,13 +277,16 @@ namespace {
         }
         const std::string& command = args.command;
         const long timeout         = args.timeout;
+        const std::string stdin_data
+            = opt_string(L, 5).value_or(std::string { });
 
         // The command blocks the VM in a C call, during which the
         // instruction hook cannot fire; credit the elapsed wall clock back
         // to the compute budget so a long command does not kill the script.
         const auto started = std::chrono::steady_clock::now();
         CommandResult r    = run_command(command, std::chrono::seconds(timeout),
-            fs::path(args.run_dir), { }, StderrCapture::MERGE, args.run_env);
+            fs::path(args.run_dir), stdin_data, StderrCapture::MERGE,
+            args.run_env);
         credit_deadline(*run_of(L), std::chrono::steady_clock::now() - started);
 
         const char* status = r.timed_out      ? "TIMEOUT"
@@ -397,13 +400,15 @@ Throws when dismissed by the user; unavailable in unattended runs.)desc",
             "shell",
             binding_shell,
             R"desc((command: string, timeout?: integer=10, workspace?: string,
-env?: table<string, string>) returns ShellResult, throws
+env?: table<string, string>, stdin?: string) returns ShellResult, throws
 Runs a single external command and returns a result table:
 `output` (captured output, capped at 64 KB), `code` (exit code; -1 on timeout or spawn failure), and `status` (shell result enum).
 Check status rather than code, and never branch on nil: a non-zero exit is a normal ERROR result, not a failed call.
 Throws on bad arguments, chains or pipelines (compose results in Lua instead), and permission denial.
 `workspace` is the directory the command runs in. `env` maps variable
-names to values, merged over the inherited environment.)desc",
+names to values, merged over the inherited environment. `stdin` is written
+to the command's standard input before it is closed, so a filter or a
+program that reads one line can be driven without a pipe.)desc",
             LuaCapability::SHELL,
             "shell: shell access is disabled for this run",
         },

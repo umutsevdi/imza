@@ -367,6 +367,7 @@ add_library(imza_execution
     src/tools/bindings/build.cpp
     src/tools/bindings/web.cpp
     src/tools/bindings/mcp.cpp
+    src/tools/bindings/subagent.cpp
     src/turn/delegation.cpp
     src/turn/prompt_store.cpp
     src/turn/stream_updates.cpp

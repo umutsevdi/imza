@@ -84,26 +84,6 @@ TEST_CASE("agent shell approval alerts when input is required")
     REQUIRE(alerts.size() == 2);
     CHECK(alerts.back() == "Imza finished");
 }
-TEST_CASE("subagent titles prefer stored chats and fall back to arguments")
-{
-    AgentEnv env;
-    imza::ToolCall call;
-    call.name = "subagent";
-    call.args = R"({"tasks":[{"mode":"research","prompt":"a"},)"
-                R"({"mode":"build","prompt":"b"},{"prompt":"c"}]})";
-    CHECK(
-        env.state->delegation->subagent_title(call, 0) == "Agent 1 (research)");
-    CHECK(env.state->delegation->subagent_title(call, 1) == "Agent 2 (build)");
-    // A task without a recorded mode, and one past the argument list,
-    // keep the plain numbering.
-    CHECK(env.state->delegation->subagent_title(call, 2) == "Agent 3");
-    CHECK(env.state->delegation->subagent_title(call, 9) == "Agent 10");
-
-    call.subagent_chats.push_back(
-        imza::SubagentChat { "Stored", "transcript" });
-    CHECK(env.state->delegation->subagent_title(call, 0) == "Stored");
-}
-
 TEST_CASE("plan mode rejects mutating file operations at the gate")
 {
     AgentEnv env;
@@ -143,8 +123,13 @@ TEST_CASE("subagent tool captures two concurrent agents separately")
             ? std::string { }
             : req.messages.back().content;
         if (last.starts_with("delegate two")) {
-            cb(imza::make_tool_call_event({ "subagent",
-                R"({"tasks":[{"mode":"research","prompt":"alpha"},{"mode":"research","prompt":"beta"}]})",
+            imza::JsonValue args = imza::JsonValue::object_t { };
+            args.get<imza::JsonValue::object_t>()["script"] = imza::JsonValue(
+                "local hs = imza.subagent.create({ { mode = 'research', "
+                "prompt = 'alpha' }, { mode = 'research', prompt = "
+                "'beta' } })\n"
+                "imza.subagent.read(hs, -1)\n");
+            cb(imza::make_tool_call_event({ "lua", imza::json_dump(args),
                 "delegate two checks", "delegate-2" }));
         } else if (last.starts_with("alpha")) {
             std::this_thread::sleep_for(std::chrono::milliseconds(30));
@@ -164,8 +149,6 @@ TEST_CASE("subagent tool captures two concurrent agents separately")
     }));
     const imza::ToolCall& call = *env.pending_tool();
     REQUIRE(call.result.has_value());
-    CHECK(call.result->text.find("alpha report") != std::string::npos);
-    CHECK(call.result->text.find("beta report") != std::string::npos);
     REQUIRE(call.subagent_chats.size() == 2);
     CHECK(call.subagent_chats[0].transcript.find("alpha report")
         != std::string::npos);
@@ -175,27 +158,7 @@ TEST_CASE("subagent tool captures two concurrent agents separately")
         != std::string::npos);
     CHECK(call.subagent_chats[1].transcript.find("alpha report")
         == std::string::npos);
-    const imza::SubagentChat first
-        = env.state->delegation->subagent_chat(call, 0);
-    const imza::SubagentChat second
-        = env.state->delegation->subagent_chat(call, 1);
-    CHECK(first.title == "Agent 1 (research)");
-    CHECK(second.title == "Agent 2 (research)");
-    CHECK(first.transcript != second.transcript);
-
-    auto chat = imza::make_chat(env.state,
-        [] { return imza::LayoutCtx { imza::LayoutCtx::Kind::WIDE, 100 }; });
-
-    REQUIRE(imza::test::click_label(chat, "View Agent 1", 120, 50));
-    REQUIRE(std::holds_alternative<imza::ViewerModal>(env.session->modal()));
-    CHECK(std::get<imza::ViewerModal>(env.session->modal()).title
-        == "Agent 1 (research)");
-    imza::close_modal(*env.state);
-    REQUIRE(imza::test::click_label(chat, "View Agent 2", 120, 50));
-    REQUIRE(std::holds_alternative<imza::ViewerModal>(env.session->modal()));
-    CHECK(std::get<imza::ViewerModal>(env.session->modal()).title
-        == "Agent 2 (research)");
-    imza::close_modal(*env.state);
+    CHECK(call.subagent_ids.size() == 2);
 }
 
 TEST_CASE("delegated-agent approvals surface through the main modal queue")
@@ -213,8 +176,12 @@ TEST_CASE("delegated-agent approvals surface through the main modal queue")
                 return message.type == imza::Message::Type::TOOL;
             });
         if (!child && !has_tool_result) {
-            cb(imza::make_tool_call_event({ "subagent",
-                R"({"tasks":[{"mode":"research","prompt":"inspect"}]})",
+            imza::JsonValue args = imza::JsonValue::object_t { };
+            args.get<imza::JsonValue::object_t>()["script"] = imza::JsonValue(
+                "local h = imza.subagent.create({ { mode = 'research', "
+                "prompt = 'inspect' } })\n"
+                "imza.subagent.read(h, -1)\n");
+            cb(imza::make_tool_call_event({ "lua", imza::json_dump(args),
                 "delegate inspection", "delegate-1" }));
         } else if (child && !has_tool_result) {
             cb(imza::make_tool_call_event({ "lua",
@@ -231,7 +198,7 @@ TEST_CASE("delegated-agent approvals surface through the main modal queue")
     imza::submit(*env.state, "delegate");
     REQUIRE(env.pump.wait_for([&] { return showing_tool_ask(*env.session); }));
     const auto request = std::get<imza::PermissionPrompt>(env.session->modal());
-    CHECK(request.description.find("research") != std::string::npos);
+    CHECK(request.name.find("shell") != std::string::npos);
     imza::resolve_modal(
         *env.state, imza::ToolVerdict { imza::ToolDecision::ACCEPT_ONCE, "" });
     REQUIRE(env.pump.wait_for([&] {
@@ -240,7 +207,9 @@ TEST_CASE("delegated-agent approvals surface through the main modal queue")
     const imza::ToolCall* call = env.pending_tool();
     REQUIRE(call != nullptr);
     REQUIRE(call->result.has_value());
-    CHECK(call->result->text.find("child approved") != std::string::npos);
+    REQUIRE(call->subagent_chats.size() == 1);
+    CHECK(call->subagent_chats[0].transcript.find("child approved")
+        != std::string::npos);
 }
 
 TEST_CASE("subagent failure reports preserve the last completed tool output")
@@ -258,8 +227,12 @@ TEST_CASE("subagent failure reports preserve the last completed tool output")
                 return message.type == imza::Message::Type::TOOL;
             });
         if (!child && !has_tool_result) {
-            cb(imza::make_tool_call_event({ "subagent",
-                R"({"tasks":[{"mode":"research","prompt":"failing child"}]})",
+            imza::JsonValue args = imza::JsonValue::object_t { };
+            args.get<imza::JsonValue::object_t>()["script"] = imza::JsonValue(
+                "local h = imza.subagent.create({ { mode = 'research', "
+                "prompt = 'failing child' } })\n"
+                "imza.subagent.read(h, -1)\n");
+            cb(imza::make_tool_call_event({ "lua", imza::json_dump(args),
                 "delegate failing child", "delegate-failure" }));
         } else if (child && !has_tool_result) {
             cb(imza::make_tool_call_event({ "lua",
@@ -284,10 +257,6 @@ TEST_CASE("subagent failure reports preserve the last completed tool output")
     }));
     const imza::ToolCall& call = *env.pending_tool();
     REQUIRE(call.result.has_value());
-    CHECK(call.result->text.find("Failed: API error") != std::string::npos);
-    CHECK(call.result->text.find("Last completed tool output")
-        != std::string::npos);
-    CHECK(call.result->text.find("child-output") != std::string::npos);
     REQUIRE(call.subagent_chats.size() == 1);
     CHECK(call.subagent_chats[0].transcript.find("child-output")
         != std::string::npos);
@@ -296,19 +265,22 @@ TEST_CASE("subagent failure reports preserve the last completed tool output")
 TEST_CASE("subagent tool rejects build tasks while main agent is planning")
 {
     AgentEnv env;
-    env.stream
-        = [](const imza::ChatRequest& req, const imza::StreamCallback& cb) {
-              if (!req.messages.empty()
-                  && req.messages.back().content.starts_with("delegate")) {
-                  cb(imza::make_tool_call_event({ "subagent",
-                      R"({"tasks":[{"mode":"build","prompt":"change it"}]})",
-                      "delegate change", "delegate-1" }));
-              } else {
-                  cb(imza::make_delta_event("main complete"));
-              }
-              cb(imza::make_done_event());
-              return imza::Status::OK;
-          };
+    env.stream = [](const imza::ChatRequest& req,
+                     const imza::StreamCallback& cb) {
+        if (!req.messages.empty()
+            && req.messages.back().content.starts_with("delegate")) {
+            imza::JsonValue args = imza::JsonValue::object_t { };
+            args.get<imza::JsonValue::object_t>()["script"] = imza::JsonValue(
+                "imza.subagent.create({ { mode = 'build', prompt = "
+                "'change it' } })");
+            cb(imza::make_tool_call_event({ "lua", imza::json_dump(args),
+                "delegate change", "delegate-1" }));
+        } else {
+            cb(imza::make_delta_event("main complete"));
+        }
+        cb(imza::make_done_event());
+        return imza::Status::OK;
+    };
 
     imza::submit(*env.state, "delegate");
     const bool finished = env.pump.wait_for([&] {
@@ -318,7 +290,7 @@ TEST_CASE("subagent tool rejects build tasks while main agent is planning")
     const imza::ToolCall* call = env.pending_tool();
     REQUIRE(call != nullptr);
     REQUIRE(call->result.has_value());
-    CHECK(call->result->kind == imza::ToolCall::Result::Kind::REJECT);
+    CHECK(call->result->kind == imza::ToolCall::Result::Kind::ERROR);
     CHECK(call->result->text.find("require main-agent build mode")
         != std::string::npos);
     CHECK(env.state->session->queue.size() == 0);

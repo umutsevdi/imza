@@ -180,7 +180,7 @@ namespace {
     // Imza works through one lua execution layer; the wire call is the
     // whole run. While it is still planning, execute is the honest
     // placeholder for what the script will do.
-    ToolKind classify(std::string_view name, bool planning)
+    ToolKind classify(std::string_view name, bool planning, bool delegated)
     {
         if (name == "load_skill") {
             return ToolKind::THINK;
@@ -191,10 +191,10 @@ namespace {
         if (name == "load_mcp") {
             return ToolKind::FETCH;
         }
-        if (name == "subagent") {
-            return ToolKind::THINK;
-        }
         if (name == "lua") {
+            if (delegated) {
+                return ToolKind::THINK;
+            }
             return planning ? ToolKind::EXECUTE : ToolKind::OTHER;
         }
         return ToolKind::OTHER;
@@ -204,7 +204,10 @@ namespace {
 
 ToolKind tool_kind_for(std::string_view tool_name, const ToolCall& call)
 {
-    return classify(tool_name, call.phase == ToolCall::Phase::PLANNING);
+    const bool delegated
+        = !call.subagent_ids.empty() || !call.subagent_chats.empty();
+    return classify(
+        tool_name, call.phase == ToolCall::Phase::PLANNING, delegated);
 }
 
 std::string_view tool_kind_name(ToolKind kind)

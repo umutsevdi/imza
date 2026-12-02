@@ -126,6 +126,12 @@ struct Attachment {
     }
 };
 
+struct BackgroundProcessStatus {
+    int exit_code  = -1;
+    bool timed_out = false;
+    bool running   = true;
+};
+
 // Usage totals for one provider/model pair within a session.
 struct UsageModelRow {
     std::string provider;

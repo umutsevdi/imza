@@ -65,9 +65,6 @@ std::vector<ToolSpec> tool_specs(std::span<const Tool> tools);
 ToolOutput dispatch_tool(
     std::span<const Tool> tools, const ToolCallRequest& req);
 
-std::optional<std::string> validate_subagent_tool_arguments(
-    const SubagentToolArgs& arguments, bool allow_build);
-
 // Lazy accessors, like LuaHost: the roster is built before the
 // environment and session are wired. Skill policy is gated once upstream.
 class Session;
@@ -86,16 +83,9 @@ Tool make_skill_tool(SkillToolDeps deps = { });
 Tool make_load_tool(LuaState& state);
 Tool make_load_mcp_tool(McpToolDocsDeps deps = { });
 
-// Lazy accessor to the state's Delegation, filled by wire() once both
-// the runner and the delegation exist; empty means the roster carries no
-// delegation (children, sidechat).
-using SubagentDeps = std::function<Delegation*()>;
-
-Tool make_subagent_tool(SubagentDeps delegate = { });
-
-// Builds the model-facing roster: skill, load_mcp, subagent, and the lua
-// sandbox (see tools/lua.h for the LuaHost the lua tool is wired with).
+// Builds the model-facing roster. Delegation is the imza.subagent module
+// inside the lua sandbox, not a roster tool.
 std::vector<Tool> default_tools(LuaHost lua_host, SkillToolDeps skill_deps,
-    SubagentDeps subagent, LuaState& lua_state, McpToolDocsDeps mcp_docs = { });
+    LuaState& lua_state, McpToolDocsDeps mcp_docs = { });
 
 } // namespace imza

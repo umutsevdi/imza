@@ -15,62 +15,12 @@ namespace imza {
 
 namespace {
 
-    struct DelegatedTask {
-        Session::Mode mode = Session::Mode::PLAN;
-        SubagentRole role  = SubagentRole::RESEARCH;
-        std::string mode_name;
-        std::string prompt;
-    };
-
-    std::optional<std::vector<DelegatedTask>> parse_tasks(
-        const ToolCallRequest& req, Session::Mode main_mode, std::string& error)
-    {
-        SubagentToolArgs args;
-        if (json_parse_checked(req.args, args)) {
-            error = std::string(SUBAGENT_ARGS_ERROR);
-            return std::nullopt;
-        }
-        if (const auto validation = validate_subagent_tool_arguments(
-                args, main_mode == Session::Mode::BUILD)) {
-            error = *validation;
-            return std::nullopt;
-        }
-        std::vector<DelegatedTask> tasks;
-        tasks.reserve(args.tasks.size());
-        for (const auto& task : args.tasks) {
-            const std::string mode = to_lower(task.mode);
-            tasks.push_back(DelegatedTask {
-                mode == "build" ? Session::Mode::BUILD : Session::Mode::PLAN,
-                mode == "build" ? SubagentRole::BUILDER
-                                : SubagentRole::RESEARCH,
-                mode, task.prompt });
-        }
-        return tasks;
-    }
-
     std::string agent_label(std::size_t index, std::string_view mode_name)
     {
         std::string label = "Agent " + std::to_string(index + 1) + " (";
         label += mode_name;
         label += ")";
         return label;
-    }
-
-    std::string task_report(std::size_t index, const DelegatedTask& task,
-        const SubagentResult& result)
-    {
-        std::string output
-            = "## " + agent_label(index, task.mode_name) + "\n\n";
-        if (result.status != Status::OK) {
-            output += "Failed: " + error_text(result.status);
-            if (!result.output.empty()) {
-                output += "\n\n" + result.output;
-            }
-            return output;
-        }
-        output += result.output.empty() ? "Completed without a report."
-                                        : result.output;
-        return output;
     }
 
     std::string session_transcript(const Session& session)
@@ -168,33 +118,28 @@ void Delegation::submit_delegated(
     _runner.spawn(std::move(history), std::move(settings));
 }
 
-ToolOutput Delegation::run_subagents(const ToolCallRequest& req)
+std::vector<SubagentHandle> Delegation::spawn_subagents(
+    const std::vector<SubagentTaskRequest>& tasks, const ToolCallRequest& req)
 {
-    _state->subagents->prune_completed();
-    std::string validation_error;
-    const auto parsed
-        = parse_tasks(req, _state->session->mode(), validation_error);
-    if (!parsed) {
-        return tool_error(validation_error);
-    }
-
+    _state->subagents->supersede();
     std::vector<SubagentHandle> handles;
-    std::vector<std::shared_ptr<Session>> sessions;
-    handles.reserve(parsed->size());
-    sessions.reserve(parsed->size());
+    handles.reserve(tasks.size());
 
-    for (std::size_t index = 0; index < parsed->size(); ++index) {
-        const DelegatedTask& task = (*parsed)[index];
-        const auto selection = _state->providers->subagent_selection(task.role);
+    for (std::size_t index = 0; index < tasks.size(); ++index) {
+        const SubagentTaskRequest& task = tasks[index];
+        const std::string mode_name     = to_lower(task.mode);
+        const Session::Mode mode
+            = mode_name == "build" ? Session::Mode::BUILD : Session::Mode::PLAN;
+        const SubagentRole role = mode == Session::Mode::BUILD
+            ? SubagentRole::BUILDER
+            : SubagentRole::RESEARCH;
+        const auto selection    = _state->providers->subagent_selection(role);
         if (!selection) {
-            validation_error = "subagent: no model is available for agent "
-                + std::to_string(index + 1);
             break;
         }
-        const std::string label           = agent_label(index, task.mode_name);
+        const std::string label           = agent_label(index, mode_name);
         const ProviderSelection& selected = *selection;
         const std::string prompt          = task.prompt;
-        const Session::Mode mode          = task.mode;
         auto child_state                  = make_child_application_state(
             *_state, [](const std::function<void()>& action) { action(); },
             _runner.has_stream_override() ? _runner.stream_fn() : StreamFn { },
@@ -203,7 +148,6 @@ ToolOutput Delegation::run_subagents(const ToolCallRequest& req)
             },
             label);
         std::shared_ptr<Session> child_session = child_state->session;
-        sessions.push_back(child_session);
         handles.push_back(_state->subagents->start(
             prompt, selected.model, selected.reasoning_effort, true,
             [this, child_state, selected, prompt, mode](
@@ -228,78 +172,107 @@ ToolOutput Delegation::run_subagents(const ToolCallRequest& req)
                 return SubagentResult { Status::OK,
                     answer ? answer->markdown : std::string { } };
             },
-            { }, child_session));
+            { }, child_session, label));
     }
 
-    std::vector<std::size_t> ids;
-    ids.reserve(handles.size());
-    for (const SubagentHandle& handle : handles) {
-        ids.push_back(handle.id);
+    if (!handles.empty()) {
+        std::vector<std::size_t> ids;
+        ids.reserve(handles.size());
+        for (const SubagentHandle& handle : handles) {
+            ids.push_back(handle.id);
+        }
+        _post([this, req, ids] {
+            _state->session->set_tool_subagents(req, ids);
+        });
     }
-    _post([this, req, ids] { _state->session->set_tool_subagents(req, ids); });
+    return handles;
+}
 
-    std::string output;
+std::vector<SubagentReport> Delegation::collect_subagents(
+    const ToolCallRequest& req, const std::vector<SubagentHandle>& handles,
+    long timeout)
+{
+    std::vector<SubagentReport> reports;
     std::vector<SubagentChat> chats;
     std::vector<FileChange> changes;
-    for (std::size_t index = 0; index < handles.size(); ++index) {
-        const SubagentResult result = handles[index].completion.get();
-        if (!output.empty()) {
-            output += "\n\n";
+    reports.reserve(handles.size());
+
+    const auto deadline = timeout < 0
+        ? std::optional<std::chrono::steady_clock::time_point> { }
+        : std::optional { std::chrono::steady_clock::now()
+              + std::chrono::seconds(timeout) };
+
+    // Folds a finished agent's edits and usage exactly once, so a later
+    // read does not double-count.
+    const auto fold_finished = [&](std::size_t id) {
+        const auto task = _state->subagents->task(id);
+        if (!task || !task->session) {
+            return;
         }
-        output += task_report(index, (*parsed)[index], result);
-        chats.push_back(
-            SubagentChat { agent_label(index, (*parsed)[index].mode_name),
-                session_transcript(*sessions[index]) });
-        // A child owns its own conversation, so its stack would die with
-        // it. Fold the records in so the parent's /undo reaches them.
-        std::vector<FileChange> child_changes = sessions[index]->drain_undo();
+        std::vector<FileChange> child_changes = task->session->drain_undo();
         changes.insert(changes.end(),
             std::make_move_iterator(child_changes.begin()),
             std::make_move_iterator(child_changes.end()));
-        // The child's usage joins the parent's analytics log once.
-        _state->session->add_usage(sessions[index]->drain_usage());
-    }
-    if (!validation_error.empty()) {
-        if (!output.empty()) {
-            output += "\n\n";
+        _state->session->add_usage(task->session->drain_usage());
+        chats.push_back(SubagentChat {
+            task->label.empty() ? "Agent " + std::to_string(id) : task->label,
+            session_transcript(*task->session) });
+    };
+
+    for (const SubagentHandle& handle : handles) {
+        SubagentReport report;
+        report.id = handle.id;
+
+        const bool finished
+            = handle.completion.wait_for(std::chrono::seconds(0))
+            == std::future_status::ready;
+        if (!finished && timeout != 0
+            && (!deadline || std::chrono::steady_clock::now() < *deadline)) {
+            handle.completion.wait();
         }
-        output += validation_error;
+
+        const bool done = handle.completion.wait_for(std::chrono::seconds(0))
+            == std::future_status::ready;
+        const auto task = _state->subagents->task(handle.id);
+        if (!done) {
+            report.status = "RUNNING";
+            report.output = task && task->session
+                ? last_useful_output(*task->session)
+                : std::string { };
+            reports.push_back(std::move(report));
+            continue;
+        }
+        const SubagentResult result = handle.completion.get();
+        report.status = result.status == Status::OK ? "OK" : "ERROR";
+        report.output = result.output;
+        reports.push_back(std::move(report));
+        fold_finished(handle.id);
     }
-    _post([this, req, chats = std::move(chats)]() mutable {
-        _state->session->set_tool_subagent_chats(req, std::move(chats));
-        _state->subagents->prune_completed();
-    });
-    ToolOutput out = validation_error.empty() ? tool_output(std::move(output))
-                                              : tool_error(std::move(output));
-    out.changes    = std::move(changes);
-    return out;
+
+    if (!changes.empty()) {
+        _state->session->push_undo(std::move(changes));
+    }
+    if (!chats.empty()) {
+        _post([this, req, chats = std::move(chats)]() mutable {
+            _state->session->set_tool_subagent_chats(req, std::move(chats));
+        });
+    }
+    return reports;
 }
 
-SubagentChat Delegation::subagent_chat(
-    const ToolCall& call, std::size_t index) const
+std::optional<SubagentReport> Delegation::stop_subagent(std::size_t id)
 {
-    std::string title = subagent_title(call, index);
-    if (index < call.subagent_chats.size()) {
-        return call.subagent_chats[index];
+    const auto task = _state->subagents->task(id);
+    if (!task) {
+        return std::nullopt;
     }
-    if (index >= call.subagent_ids.size()) {
-        return { std::move(title), "No delegated-agent history is available." };
-    }
-    return subagent_chat(call.subagent_ids[index], std::move(title));
-}
-
-std::string Delegation::subagent_title(
-    const ToolCall& call, std::size_t index) const
-{
-    if (index < call.subagent_chats.size()) {
-        return call.subagent_chats[index].title;
-    }
-    SubagentToolArgs args;
-    (void)json_parse_checked(call.args, args);
-    if (index < args.tasks.size() && !args.tasks[index].mode.empty()) {
-        return agent_label(index, args.tasks[index].mode);
-    }
-    return "Agent " + std::to_string(index + 1);
+    _state->subagents->cancel(id);
+    SubagentReport report;
+    report.id     = id;
+    report.status = "STOPPED";
+    report.output
+        = task->session ? last_useful_output(*task->session) : task->output;
+    return report;
 }
 
 SubagentChat Delegation::subagent_chat(std::size_t id, std::string title) const
@@ -323,7 +296,6 @@ SubagentChat Delegation::subagent_chat(std::size_t id, std::string title) const
 SubagentHandle Delegation::run_subagent(std::string prompt, std::string model,
     std::string variant, SubagentOptions options, SubagentCompleteFn complete)
 {
-    _state->subagents->prune_completed();
     const auto selection = _state->providers->active_selection();
     Route route          = selection ? selection->route : Route { };
     const std::string connection_id
@@ -424,7 +396,6 @@ SubagentHandle Delegation::run_subagent(std::string prompt, std::string model,
 
 void Delegation::spawn_title(std::string input, TurnSettings settings)
 {
-    _state->subagents->prune_completed();
     const std::string prompt = title_prompt(*_state->prompts, input);
     _state->subagents->start(
         prompt, settings.model, settings.reasoning_effort, false,

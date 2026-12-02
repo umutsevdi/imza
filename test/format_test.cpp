@@ -66,6 +66,18 @@ TEST_CASE("lua card breakdown folds the dispatch log into labeled buckets")
     };
     CHECK(imza::lua_dispatch_breakdown(call)
         == "1 read · 2 mcp calls · 1 plan · 1 ask · 1 canvas");
+
+    // Waiting (sleep, bg.wait) is its own bucket, and a delegation read
+    // counts as a read.
+    call.result->dispatch_log = {
+        { "sleep", "", true },
+        { "bg.wait", "123", true },
+        { "subagent.read", "1", true },
+        { "subagent.create", "2 agents", true },
+        { "bg.shell", "serve", true },
+    };
+    CHECK(imza::lua_dispatch_breakdown(call)
+        == "1 read · 1 command · 2 waits · 1 delegation");
 }
 
 TEST_CASE("lua viewer report fences script and output safely")
@@ -251,12 +263,6 @@ TEST_CASE("tool_call_head special-cases roster tools, args otherwise")
     imza::ToolCall mcp { 1, "", "load_mcp", R"({"server":"cloudflare"})", { } };
     CHECK(imza::tool_call_head(mcp) == "Load MCP cloudflare");
     CHECK(imza::tool_header_args(mcp) == "cloudflare");
-
-    imza::ToolCall subagent { 1, "", "subagent",
-        R"({"tasks":[{"mode":"research","prompt":"Inspect parser behavior"},{"mode":"build","prompt":"Implement the fix"}]})",
-        { } };
-    CHECK(imza::tool_call_head(subagent) == "Subagent");
-    CHECK(imza::tool_header_args(subagent) == "1 research, 1 builder");
 
     // Names the roster no longer offers (pre-0.4 sessions) fall through to
     // the generic display-name + argument summary.

@@ -2,6 +2,8 @@
 #include "app/flows.h"
 #include "permissions/permission_store.h"
 #include "runtime/mcp_subsystem.h"
+#include "runtime/subagent_subsystem.h"
+#include "turn/delegation.h"
 #include "ui/ui.h"
 #include "workspace/review_subsystem.h"
 
@@ -118,6 +120,14 @@ public:
         , _documents_subscription(
               _state->session->subscribe_to_documents_change(
                   redraw_on_change(_state)))
+        , _subagent_subscription(_state->subagents
+                  ? _state->subagents->subscribe_to_change(
+                        [this, redraw = redraw_on_change(_state)](
+                            const SubagentEvent&) {
+                            _subagent_links.clear();
+                            redraw();
+                        })
+                  : Signal<const SubagentEvent&>::Subscription { })
         , _mcp_subscription(_state->mcp
                   ? _state->mcp->subscribe_to_change(
                         [this, redraw = redraw_on_change(_state)] {
@@ -145,6 +155,7 @@ public:
         _active_links.clear();
         Elements parts;
         _append_documents(parts);
+        _append_subagents(parts);
         _append_review_comments(parts);
         const auto todo = _state->session->todo();
         if (!todo->items.empty()) {
@@ -363,6 +374,62 @@ private:
         parts.push_back(titled_box("Documents", std::move(rows)));
     }
 
+    // Subagents widget: live rows from the subsystem while it holds tasks,
+    // then persisted transcript chats as the restored-session fallback. A
+    // finished agent stays listed until the conversation is replaced.
+    void _append_subagents(Elements& parts)
+    {
+        const std::vector<SubagentTask> tasks = _state->subagents
+            ? _state->subagents->tasks()
+            : std::vector<SubagentTask> { };
+        std::vector<SubagentTask> visible;
+        for (const SubagentTask& task : tasks) {
+            if (task.visible) {
+                visible.push_back(task);
+            }
+        }
+        if (!visible.empty()) {
+            Elements rows;
+            for (const SubagentTask& task : visible) {
+                rows.push_back(_subagent_link(task.id, subagent_row_label(task))
+                        ->Render());
+            }
+            parts.push_back(titled_box("Subagents", std::move(rows)));
+            return;
+        }
+        // Restored session: the subsystem is empty but persisted tool
+        // calls may still carry chats; list them as static rows.
+        Elements rows;
+        const auto items = _state->session->items();
+        for (const ConversationItem& item : *items) {
+            const auto* tool = std::get_if<ToolCall>(&item);
+            if (tool == nullptr) {
+                continue;
+            }
+            for (const SubagentChat& chat : tool->subagent_chats) {
+                rows.push_back(_subagent_chat_link(chat)->Render());
+            }
+        }
+        if (!rows.empty()) {
+            parts.push_back(titled_box("Subagents", std::move(rows)));
+        }
+    }
+
+    // RUNNING agents get a pulse mark; FAILED ones a flag, so a
+    // finished row is never mistaken for a live one.
+    std::string subagent_row_label(const SubagentTask& task) const
+    {
+        std::string label = task.label.empty()
+            ? "Agent " + std::to_string(task.id)
+            : task.label;
+        switch (task.state) {
+        case SubagentTask::State::RUNNING: return "● " + label;
+        case SubagentTask::State::FAILED: return "! " + label;
+        case SubagentTask::State::COMPLETED: return label;
+        }
+        return label;
+    }
+
     // Staged rows first, then a divider and the unstaged ones, so the
     // checkbox column reads top-down as "what the next commit takes".
     Element _render_changed_files(const RepositoryState& repository)
@@ -468,6 +535,50 @@ private:
             _restore_focus();
         }
         imza::push_and_notify(*_state);
+    }
+
+    Component _subagent_link(std::size_t id, std::string label)
+    {
+        SubagentLink payload { id, std::move(label) };
+        return _memoized_link(
+            _subagent_links, id, payload,
+            [](const SubagentLink& current) {
+                return paragraph(current.label) | color(PANEL_FG);
+            },
+            [this](const SubagentLink& current) {
+                if (!_state->delegation) {
+                    return;
+                }
+                SubagentChat chat = _state->delegation->subagent_chat(
+                    current.id, current.label);
+                ViewerModal vm { std::move(chat.title),
+                    std::move(chat.transcript), "markdown", 1, true };
+                vm.save_name = "subagent";
+                enqueue_user_modal(*_state, std::move(vm));
+            },
+            [](const SubagentLink& next, SubagentLink& existing) {
+                existing.label = next.label;
+            });
+    }
+
+    Component _subagent_chat_link(const SubagentChat& chat)
+    {
+        return _memoized_link(
+            _subagent_chat_links, chat.title, chat,
+            [](const SubagentChat& current) {
+                return paragraph(current.title) | color(PANEL_FG);
+            },
+            [this](const SubagentChat& current) {
+                ViewerModal vm { current.title, current.transcript, "markdown",
+                    1, true };
+                vm.save_name = "subagent";
+                enqueue_user_modal(*_state, std::move(vm));
+            },
+            [](const SubagentChat& next, SubagentChat& existing) {
+                if (existing.transcript != next.transcript) {
+                    existing.transcript = next.transcript;
+                }
+            });
     }
 
     void _toggle_stage_all()
@@ -652,6 +763,7 @@ private:
     Signal<>::Subscription _permission_subscription;
     Signal<>::Subscription _skip_subscription;
     Signal<>::Subscription _documents_subscription;
+    Signal<const SubagentEvent&>::Subscription _subagent_subscription;
     Component _links_container;
     Signal<>::Subscription _mcp_subscription;
     std::map<std::string, Link<ChangedFile>> _file_links;
@@ -672,6 +784,12 @@ private:
     std::atomic<bool> _bulk_stages { false };
     Component _commit_button;
     std::map<std::size_t, Link<DocumentLink>> _document_links;
+    struct SubagentLink {
+        std::size_t id = 0;
+        std::string label;
+    };
+    std::map<std::size_t, Link<SubagentLink>> _subagent_links;
+    std::map<std::string, Link<SubagentChat>> _subagent_chat_links;
     std::map<std::size_t, Link<std::string>> _comment_links;
     std::map<RuntimeRow, Link<RuntimeRowText>> _runtime_links;
     std::atomic<bool> _runtime_dirty { true };

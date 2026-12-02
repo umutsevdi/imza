@@ -147,36 +147,14 @@ Tool make_load_mcp_tool(McpToolDocsDeps deps)
 }
 
 std::vector<Tool> default_tools(LuaHost lua_host, SkillToolDeps skill_deps,
-    SubagentDeps subagent, LuaState& lua_state, McpToolDocsDeps mcp_docs)
+    LuaState& lua_state, McpToolDocsDeps mcp_docs)
 {
     std::vector<Tool> tools;
     tools.push_back(make_skill_tool(std::move(skill_deps)));
     tools.push_back(make_load_tool(lua_state));
     tools.push_back(make_load_mcp_tool(std::move(mcp_docs)));
-    tools.push_back(make_subagent_tool(std::move(subagent)));
     tools.push_back(make_lua_tool(lua_state, std::move(lua_host)));
     return tools;
-}
-
-std::optional<std::string> validate_subagent_tool_arguments(
-    const SubagentToolArgs& arguments, bool allow_build)
-{
-    if (arguments.tasks.empty() || arguments.tasks.size() > 8) {
-        return std::string(SUBAGENT_ARGS_ERROR);
-    }
-    for (const auto& task : arguments.tasks) {
-        if (task.prompt.empty() || trim(task.prompt).empty()) {
-            return "subagent: every task requires a mode and prompt";
-        }
-        const std::string resolved = to_lower(task.mode);
-        if (resolved != "research" && resolved != "build") {
-            return "subagent: mode must be research or build";
-        }
-        if (resolved == "build" && !allow_build) {
-            return "subagent: build agents require main-agent build mode";
-        }
-    }
-    return std::nullopt;
 }
 
 Tool make_skill_tool(SkillToolDeps deps)
@@ -248,31 +226,6 @@ Tool make_load_tool(LuaState& state)
                 return tool_error(
                     "load_module: unknown module, available: " + available);
             } };
-}
-
-Tool make_subagent_tool(SubagentDeps delegate)
-{
-    ToolSpec spec;
-    spec.name = "subagent";
-    spec.description
-        = "Delegate one to eight independent tasks to concurrent research or "
-          "build agents and wait for their reports. Build agents are only "
-          "available while the main agent is in build mode.";
-    spec.parameters
-        = R"json({"type":"object","properties":{"tasks":{"type":"array","minItems":1,"maxItems":8,"items":{"type":"object","properties":{"mode":{"type":"string","enum":["research","build"]},"prompt":{"type":"string","minLength":1}},"required":["mode","prompt"],"additionalProperties":false}}},"required":["tasks"],"additionalProperties":false})json";
-    return { std::move(spec),
-        [delegate = std::move(delegate)](
-            const ToolCallRequest& req) -> ToolOutput {
-            SubagentToolArgs args;
-            if (json_parse_checked(req.args, args)) {
-                return tool_error(std::string(SUBAGENT_ARGS_ERROR));
-            }
-            Delegation* delegation = delegate ? delegate() : nullptr;
-            if (delegation == nullptr) {
-                return tool_error("subagent: delegation is unavailable");
-            }
-            return delegation->run_subagents(req);
-        } };
 }
 
 } // namespace imza

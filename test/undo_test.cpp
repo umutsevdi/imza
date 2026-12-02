@@ -617,8 +617,13 @@ TEST_CASE("a build subagent's edits reach the parent undo stack")
                     return message.type == imza::Message::Type::TOOL;
                 });
             if (!child && !has_tool_result) {
-                cb(imza::make_tool_call_event({ "subagent",
-                    R"({"tasks":[{"mode":"build","prompt":"write a file"}]})",
+                imza::JsonValue args = imza::JsonValue::object_t { };
+                args.get<imza::JsonValue::object_t>()["script"]
+                    = imza::JsonValue(
+                        "local h = imza.subagent.create({ { mode = 'build', "
+                        "prompt = 'write a file' } })\n"
+                        "imza.subagent.read(h, -1)\n");
+                cb(imza::make_tool_call_event({ "lua", imza::json_dump(args),
                     "delegate", "delegate-1" }));
             } else if (child && !has_tool_result) {
                 imza::JsonValue args = imza::JsonValue::object_t { };

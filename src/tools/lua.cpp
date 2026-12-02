@@ -505,6 +505,7 @@ TYPES)desc";
         run.deadline       = started + std::chrono::seconds(timeout);
         run.hard_deadline  = started + std::chrono::seconds(MAX_TASK_SECONDS);
         run.host           = &host;
+        run.request        = &req;
 
         lua_State* L = lua_newstate(lua_alloc, &run);
         if (L == nullptr) {
@@ -618,9 +619,9 @@ std::span<const LuaModule> LuaState::modules() const { return _modules; }
 std::unique_ptr<LuaState> make_lua_state()
 {
     auto state = std::make_unique<LuaState>();
-    for (const LuaModule& module :
-        { core_module(), fs_module(), web_module(), canvas_module(),
-            plan_module(), build_module(), mcp_module(), bg_module() }) {
+    for (const LuaModule& module : { core_module(), fs_module(), web_module(),
+             canvas_module(), plan_module(), build_module(), mcp_module(),
+             bg_module(), subagent_module() }) {
         state->register_module(module);
     }
     return state;

@@ -11,25 +11,16 @@
 TEST_CASE("builtin tools expose the current tool set")
 {
     auto state       = imza::make_lua_state();
-    const auto tools = imza::default_tools({ }, { }, { }, *state);
+    const auto tools = imza::default_tools({ }, { }, *state);
 
-    REQUIRE(find_tool(tools, "load_skill") != nullptr);
-    REQUIRE(find_tool(tools, "subagent") != nullptr);
-    REQUIRE(find_tool(tools, "lua") != nullptr);
-    REQUIRE(find_tool(tools, "load_module") != nullptr);
-    CHECK(find_tool(tools, "read") == nullptr);
-    CHECK(find_tool(tools, "list") == nullptr);
-    CHECK(find_tool(tools, "find") == nullptr);
-    CHECK(find_tool(tools, "edit") == nullptr);
-    CHECK(find_tool(tools, "write") == nullptr);
-    CHECK(find_tool(tools, "shell") == nullptr);
-    CHECK(find_tool(tools, "ask") == nullptr);
-    CHECK(find_tool(tools, "todo") == nullptr);
-    CHECK(find_tool(tools, "webfetch") == nullptr);
-    CHECK(find_tool(tools, "websearch") == nullptr);
+    REQUIRE(imza::find_tool(tools, "load_skill") != nullptr);
+    REQUIRE(imza::find_tool(tools, "lua") != nullptr);
+    REQUIRE(imza::find_tool(tools, "load_module") != nullptr);
+    // Delegation is the imza.subagent module inside the lua sandbox, not a
+    // roster tool.
+    CHECK(imza::find_tool(tools, "subagent") == nullptr);
 
-    // A removed native name fails dispatch: the roster no longer varies
-    // with runtime flags; WEB/SHELL gate the lua bindings, not membership.
+    // A name the roster does not carry fails dispatch.
     const auto disabled = imza::dispatch_tool(
         tools, { "shell", R"({"command":"echo unavailable"})", "", "" });
     CHECK(disabled.kind == imza::ToolOutput::Kind::ERROR);

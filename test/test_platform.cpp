@@ -173,6 +173,14 @@ bool run_fixture(int argc, char** argv)
         std::cout << argument << '\n';
         return true;
     }
+    if (mode == "tick") {
+        // Two lines with a pause between, flushed as written, so a reader
+        // can observe partial output while the child is still running.
+        std::cout << "first" << std::endl;
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+        std::cout << "second" << std::endl;
+        return true;
+    }
     if (mode == "sleep") {
         const int seconds = argument.empty() ? 0 : std::atoi(argument.c_str());
         std::this_thread::sleep_for(std::chrono::seconds(seconds));

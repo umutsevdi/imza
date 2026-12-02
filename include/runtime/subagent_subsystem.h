@@ -27,6 +27,8 @@ struct SubagentTask {
     enum class State { RUNNING, COMPLETED, FAILED };
 
     std::size_t id = 0;
+    // Human label for the UI ("Agent 1 (research)"); never model-facing.
+    std::string label;
     std::string prompt;
     std::string model;
     std::string variant;
@@ -35,10 +37,13 @@ struct SubagentTask {
     Status status = Status::OK;
     std::string output;
     std::shared_ptr<Session> session;
+    // The same future the spawning handle carries, so a later collect can
+    // await an agent it did not start in this call.
+    std::shared_future<SubagentResult> completion;
 };
 
 struct SubagentEvent {
-    enum class Kind { STARTED, COMPLETED, FAILED };
+    enum class Kind { STARTED, COMPLETED, FAILED, CHANGED };
     Kind kind = Kind::STARTED;
     SubagentTask task;
 };
@@ -62,8 +67,11 @@ public:
     SubagentHandle start(std::string prompt, std::string model,
         std::string variant, bool visible, SubagentRunFn run,
         SubagentCompleteFn complete      = { },
-        std::shared_ptr<Session> session = { });
+        std::shared_ptr<Session> session = { }, std::string label = { });
     bool cancel(std::size_t id);
+    // Retires the previous listing: finished tasks are dropped and
+    // still-running ones hidden, so the panel shows only the newest wave.
+    void supersede();
     void prune_completed();
     void stop() override;
     // Single-task lookup so one-subagent callers avoid tasks()'s copy of

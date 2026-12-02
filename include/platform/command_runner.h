@@ -1,6 +1,7 @@
 #pragma once
 
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -44,17 +45,26 @@ CommandResult run_attached_command(const std::string& command);
 // from inside the TUI.
 bool spawn_detached_command(const std::string& command);
 
-// Launches `command` detached in its own process group with stdio on
-// /dev/null: output must be redirected by the command itself. Blocks until
-// the process exits, `timeout` elapses, or `stop` is requested (then the
-// whole group is killed); returns false only when the child could not be
-// spawned. `on_spawned` fires right after a successful fork, so a caller
-// can report success without waiting for the process to finish.
+// The reaped result of a background process. `exit_code` is 128 + signal
+// when a signal killed it.
+struct BackgroundExit {
+    int exit_code  = -1;
+    bool timed_out = false;
+};
+
+// Launches `command` detached in its own process group, its stdout and
+// stderr written to `output_path` (or /dev/null when empty). Blocks until
+// the process exits, `timeout` elapses, or `stop` is requested; returns
+// false only when the child could not be spawned. `on_spawned` fires with
+// the child's pid right after the fork; `on_exit` fires once with the
+// reaped result.
 bool spawn_background_command(const std::string& command,
     std::chrono::seconds timeout,
     const std::filesystem::path& working_directory, std::stop_token stop = { },
-    const std::function<void()>& on_spawned       = { },
-    const std::map<std::string, std::string>& env = { });
+    const std::function<void(std::uint64_t pid)>& on_spawned  = { },
+    const std::map<std::string, std::string>& env             = { },
+    const std::filesystem::path& output_path                  = { },
+    const std::function<void(const BackgroundExit&)>& on_exit = { });
 bool open_browser(std::string_view url);
 
 } // namespace imza

@@ -195,29 +195,51 @@ namespace {
     bool spawn_windows_background(const std::string& command,
         std::chrono::seconds timeout,
         const std::filesystem::path& working_directory, std::stop_token stop,
-        const std::function<void()>& on_spawned,
-        const std::map<std::string, std::string>& env)
+        const std::function<void(std::uint64_t)>& on_spawned,
+        const std::map<std::string, std::string>& env,
+        const std::filesystem::path& output_path,
+        const std::function<void(const BackgroundExit&)>& on_exit)
     {
         // /s /c plus outer quotes disables cmd's strip-first-and-last-quote
         // rule, which mangles any command carrying more than one quoted token.
         std::wstring cmdline = L"cmd.exe /s /c \"" + to_wide(command) + L"\"";
+        SECURITY_ATTRIBUTES sa { };
+        sa.nLength        = sizeof(sa);
+        sa.bInheritHandle = TRUE;
+        HANDLE out_file   = INVALID_HANDLE_VALUE;
+        if (!output_path.empty()) {
+            out_file = CreateFileW(output_path.wstring().c_str(), GENERIC_WRITE,
+                FILE_SHARE_READ, &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL,
+                nullptr);
+        }
         STARTUPINFOW startup { };
-        startup.cb = sizeof(startup);
+        startup.cb      = sizeof(startup);
+        startup.dwFlags = STARTF_USESTDHANDLES;
+        startup.hStdOutput
+            = out_file != INVALID_HANDLE_VALUE ? out_file : nullptr;
+        startup.hStdError = startup.hStdOutput;
+        startup.hStdInput = nullptr;
         PROCESS_INFORMATION process { };
         const std::wstring wide_directory    = working_directory.empty()
             ? std::wstring { }
             : working_directory.wstring();
         const std::vector<wchar_t> env_block = windows_environment_block(env);
-        if (!CreateProcessW(nullptr, cmdline.data(), nullptr, nullptr, FALSE,
+        if (!CreateProcessW(nullptr, cmdline.data(), nullptr, nullptr, TRUE,
                 CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS
                     | CREATE_UNICODE_ENVIRONMENT,
                 env_block.empty() ? nullptr
                                   : const_cast<wchar_t*>(env_block.data()),
                 wide_directory.empty() ? nullptr : wide_directory.c_str(),
                 &startup, &process)) {
+            if (out_file != INVALID_HANDLE_VALUE) {
+                CloseHandle(out_file);
+            }
             return false;
         }
         CloseHandle(process.hThread);
+        if (out_file != INVALID_HANDLE_VALUE) {
+            CloseHandle(out_file);
+        }
         HANDLE job = CreateJobObjectW(nullptr, nullptr);
         if (job != nullptr) {
             AssignProcessToJobObject(job, process.hProcess);
@@ -229,12 +251,14 @@ namespace {
             TerminateProcess(process.hProcess, 124);
         };
         if (on_spawned) {
-            on_spawned();
+            on_spawned(static_cast<std::uint64_t>(process.dwProcessId));
         }
+        bool timed_out      = false;
         const auto deadline = std::chrono::steady_clock::now() + timeout;
         for (;;) {
             if (stop.stop_requested()) {
                 terminate();
+                timed_out = true;
                 break;
             }
             if (WaitForSingleObject(process.hProcess, 100) == WAIT_OBJECT_0) {
@@ -242,13 +266,22 @@ namespace {
             }
             if (std::chrono::steady_clock::now() >= deadline) {
                 terminate();
+                timed_out = true;
                 break;
             }
         }
         WaitForSingleObject(process.hProcess, INFINITE);
+        BackgroundExit exit;
+        exit.timed_out  = timed_out;
+        DWORD exit_code = 0;
+        GetExitCodeProcess(process.hProcess, &exit_code);
+        exit.exit_code = static_cast<int>(exit_code);
         CloseHandle(process.hProcess);
         if (job != nullptr) {
             CloseHandle(job);
+        }
+        if (on_exit) {
+            on_exit(exit);
         }
         return true;
     }
@@ -468,14 +501,37 @@ namespace {
         return result;
     }
 
+    int exit_code_of(int status)
+    {
+        if (WIFEXITED(status)) {
+            return WEXITSTATUS(status);
+        }
+        if (WIFSIGNALED(status)) {
+            return 128 + WTERMSIG(status);
+        }
+        return -1;
+    }
+
     bool spawn_posix_background(const std::string& command,
         std::chrono::seconds timeout,
         const std::filesystem::path& working_directory, std::stop_token stop,
-        const std::function<void()>& on_spawned,
-        const std::map<std::string, std::string>& env)
+        const std::function<void(std::uint64_t)>& on_spawned,
+        const std::map<std::string, std::string>& env,
+        const std::filesystem::path& output_path,
+        const std::function<void(const BackgroundExit&)>& on_exit)
     {
+        // Opened before the fork so the file exists the moment the caller
+        // learns the pid; the child only dup2()s it.
+        int log_fd = -1;
+        if (!output_path.empty()) {
+            log_fd
+                = open(output_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        }
         const pid_t pid = fork();
         if (pid < 0) {
+            if (log_fd >= 0) {
+                close(log_fd);
+            }
             return false;
         }
         if (pid == 0) {
@@ -487,34 +543,57 @@ namespace {
             const int null_fd = open("/dev/null", O_RDWR);
             if (null_fd >= 0) {
                 dup2(null_fd, 0);
-                dup2(null_fd, 1);
-                dup2(null_fd, 2);
                 if (null_fd > 2) {
                     close(null_fd);
+                }
+            }
+            // One descriptor on both streams keeps them interleaved as
+            // written; an unopenable log path degrades to /dev/null.
+            const int out_fd = log_fd >= 0 ? log_fd : open("/dev/null", O_RDWR);
+            if (out_fd >= 0) {
+                dup2(out_fd, 1);
+                dup2(out_fd, 2);
+                if (out_fd > 2) {
+                    close(out_fd);
                 }
             }
             exec_child("/bin/sh", command, env);
             _exit(127);
         }
-        // setsid makes the child a group leader, so killpg(-pid) reaps the
-        // whole tree the command spawned (a dev server's children included).
-        if (on_spawned) {
-            on_spawned();
+        if (log_fd >= 0) {
+            close(log_fd);
         }
+        if (on_spawned) {
+            on_spawned(static_cast<std::uint64_t>(pid));
+        }
+        const auto finish = [&](bool timed_out) {
+            BackgroundExit exit;
+            exit.timed_out = timed_out;
+            if (on_exit) {
+                on_exit(exit);
+            }
+        };
         const auto deadline = std::chrono::steady_clock::now() + timeout;
         for (;;) {
             int status         = 0;
             const pid_t waited = waitpid(pid, &status, WNOHANG);
             if (waited == pid) {
+                BackgroundExit exit;
+                exit.exit_code = exit_code_of(status);
+                if (on_exit) {
+                    on_exit(exit);
+                }
                 return true;
             }
             if (waited < 0 && errno != EINTR) {
+                finish(true);
                 return true;
             }
             if (stop.stop_requested()
                 || std::chrono::steady_clock::now() >= deadline) {
                 killpg(pid, SIGKILL);
                 while (waitpid(pid, &status, 0) < 0 && errno == EINTR) { }
+                finish(true);
                 return true;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -656,18 +735,20 @@ bool spawn_detached_command(const std::string& command)
 bool spawn_background_command(const std::string& command,
     std::chrono::seconds timeout,
     const std::filesystem::path& working_directory, std::stop_token stop,
-    const std::function<void()>& on_spawned,
-    const std::map<std::string, std::string>& env)
+    const std::function<void(std::uint64_t)>& on_spawned,
+    const std::map<std::string, std::string>& env,
+    const std::filesystem::path& output_path,
+    const std::function<void(const BackgroundExit&)>& on_exit)
 {
     if (command.empty()) {
         return false;
     }
 #ifdef _WIN32
-    return spawn_windows_background(
-        command, timeout, working_directory, stop, on_spawned, env);
+    return spawn_windows_background(command, timeout, working_directory, stop,
+        on_spawned, env, output_path, on_exit);
 #else
-    return spawn_posix_background(
-        command, timeout, working_directory, stop, on_spawned, env);
+    return spawn_posix_background(command, timeout, working_directory, stop,
+        on_spawned, env, output_path, on_exit);
 #endif
 }
 

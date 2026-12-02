@@ -100,8 +100,8 @@ namespace {
     }
 
     // Spinner row shown while the agent works: spinner, then a status
-    // label or button; the interrupt hint trails everything but the
-    // subagent row, which renders alone.
+    // label or button; the interrupt hint trails everything but rows
+    // that already carry their own hint.
     Element busy_row(int frame, Element middle, bool interrupt_hint = true)
     {
         Elements parts { dim_spinner(frame), std::move(middle) };
@@ -142,7 +142,7 @@ namespace {
 
     bool is_running_tool(const ToolCall& tc)
     {
-        return (tc.name == "shell" || tc.name == "subagent" || tc.name == "lua")
+        return (tc.name == "shell" || tc.name == "lua")
             && !tc.result.has_value();
     }
 
@@ -472,10 +472,7 @@ namespace {
                         } else {
                             switch (tc.result->kind) {
                             case ToolCall::Result::Kind::OUTPUT: {
-                                if (tc.name == "subagent") {
-                                    _item_cache[item_index]
-                                        = _render_subagent_item(tc);
-                                } else if (tc.name == "lua") {
+                                if (tc.name == "lua") {
                                     _item_cache[item_index]
                                         = _render_lua_item(tc);
                                 } else {
@@ -659,7 +656,7 @@ namespace {
                     }
                 }
                 if (forward_interaction_event(event, _read_buttons,
-                        _subagent_buttons, _diff_buttons, _pending_lua_buttons,
+                        _diff_buttons, _pending_lua_buttons,
                         _reasoning_links)) {
                     return true;
                 }
@@ -795,15 +792,6 @@ namespace {
             imza::enqueue_user_modal(*_state, std::move(vm));
         }
 
-        void _open_subagent_viewer(const ToolCall& tc, std::size_t index)
-        {
-            SubagentChat chat = _state->delegation->subagent_chat(tc, index);
-            ViewerModal vm { std::move(chat.title), std::move(chat.transcript),
-                "markdown", 1, true };
-            vm.save_name = "subagent";
-            imza::enqueue_user_modal(*_state, std::move(vm));
-        }
-
         void _on_input_changed()
         {
             if (!_changing_history) {
@@ -891,8 +879,6 @@ namespace {
         Component _interaction_container;
         std::map<std::size_t, Component> _read_buttons;
         std::map<std::size_t, Component> _pending_lua_buttons;
-        std::map<std::pair<std::size_t, std::size_t>, Component>
-            _subagent_buttons;
         std::map<std::pair<std::size_t, std::size_t>, Component> _diff_buttons;
         struct ReasoningLink {
             std::shared_ptr<std::string> label;
@@ -936,8 +922,8 @@ namespace {
 
         void _clear_interaction_cache()
         {
-            detach_and_clear_interactions(_read_buttons, _subagent_buttons,
-                _diff_buttons, _pending_lua_buttons, _reasoning_links);
+            detach_and_clear_interactions(_read_buttons, _diff_buttons,
+                _pending_lua_buttons, _reasoning_links);
         }
 
         void _evict_item(std::size_t index, const ConversationItem& item)
@@ -951,12 +937,6 @@ namespace {
                 if (read != _read_buttons.end()) {
                     read->second->Detach();
                     _read_buttons.erase(read);
-                }
-                auto subagent = _subagent_buttons.lower_bound({ tool->id, 0 });
-                while (subagent != _subagent_buttons.end()
-                    && subagent->first.first == tool->id) {
-                    subagent->second->Detach();
-                    subagent = _subagent_buttons.erase(subagent);
                 }
                 auto diff = _diff_buttons.lower_bound({ tool->id, 0 });
                 while (diff != _diff_buttons.end()
@@ -1190,53 +1170,20 @@ namespace {
                     separatorEmpty(),
                 });
             }
-            if (tc.name == "subagent") {
-                Elements rows {
-                    busy_row(_spinner_step(),
-                        text(" Delegating…" + elapsed_suffix(*_session)) | dim,
-                        false),
-                };
-                _append_subagent_viewers(tc, tc.subagent_ids.size(), rows);
-                rows.push_back(separatorEmpty());
-                return vbox(std::move(rows));
-            }
             if (tc.name == "lua") {
-                return vbox({
+                Elements rows {
                     busy_row(_spinner_step(),
                         hbox({ text(" "),
                             _make_lua_pending_button(tc)->Render() }),
                         false),
-                    separatorEmpty(),
-                });
+                };
+                rows.push_back(separatorEmpty());
+                return vbox(std::move(rows));
             }
             return vbox({
                 _tool_header_element(tc),
                 separatorEmpty(),
             });
-        }
-
-        // One "‹ View … chat ›" button per delegated subagent, appended to
-        // `rows`. Shared by the pending and finished subagent cards.
-        void _append_subagent_viewers(
-            const ToolCall& tc, std::size_t count, Elements& rows)
-        {
-            for (std::size_t index = 0; index < count; ++index) {
-                const std::string title
-                    = _state->delegation->subagent_title(tc, index);
-                rows.push_back(_make_subagent_viewer_button(
-                    tc.id, index, "‹ View " + title + " chat ›")
-                        ->Render());
-            }
-        }
-
-        Element _render_subagent_item(const ToolCall& tc)
-        {
-            Elements rows { _tool_header_element(tc) };
-            _append_subagent_viewers(tc,
-                std::max(tc.subagent_ids.size(), tc.subagent_chats.size()),
-                rows);
-            rows.push_back(separatorEmpty());
-            return vbox(std::move(rows));
         }
 
         // Find-or-create a component cached per key, attached to the
@@ -1265,19 +1212,6 @@ namespace {
                     [shared_label] { return text(*shared_label); },
                     std::move(on_click), PANEL_FG_DIM);
             });
-        }
-
-        Component _make_subagent_viewer_button(
-            std::size_t id, std::size_t index, std::string label)
-        {
-            return _memoized_label_button(_subagent_buttons,
-                std::pair { id, index }, std::move(label), [this, id, index] {
-                    const auto items = _session->items();
-                    if (const auto* call = _find_tool_call(*items, id);
-                        call != nullptr) {
-                        _open_subagent_viewer(*call, index);
-                    }
-                });
         }
 
         Component _make_diff_viewer_button(

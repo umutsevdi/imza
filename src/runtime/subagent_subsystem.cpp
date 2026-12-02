@@ -11,7 +11,8 @@ SubagentSubsystem::~SubagentSubsystem() { stop(); }
 
 SubagentHandle SubagentSubsystem::start(std::string prompt, std::string model,
     std::string variant, bool visible, SubagentRunFn run,
-    SubagentCompleteFn complete, std::shared_ptr<Session> session)
+    SubagentCompleteFn complete, std::shared_ptr<Session> session,
+    std::string label)
 {
     auto promise = std::make_shared<std::promise<SubagentResult>>();
     SubagentHandle handle { 0, promise->get_future().share() };
@@ -19,9 +20,10 @@ SubagentHandle SubagentSubsystem::start(std::string prompt, std::string model,
     {
         std::lock_guard lock(_mutex);
         handle.id = _next_id++;
-        started = SubagentTask { handle.id, std::move(prompt), std::move(model),
-            std::move(variant), visible, SubagentTask::State::RUNNING,
-            Status::OK, { }, std::move(session) };
+        started = SubagentTask { handle.id, std::move(label), std::move(prompt),
+            std::move(model), std::move(variant), visible,
+            SubagentTask::State::RUNNING, Status::OK, { }, std::move(session),
+            handle.completion };
         _tasks.push_back(started);
     }
     _changed.publish(SubagentEvent { SubagentEvent::Kind::STARTED, started });
@@ -77,6 +79,45 @@ bool SubagentSubsystem::cancel(std::size_t id)
     }
     worker->second.request_stop();
     return true;
+}
+
+void SubagentSubsystem::supersede()
+{
+    std::vector<std::pair<std::size_t, std::jthread>> completed_workers;
+    bool retired = false;
+    {
+        std::lock_guard lock(_mutex);
+        std::unordered_set<std::size_t> retired_ids;
+        std::erase_if(_tasks, [&retired_ids](SubagentTask& task) {
+            if (task.state != SubagentTask::State::RUNNING) {
+                if (task.visible) {
+                    retired_ids.insert(task.id);
+                }
+                return true;
+            }
+            if (!task.visible) {
+                return false;
+            }
+            // The agent is still working; keep its record but stop
+            // listing it now that a newer wave has started.
+            task.visible = false;
+            return false;
+        });
+        retired                      = !retired_ids.empty();
+        const std::thread::id caller = std::this_thread::get_id();
+        for (auto it = _workers.begin(); it != _workers.end();) {
+            if (!retired_ids.contains(it->first)
+                || it->second.get_id() == caller) {
+                ++it;
+                continue;
+            }
+            completed_workers.push_back(std::move(*it));
+            it = _workers.erase(it);
+        }
+    }
+    if (retired) {
+        _changed.publish(SubagentEvent { SubagentEvent::Kind::CHANGED, { } });
+    }
 }
 
 void SubagentSubsystem::prune_completed()

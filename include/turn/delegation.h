@@ -5,6 +5,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "conversation/session.h"
 #include "runtime/callbacks.h"
@@ -15,6 +16,18 @@ namespace imza {
 
 struct ApplicationState;
 struct ProviderSelection;
+
+struct SubagentTaskRequest {
+    std::string mode;
+    std::string prompt;
+};
+
+struct SubagentReport {
+    std::size_t id = 0;
+    // "OK", "ERROR", "RUNNING", or "STOPPED".
+    std::string status;
+    std::string output;
+};
 
 struct SubagentOptions {
     bool visible = true;
@@ -39,12 +52,16 @@ public:
         SubagentCompleteFn complete = { });
     void submit_delegated(std::string text, const ProviderSelection& selection,
         Session::Mode mode);
-    ToolOutput run_subagents(const ToolCallRequest& req);
+    std::vector<SubagentHandle> spawn_subagents(
+        const std::vector<SubagentTaskRequest>& tasks,
+        const ToolCallRequest& req);
+    // timeout 0 polls, negative waits forever. Folds finished children's
+    // undo and usage into the parent.
+    std::vector<SubagentReport> collect_subagents(const ToolCallRequest& req,
+        const std::vector<SubagentHandle>& handles, long timeout);
+    std::optional<SubagentReport> stop_subagent(std::size_t id);
     void spawn_title(std::string input, TurnSettings settings);
     SubagentChat subagent_chat(std::size_t id, std::string title) const;
-    SubagentChat subagent_chat(const ToolCall& call, std::size_t index) const;
-    // Card label only: no transcript assembly, safe to call every frame.
-    std::string subagent_title(const ToolCall& call, std::size_t index) const;
 
 private:
     ApplicationState* _state;

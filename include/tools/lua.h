@@ -1,13 +1,17 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <future>
 #include <map>
 #include <memory>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "common/modal.h"
@@ -99,13 +103,46 @@ struct LuaHost {
     // True when the run's session has an interrupt pending; imza.sleep
     // bails out on it. Empty means never interrupted (tests).
     std::function<bool()> interrupted;
-    // Starts a detached background command (stdio to /dev/null, killed on
-    // timeout or application teardown). Env entries merge over the
-    // inherited environment. Returns false when it could not be spawned;
-    // empty means imza.bg.shell is unavailable in this run.
-    std::function<bool(const std::string&, std::chrono::seconds,
-        const std::string&, const std::map<std::string, std::string>&)>
+    // Empty means the platform temporary directory.
+    std::function<std::filesystem::path()> bg_log_directory;
+    // The session id owning background processes; wait/stop reject a pid
+    // another run started.
+    std::function<std::string()> bg_owner;
+    // Empty disables the imza.subagent module (children, headless).
+    struct SpawnedAgent {
+        std::size_t id = 0;
+    };
+    struct AgentReport {
+        std::size_t id = 0;
+        std::string status;
+        std::string output;
+    };
+    // Starts the agents without waiting; the request is the lua call the
+    // cards attach to.
+    std::function<std::vector<SpawnedAgent>(const ToolCallRequest&,
+        const std::vector<std::pair<std::string, std::string>>&)>
+        spawn_subagents;
+    // timeout 0 polls; a still-running agent reports status "RUNNING".
+    std::function<std::vector<AgentReport>(
+        const ToolCallRequest&, const std::vector<std::size_t>&, long)>
+        collect_subagents;
+    std::function<std::optional<AgentReport>(std::size_t)> stop_subagent;
+    struct BgHandle {
+        std::uint64_t pid = 0;
+        std::string log;
+    };
+    // Empty pid means the spawn failed; an empty function disables bg.*.
+    std::function<BgHandle(const std::string&, std::chrono::seconds,
+        const std::string&, const std::string&,
+        const std::map<std::string, std::string>&, const std::string&)>
         spawn_bg;
+    // nullopt for a pid this run does not own; both empty disables bg.*.
+    std::function<std::optional<BackgroundProcessStatus>(std::uint64_t,
+        std::chrono::milliseconds, std::stop_token, const std::string&)>
+        bg_wait;
+    std::function<std::optional<BackgroundProcessStatus>(
+        std::uint64_t, const std::string&)>
+        bg_stop;
     bool web_enabled   = false;
     bool shell_enabled = false;
     bool mcp_enabled   = false;

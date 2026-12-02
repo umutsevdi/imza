@@ -159,3 +159,50 @@ TEST_CASE("task snapshots a single subagent by id")
     CHECK(task->prompt == "inspect");
     CHECK(manager.task(handle.id + 1000) == nullptr);
 }
+
+TEST_CASE("supersede retires the previous visible wave")
+{
+    imza::SubagentSubsystem manager;
+    auto finished
+        = manager.start("old", "model", "low", true, [](std::stop_token) {
+              return imza::SubagentResult { imza::Status::OK, "old report" };
+          });
+    finished.completion.wait();
+
+    std::promise<void> release;
+    auto gate       = release.get_future().share();
+    auto running_id = manager.start(
+        "slow", "model", "low", true,
+        [gate](std::stop_token) {
+            gate.wait();
+            return imza::SubagentResult { imza::Status::OK, "slow report" };
+        },
+        { }, { }, "Agent 1 (research)");
+
+    // A new wave starts: the finished task is dropped, the still-running
+    // one is hidden from the listing but stays readable.
+    manager.supersede();
+    auto listed = manager.tasks();
+    REQUIRE(listed.size() == 1);
+    CHECK_FALSE(listed.front().visible);
+    CHECK(manager.task(running_id.id) != nullptr);
+
+    release.set_value();
+    running_id.completion.wait();
+
+    // The next wave: the finished task is listed, the (now finished) old
+    // one is gone even though it completed while hidden.
+    manager.supersede();
+    auto next = manager.start(
+        "new", "model", "low", true,
+        [](std::stop_token) {
+            return imza::SubagentResult { imza::Status::OK, "new report" };
+        },
+        { }, { }, "Agent 2 (build)");
+    next.completion.wait();
+
+    listed = manager.tasks();
+    REQUIRE(listed.size() == 1);
+    CHECK(listed.front().id == next.id);
+    CHECK(listed.front().label == "Agent 2 (build)");
+}

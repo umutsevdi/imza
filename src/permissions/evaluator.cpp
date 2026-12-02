@@ -164,29 +164,6 @@ PermissionEvaluation evaluate_tool_request(const ToolCallRequest& original,
     switch (*tool) {
     case RosterTool::SKILL:
         return evaluate_skill(original, context, config, skills, session);
-    case RosterTool::SUBAGENT: {
-        SubagentToolArgs arguments;
-        if (json_parse_checked(original.args, arguments)) {
-            return reject(std::move(request), std::string(SUBAGENT_ARGS_ERROR));
-        }
-        if (const auto error = validate_subagent_tool_arguments(
-                arguments, context.mode == SessionMode::BUILD)) {
-            return reject(std::move(request), *error);
-        }
-        // Tool-call delegation only; internal run_subagent callers bypass
-        // this gate.
-        if (context.max_subagents <= 0) {
-            return reject(std::move(request),
-                "subagent: delegation is disabled for this run");
-        }
-        if (static_cast<int>(arguments.tasks.size()) > context.max_subagents) {
-            return reject(std::move(request),
-                "subagent: " + std::to_string(arguments.tasks.size())
-                    + " tasks requested but the run is limited to "
-                    + std::to_string(context.max_subagents));
-        }
-        return accept(std::move(request));
-    }
     case RosterTool::LUA: {
         LuaToolArgs arguments;
         if (json_parse_checked(original.args, arguments)
@@ -221,9 +198,6 @@ std::optional<RosterTool> classify_roster_tool(std::string_view name)
 {
     if (name == "skill" || name == "load_skill") {
         return RosterTool::SKILL;
-    }
-    if (name == "subagent") {
-        return RosterTool::SUBAGENT;
     }
     if (name == "lua") {
         return RosterTool::LUA;

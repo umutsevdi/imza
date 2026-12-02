@@ -25,15 +25,6 @@ struct LoadMcpToolArgs {
     std::string server;
 };
 
-struct SubagentTaskArgs {
-    std::string mode;
-    std::string prompt;
-};
-
-struct SubagentToolArgs {
-    std::vector<SubagentTaskArgs> tasks;
-};
-
 struct LuaToolArgs {
     std::string script;
     std::optional<std::int64_t> timeout;
@@ -47,7 +38,5 @@ inline constexpr std::string_view LOAD_ARGS_ERROR
     = "load_module: expected a module name";
 inline constexpr std::string_view LOAD_MCP_ARGS_ERROR
     = "load_mcp: expected a server id";
-inline constexpr std::string_view SUBAGENT_ARGS_ERROR
-    = "subagent: expected one to eight tasks";
 
 } // namespace imza

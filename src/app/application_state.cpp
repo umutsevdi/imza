@@ -91,14 +91,99 @@ namespace {
             .mcp = [state] -> McpSubsystem* { return state->mcp.get(); },
             .interrupted
             = [state] { return state->session->interrupt_requested(); },
-            .spawn_bg =
-                [state](const std::string& command,
-                    std::chrono::seconds timeout, const std::string& workspace,
-                    const std::map<std::string, std::string>& env) {
-                    return state->bg_processes != nullptr
-                        && state->bg_processes->start(
-                            command, timeout, workspace, env);
+            .bg_log_directory = [state] -> std::filesystem::path {
+                const auto system = state->environment
+                    ? state->environment->system()
+                    : nullptr;
+                return system ? system->temporary_directory / "bg"
+                              : std::filesystem::path { };
+            },
+            .bg_owner = [state] { return state->session->session_id(); },
+            .spawn_subagents =
+                [state](const ToolCallRequest& req,
+                    const std::vector<std::pair<std::string, std::string>>&
+                        tasks) {
+                    std::vector<LuaHost::SpawnedAgent> out;
+                    if (!state->can_delegate || state->delegation == nullptr) {
+                        return out;
+                    }
+                    std::vector<SubagentTaskRequest> requests;
+                    requests.reserve(tasks.size());
+                    for (const auto& [mode, prompt] : tasks) {
+                        requests.push_back({ mode, prompt });
+                    }
+                    for (const SubagentHandle& handle :
+                        state->delegation->spawn_subagents(requests, req)) {
+                        out.push_back({ handle.id });
+                    }
+                    return out;
                 },
+            .collect_subagents =
+                [state](const ToolCallRequest& req,
+                    const std::vector<std::size_t>& ids, long timeout) {
+                    std::vector<LuaHost::AgentReport> out;
+                    if (!state->can_delegate || state->delegation == nullptr) {
+                        return out;
+                    }
+                    std::vector<SubagentHandle> handles;
+                    for (const std::size_t id : ids) {
+                        const auto task = state->subagents->task(id);
+                        if (task == nullptr) {
+                            continue;
+                        }
+                        handles.push_back({ id, task->completion });
+                    }
+                    for (const SubagentReport& report :
+                        state->delegation->collect_subagents(
+                            req, handles, timeout)) {
+                        out.push_back(
+                            { report.id, report.status, report.output });
+                    }
+                    return out;
+                },
+            .stop_subagent
+            = [state](std::size_t id) -> std::optional<LuaHost::AgentReport> {
+                if (!state->can_delegate || state->delegation == nullptr) {
+                    return std::nullopt;
+                }
+                const auto report = state->delegation->stop_subagent(id);
+                if (!report) {
+                    return std::nullopt;
+                }
+                return LuaHost::AgentReport { report->id, report->status,
+                    report->output };
+            },
+            .spawn_bg
+            = [state](const std::string& command, std::chrono::seconds timeout,
+                  const std::string& workspace, const std::string& log,
+                  const std::map<std::string, std::string>& env,
+                  const std::string& owner) -> LuaHost::BgHandle {
+                auto& manager = state->bg_processes;
+                if (manager == nullptr) {
+                    return { };
+                }
+                const auto handle = manager->start(
+                    command, timeout, workspace, log, env, owner);
+                if (!handle) {
+                    return { };
+                }
+                return { handle->pid, handle->log };
+            },
+            .bg_wait
+            = [state](std::uint64_t pid, std::chrono::milliseconds timeout,
+                  std::stop_token stop, const std::string& owner)
+                -> std::optional<BackgroundProcessStatus> {
+                auto& manager = state->bg_processes;
+                return manager == nullptr
+                    ? std::nullopt
+                    : manager->wait(pid, timeout, stop, owner);
+            },
+            .bg_stop = [state](std::uint64_t pid, const std::string& owner)
+                -> std::optional<BackgroundProcessStatus> {
+                auto& manager = state->bg_processes;
+                return manager == nullptr ? std::nullopt
+                                          : manager->stop_process(pid, owner);
+            },
             .web_enabled
             = (state->runtime_flags & RuntimeFlag::WEB) != RuntimeFlag::NONE,
             .shell_enabled
@@ -357,14 +442,11 @@ namespace {
         state->on_exit       = [] { };
         state->runtime_flags = runtime_flags;
         state->max_subagents = config.capabilities.subagents;
+        state->can_delegate  = true;
         if (use_default_tools) {
             ApplicationState* captured = state.get();
-            // Filled before the roster is built: the accessor reads the
-            // member at call time, so it sees the delegation wire() adds.
-            state->subagent_deps
-                = [captured] { return captured->delegation.get(); };
             tools = default_tools(lua_host(captured), skill_deps(captured),
-                state->subagent_deps, *state->lua_state, mcp_docs(captured));
+                *state->lua_state, mcp_docs(captured));
         }
         wire(state, std::move(stream_fn), std::move(tools));
         // The store is process-wide and children share it, so only the root
@@ -413,6 +495,7 @@ namespace {
         state->agent_label    = std::move(agent_label);
         state->runtime_flags  = parent.runtime_flags;
         state->max_subagents  = parent.max_subagents;
+        state->can_delegate   = false;
         wire(state, std::move(stream_fn), std::move(tools));
         return state;
     }
@@ -420,13 +503,10 @@ namespace {
     std::vector<Tool> sidechat_roster(
         ApplicationState& parent, ApplicationState& child)
     {
-        std::vector<Tool> tools = default_tools(lua_host(&parent),
-            skill_deps(&child), { }, *child.lua_state, mcp_docs(&parent));
-        // The sidechat is a regular chat: it keeps the lua sandbox (and its
-        // file bindings) but must not spawn its own subagents.
-        std::erase_if(tools,
-            [](const Tool& tool) { return tool.spec.name == "subagent"; });
-        return tools;
+        // The sidechat keeps the lua sandbox but its host carries no
+        // delegation callbacks, so imza.subagent is unavailable.
+        return default_tools(lua_host(&parent), skill_deps(&child),
+            *child.lua_state, mcp_docs(&parent));
     }
 
 } // namespace
@@ -475,11 +555,11 @@ std::shared_ptr<ApplicationState> make_child_application_state(
     ModalRequestFn parent_routing, std::string agent_label)
 {
     std::shared_ptr<ApplicationState> state(new ApplicationState());
-    state->lua_state        = make_lua_state();
+    state->lua_state = make_lua_state();
+    // A child's host carries no delegation callbacks: imza.subagent is
+    // unavailable inside it without stripping the roster.
     std::vector<Tool> tools = default_tools(
-        lua_host(state.get()), skill_deps(state.get()), { }, *state->lua_state);
-    std::erase_if(
-        tools, [](const Tool& tool) { return tool.spec.name == "subagent"; });
+        lua_host(state.get()), skill_deps(state.get()), *state->lua_state);
     return initialize_child(std::move(state), parent, std::move(post),
         std::move(stream_fn), std::move(parent_routing), std::move(agent_label),
         std::move(tools));
