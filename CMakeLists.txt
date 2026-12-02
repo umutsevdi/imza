@@ -514,6 +514,18 @@ if(IMZA_PACKAGE)
             )
         endif()
     endif()
+
+    set(IMZA_DOCS_SKILL_DIR "${CMAKE_CURRENT_BINARY_DIR}/docs-skill")
+    file(REMOVE_RECURSE "${IMZA_DOCS_SKILL_DIR}")
+    file(MAKE_DIRECTORY "${IMZA_DOCS_SKILL_DIR}")
+    file(COPY_FILE
+        "${CMAKE_SOURCE_DIR}/misc/docs-skill/SKILL.md"
+        "${IMZA_DOCS_SKILL_DIR}/SKILL.md")
+    file(COPY_FILE
+        "${CMAKE_SOURCE_DIR}/CHANGELOG.txt"
+        "${IMZA_DOCS_SKILL_DIR}/CHANGELOG.md")
+    file(COPY "${IMZA_WIKI_DIR}/" DESTINATION "${IMZA_DOCS_SKILL_DIR}/wiki"
+        PATTERN "images" EXCLUDE)
 endif()
 
 if(CMAKE_BUILD_TYPE STREQUAL "Release" AND IMZA_PACKAGE)
@@ -537,17 +549,11 @@ if(CMAKE_BUILD_TYPE STREQUAL "Release" AND IMZA_PACKAGE)
         install(TARGETS imza
             RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
         )
-        install(FILES
-                "${CMAKE_SOURCE_DIR}/CHANGELOG.txt"
-                "${CMAKE_SOURCE_DIR}/misc/LICENSE.thirdparty.txt"
+        install(FILES "${CMAKE_SOURCE_DIR}/misc/LICENSE.thirdparty.txt"
             DESTINATION "${CMAKE_INSTALL_DOCDIR}"
         )
-        install(FILES "${CMAKE_SOURCE_DIR}/misc/docs-skill/SKILL.md"
+        install(DIRECTORY "${IMZA_DOCS_SKILL_DIR}/"
             DESTINATION "${CMAKE_INSTALL_DOCDIR}/skills/imza-docs"
-        )
-        install(DIRECTORY "${IMZA_WIKI_DIR}/"
-            DESTINATION "${CMAKE_INSTALL_DOCDIR}/skills/imza-docs/wiki"
-            PATTERN "images" EXCLUDE
         )
         install(
             FILES "${CMAKE_SOURCE_DIR}/README.md"

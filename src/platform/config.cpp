@@ -60,20 +60,6 @@ namespace {
         return std::filesystem::path(buffer);
     }
 #endif
-
-    std::filesystem::path changelog_path()
-    {
-#if defined(_WIN32)
-        const std::filesystem::path executable = current_executable_path();
-        if (executable.empty()) {
-            return { };
-        }
-        return executable.parent_path() / "CHANGELOG.txt";
-#else
-        return std::filesystem::path { IMZA_INSTALL_PREFIX }
-        / IMZA_INSTALL_DOCDIR / "CHANGELOG.txt";
-#endif
-    }
 } // namespace
 
 std::filesystem::path bundled_skills_directory()
@@ -97,7 +83,8 @@ std::filesystem::path bundled_skills_directory()
 
 std::optional<std::string> read_changelog()
 {
-    const std::filesystem::path path = changelog_path();
+    const std::filesystem::path path
+        = bundled_skills_directory() / "imza-docs" / "CHANGELOG.md";
     std::error_code error;
     if (!std::filesystem::is_regular_file(path, error) || error) {
         return std::nullopt;

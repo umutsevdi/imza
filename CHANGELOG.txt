@@ -10,6 +10,8 @@ CHANGELOG
 -------------------------------------------------------------------------------
 0.8.1 - Unreleased
 -------------------------------------------------------------------------------
+- The changelog now ships inside the built-in docs skill, so the agent
+can answer "what's new" without asking for permission to read it.
 - Coming from OpenCode or Codex? On first launch Imza offers to import
 their provider connections, MCP servers and instruction files in one go;
 API keys land in your keychain, and a Codex ChatGPT login carries over as a

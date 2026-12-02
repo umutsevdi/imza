@@ -1269,6 +1269,11 @@ TEST_CASE("bundled skills are always allowed and deny policy cannot hide them")
 
     // Bundled skill bodies are application content: reads inside the
     // skill directory never prompt, even without a session grant.
+    const auto changelog = fixture.outside / "CHANGELOG.md";
+    {
+        std::ofstream file(changelog);
+        file << "0.8.1 - Unreleased";
+    }
     loaded.clear_loaded_skills();
     std::string load_error;
     REQUIRE(loaded.load_skill(skill, load_error));
@@ -1278,6 +1283,9 @@ TEST_CASE("bundled skills are always allowed and deny policy cannot hide them")
         = fixture.context(Session::Mode::PLAN, { }, skill_directories);
     const auto read = evaluate_filesystem_request(read_request(path), context);
     CHECK(read.decision.kind == PermissionDecision::Kind::ACCEPT);
+    const auto changelog_read
+        = evaluate_filesystem_request(read_request(changelog), context);
+    CHECK(changelog_read.decision.kind == PermissionDecision::Kind::ACCEPT);
 }
 
 TEST_CASE("authorized_skill_path accepts only the canonical target")
