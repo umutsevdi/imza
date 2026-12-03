@@ -195,5 +195,6 @@ const LuaModule& build_module();
 const LuaModule& mcp_module();
 const LuaModule& bg_module();
 const LuaModule& subagent_module();
+const LuaModule& session_module();
 
 } // namespace imza

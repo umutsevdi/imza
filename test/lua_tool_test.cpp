@@ -177,19 +177,25 @@ TEST_CASE("lua tool rejects empty scripts and reports errors with positions")
     CHECK(syntax.text.find(":1:") != std::string::npos);
 }
 
-TEST_CASE("lua sandbox denies io, os, and binary chunks")
+TEST_CASE("lua sandbox denies io, os, debug, require, and binary chunks")
 {
-    CHECK(imza::test::run_lua("io.read()")
-              .text.find("attempt to index a nil value")
-        != std::string::npos);
-
-    CHECK(imza::test::run_lua("os.execute('imza-pwn')").kind
-        == imza::ToolOutput::Kind::ERROR);
+    for (const std::string& probe :
+        { "io.read()", "os.clock()", "debug.traceback", "require('string')" }) {
+        CHECK(imza::test::run_lua(probe).kind == imza::ToolOutput::Kind::ERROR);
+    }
 
     const imza::ToolOutput chunk
         = imza::test::run_lua("print(load('\\27Lua binary') == nil)");
     CHECK(chunk.kind == imza::ToolOutput::Kind::OUTPUT);
     CHECK(chunk.text.find("true") != std::string::npos);
+}
+
+TEST_CASE("utf8 library is available in the sandbox")
+{
+    const imza::ToolOutput out = imza::test::run_lua(
+        "print(utf8.len('héllo'), utf8.char(72, 228, 108, 108, 111))");
+    CHECK(out.kind == imza::ToolOutput::Kind::OUTPUT);
+    CHECK(out.text == "5    Hällo\n");
 }
 
 TEST_CASE("lua tool captures top-level return values as JSON")
@@ -1881,4 +1887,74 @@ print(select(2, pcall(imza.canvas.line, { data = { 1, 2 } })))
     CHECK(out.text.find("canvas.line: too many charts in one run")
         != std::string::npos);
     CHECK(out.canvases.size() == 16);
+}
+TEST_CASE("session.info reports host snapshot and errors when unwired")
+{
+    const imza::ToolOutput missing = imza::test::run_lua("imza.session.info()");
+    CHECK(missing.kind == imza::ToolOutput::Kind::ERROR);
+    CHECK(missing.text.find("unavailable") != std::string::npos);
+
+    imza::LuaHost host;
+    host.session_info = [] {
+        return imza::LuaHost::SessionInfo {
+            .workspace         = "/tmp/ws",
+            .mode              = "plan",
+            .title             = "T",
+            .prompt_tokens     = 10,
+            .completion_tokens = 5,
+            .total_tokens      = 15,
+            .cost              = 0.5,
+            .context_used      = 10,
+            .context_limit     = 1000,
+        };
+    };
+    const imza::ToolOutput out = imza::test::run_lua(
+        "local info = imza.session.info()\n"
+        "print(info.workspace, info.mode, info.title, info.usage.total, "
+        "info.context.used .. '/' .. info.context.limit)",
+        std::move(host));
+    CHECK(out.kind == imza::ToolOutput::Kind::OUTPUT);
+    CHECK(out.text == "/tmp/ws    plan    T    15    10/1000\n");
+}
+
+TEST_CASE("session.search finds transcript matches with limit and reverse")
+{
+    imza::LuaHost host;
+    std::vector<imza::ConversationItem> items;
+    items.push_back(imza::UserTurn { "find the alpha needle here" });
+    items.push_back(imza::AssistantTurn { .markdown = "no match" });
+    items.push_back(imza::ToolCall { .args = "{\"q\":\"alpha\"}" });
+    items.push_back(imza::UserTurn { "alpha again at the end" });
+    host.search_transcript = [&] { return items; };
+
+    const imza::ToolOutput out = imza::test::run_lua(
+        "local hits = imza.session.search('alpha')\n"
+        "for _, h in ipairs(hits) do print(h.index, h.kind) end\n"
+        "print('count', #hits)",
+        std::move(host));
+    host.search_transcript = [&] { return items; };
+    CHECK(out.kind == imza::ToolOutput::Kind::OUTPUT);
+    CHECK(out.text.find("count    3") != std::string::npos);
+    // Tool calls contribute their args as a separate haystack kind.
+    CHECK(out.text.find("2    tool args") != std::string::npos);
+    CHECK(out.text.find("3    user") != std::string::npos);
+
+    const imza::ToolOutput limited = imza::test::run_lua(
+        "local hits = imza.session.search('alpha', { limit = 1 })\n"
+        "print(#hits, hits.truncated ~= nil)",
+        host);
+    CHECK(limited.kind == imza::ToolOutput::Kind::OUTPUT);
+    CHECK(limited.text == "1    true\n");
+
+    const imza::ToolOutput reversed = imza::test::run_lua(
+        "local hits = imza.session.search('alpha', { reverse = true })\n"
+        "print(hits[1].index)",
+        host);
+    CHECK(reversed.kind == imza::ToolOutput::Kind::OUTPUT);
+    CHECK(reversed.text == "3\n");
+
+    const imza::ToolOutput absent
+        = imza::test::run_lua("print(#imza.session.search('zzz'))", host);
+    CHECK(absent.kind == imza::ToolOutput::Kind::OUTPUT);
+    CHECK(absent.text == "0\n");
 }

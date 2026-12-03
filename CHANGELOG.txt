@@ -15,6 +15,7 @@ their provider connections, MCP servers and instruction files in one go;
 API keys land in your keychain, and a Codex ChatGPT login carries over as a
 working subscription connection.
 - Fixed reading of the changelog by the agent requiring user permission.
+- Improved model capabilities.
 - Delegated agents now appear in a Subagents panel widget instead of
 inline chat buttons.
 

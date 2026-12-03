@@ -16,6 +16,7 @@
 
 #include "common/modal.h"
 #include "common/types.h"
+#include "conversation/session.h"
 #include "permissions/filesystem.h"
 extern "C" {
 #include <lua.h>
@@ -108,6 +109,23 @@ struct LuaHost {
     // The session id owning background processes; wait/stop reject a pid
     // another run started.
     std::function<std::string()> bg_owner;
+    // Read-only session introspection for imza.session.*; empty accessors
+    // make the bindings unavailable (no session in this run).
+    struct SessionInfo {
+        std::string workspace;
+        std::string mode;
+        std::string title;
+        std::uint64_t prompt_tokens     = 0;
+        std::uint64_t completion_tokens = 0;
+        std::uint64_t total_tokens      = 0;
+        double cost                     = 0.0;
+        std::uint64_t context_used      = 0;
+        std::uint64_t context_limit     = 0;
+    };
+    std::function<SessionInfo()> session_info;
+    // Returns a copy of the conversation items so the binding can scan
+    // them outside the session lock.
+    std::function<std::vector<ConversationItem>()> search_transcript;
     // Empty disables the imza.subagent module (children, headless).
     struct SpawnedAgent {
         std::size_t id = 0;

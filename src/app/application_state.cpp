@@ -99,6 +99,40 @@ namespace {
                               : std::filesystem::path { };
             },
             .bg_owner = [state] { return state->session->session_id(); },
+            .session_info = [state]() -> LuaHost::SessionInfo {
+                LuaHost::SessionInfo info;
+                const auto workspace = state->environment
+                    ? state->environment->workspace()
+                    : nullptr;
+                if (workspace) {
+                    info.workspace = workspace->working_directory.string();
+                }
+                const Session::StatusView view = state->session->status_view();
+                switch (view.mode) {
+                case Session::Mode::BUILD: info.mode = "build"; break;
+                case Session::Mode::PLAN: info.mode = "plan"; break;
+                }
+                info.title             = state->session->title();
+                info.prompt_tokens     = view.totals.prompt;
+                info.completion_tokens = view.totals.completion;
+                info.total_tokens      = view.totals.total;
+                info.cost              = view.total_cost;
+                info.context_used      = view.last.prompt;
+                if (state->providers) {
+                    const auto selection = state->providers->active_selection();
+                    if (selection) {
+                        info.context_limit
+                            = state->providers->context_limit_for(
+                                selection->model, selection->connection_id);
+                    }
+                }
+                return info;
+            },
+            .search_transcript =
+                [state]() {
+                    const auto items = state->session->items();
+                    return *items;
+                },
             .spawn_subagents =
                 [state](const ToolCallRequest& req,
                     const std::vector<std::pair<std::string, std::string>>&

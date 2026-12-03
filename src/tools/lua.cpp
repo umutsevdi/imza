@@ -135,6 +135,7 @@ namespace {
             { LUA_TABLIBNAME, luaopen_table },
             { LUA_STRLIBNAME, luaopen_string },
             { LUA_MATHLIBNAME, luaopen_math },
+            { LUA_UTF8LIBNAME, luaopen_utf8 },
             { nullptr, nullptr },
         };
         for (const luaL_Reg* lib = loadedlibs; lib->func != nullptr; ++lib) {
@@ -293,6 +294,9 @@ namespace {
             = R"desc(Executes a sandboxed Lua script and captures printed output,
 the return value, and modified files. Prefer one script for multiple related
 operations when this reduces tool calls or intermediate steps.
+Standard libraries available: `utf8` (full) plus base, coroutine, table,
+string, and math. `os`, `io`, `debug`, and `require` are not available;
+use the imza bindings for any effect.
 OUTPUT
 - return is the primary structured result.
 - print is for useful human-readable output, diagnostics, progress, or intermediate findings.
@@ -621,7 +625,7 @@ std::unique_ptr<LuaState> make_lua_state()
     auto state = std::make_unique<LuaState>();
     for (const LuaModule& module : { core_module(), fs_module(), web_module(),
              canvas_module(), plan_module(), build_module(), mcp_module(),
-             bg_module(), subagent_module() }) {
+             bg_module(), subagent_module(), session_module() }) {
         state->register_module(module);
     }
     return state;
