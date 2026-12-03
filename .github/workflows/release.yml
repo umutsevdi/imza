@@ -56,11 +56,24 @@ jobs:
       - name: Install dependencies
         run: |
           apt-get update
-          apt-get install -y git software-properties-common ca-certificates \
-              gnupg python3 python3-pip libcurl4-openssl-dev libsecret-1-dev
+          # Transient mirror 5xxes abort an install mid-fetch; retry.
+          for attempt in 1 2 3; do
+            apt-get install -y git software-properties-common ca-certificates \
+                gnupg python3 python3-pip libcurl4-openssl-dev libsecret-1-dev \
+              && break
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            sleep 15
+            apt-get update
+          done
           add-apt-repository -y ppa:ubuntu-toolchain-r/test
           apt-get update
-          apt-get install -y gcc-14 g++-14
+          # The toolchain PPA intermittently serves 503s mid-fetch; retry.
+          for attempt in 1 2 3; do
+            apt-get install -y gcc-14 g++-14 && break
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            sleep 15
+            apt-get update
+          done
           # 22.04 ships cmake 3.25; the project requires 3.31.
           pip3 install cmake
       - uses: actions/checkout@v4
@@ -205,9 +218,7 @@ jobs:
       - name: Stage installer input
         shell: bash
         run: |
-          mkdir -p staging/release
-          cp build/Release/imza.exe staging/release/imza.exe
-          cp -r build/wiki-snapshot staging/wiki-snapshot
+          cmake --install build --config Release --prefix "$GITHUB_WORKSPACE/staging"
       - name: Build installer
         shell: pwsh
         run: |

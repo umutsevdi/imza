@@ -21,7 +21,7 @@
 #define imzaName "Imza"
 #define imzaDescription "Imza is a batteries-included, model-agnostic coding agent with native performance and a small runtime footprint."
 #ifndef imzaVersion
-#define imzaVersion "0.8.1"
+#error imzaVersion is required
 #endif
 #define imzaAuthor "Umut Sevdi"
 #define imzaURL "https://imza.run"
@@ -72,16 +72,10 @@ Name: "addtopath"; Description: "Add Imza to the PATH environment variable"
 Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; ValueData: "{olddata};{app}"; Flags: preservestringtype; Tasks: addtopath
 
 [Files]
-Source: "{#Build}\release\{#imzaExe}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#Source}\misc\LICENSE.thirdparty.txt"; DestDir: "{app}"
-Source: "{#Source}\misc\imza.ico"; DestDir: "{app}"
-Source: "{#Source}\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"
-Source: "{#Source}\README.md"; DestDir: "{app}"; DestName: "README.txt"
-; The bundled docs skill tree, assembled by the cmake configure step.
-#if FileExists(Build + "\docs-skill\wiki\Home.md")
-Source: "{#Build}\docs-skill\*"; DestDir: "{app}\skills\imza-docs"
+#if FileExists(Build + "\skills\imza-docs\wiki\Home.md")
+Source: "{#Build}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 #else
-#error Packaging failure: docs-skill\wiki\Home.md not found - the imza-docs skill cannot be bundled. The cmake configure step should have materialized it; it clones imza.wiki when the checkout lacks www/src/content/wiki.
+#error Packaging failure: skills\imza-docs\wiki\Home.md not found - the imza-docs skill cannot be bundled. The cmake configure step should have materialized it; it clones imza.wiki when the checkout lacks www/src/content/wiki.
 #endif
 
 [Icons]

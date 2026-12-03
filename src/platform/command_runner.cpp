@@ -225,7 +225,7 @@ namespace {
             : working_directory.wstring();
         const std::vector<wchar_t> env_block = windows_environment_block(env);
         if (!CreateProcessW(nullptr, cmdline.data(), nullptr, nullptr, TRUE,
-                CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS
+                CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
                     | CREATE_UNICODE_ENVIRONMENT,
                 env_block.empty() ? nullptr
                                   : const_cast<wchar_t*>(env_block.data()),

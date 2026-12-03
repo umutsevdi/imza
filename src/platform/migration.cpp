@@ -50,6 +50,11 @@ namespace {
         return value.is_object() ? value.get<JsonValue::object_t>() : empty;
     }
 
+    const JsonValue::object_t& entries(const JsonValue* value)
+    {
+        return value != nullptr ? entries(*value) : entries(JsonValue { });
+    }
+
     std::vector<std::string> strings(const JsonValue* value)
     {
         std::vector<std::string> out;
@@ -66,8 +71,7 @@ namespace {
     std::map<std::string, std::string> string_map(const JsonValue* value)
     {
         std::map<std::string, std::string> out;
-        for (const auto& [key, item] :
-            value ? entries(*value) : entries(JsonValue { })) {
+        for (const auto& [key, item] : entries(value)) {
             if (item.is_string()) {
                 out[key] = item.as<std::string>();
             }
@@ -672,8 +676,7 @@ namespace {
     void codex_providers(const JsonValue& config, Builder& build)
     {
         const JsonValue* providers = member(config, "model_providers");
-        for (const auto& [id, entry] :
-            entries(providers ? *providers : JsonValue { })) {
+        for (const auto& [id, entry] : entries(providers)) {
             if (codex_reserved(id)) {
                 continue;
             }
@@ -696,8 +699,7 @@ namespace {
     void codex_mcp(const JsonValue& config, Builder& build)
     {
         const JsonValue* servers = member(config, "mcp_servers");
-        for (const auto& [id, server] :
-            entries(servers ? *servers : JsonValue { })) {
+        for (const auto& [id, server] : entries(servers)) {
             McpServerConfig mcp;
             mcp.url     = str(server, "url");
             mcp.command = str(server, "command");

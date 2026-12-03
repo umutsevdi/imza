@@ -180,7 +180,11 @@ TEST_CASE("opencode config")
         TempDir dir;
         imza::test::ScopedEnv set("IMZA_OC_TEST_KEY", "sk-from-env");
         imza::test::ScopedEnv unset("IMZA_OC_TEST_UNSET", "");
+#ifdef _WIN32
+        imza::test::ScopedEnv home("USERPROFILE", dir.path.string());
+#else
         imza::test::ScopedEnv home("HOME", dir.path.string());
+#endif
         imza::test::write_file(
             dir.file("config/opencode/relative.key"), "  sk-relative\n");
         imza::test::write_file(dir.file("home.key"), "sk-home\n");
@@ -194,6 +198,9 @@ TEST_CASE("opencode config")
         })";
         const imza::MigrationBundle bundle = imza::parse_opencode(
             write_opencode(dir, config, "opencode.json", "{}"), catalog());
+        REQUIRE(has(bundle, "anthropic"));
+        REQUIRE(has(bundle, "openrouter"));
+        REQUIRE(has(bundle, "opencode"));
         CHECK(find(bundle, "anthropic")->api_key == "sk-from-env");
         CHECK(find(bundle, "openrouter")->api_key == "sk-relative");
         CHECK(find(bundle, "opencode")->api_key == "sk-home");
@@ -212,6 +219,8 @@ TEST_CASE("opencode config")
         })";
         const imza::MigrationBundle bundle = imza::parse_opencode(
             write_opencode(dir, config, "opencode.json", "{}"), catalog());
+        REQUIRE(has(bundle, "anthropic"));
+        REQUIRE(has(bundle, "openai"));
         CHECK(find(bundle, "anthropic")->api_key == "sk-ant");
         CHECK(find(bundle, "openai")->endpoint == "https://proxy.example/v1");
     }
@@ -241,6 +250,9 @@ TEST_CASE("opencode credentials")
                 R"("github-copilot":{"type":"oauth","refresh":"rf-1","access":"ac-1","expires":1900000000},)"
                 R"("weird":{"type":"saml","key":"k"}})"),
             catalog());
+        REQUIRE(has(bundle, "anthropic"));
+        REQUIRE(has(bundle, "opencode"));
+        REQUIRE(has(bundle, "github-copilot"));
         CHECK(find(bundle, "anthropic")->api_key == "sk-ant");
         CHECK(find(bundle, "opencode")->api_key == "t");
         const imza::Connection& copilot = *find(bundle, "github-copilot");
@@ -284,6 +296,8 @@ TEST_CASE("opencode credentials")
         ])";
         const imza::MigrationBundle bundle
             = imza::parse_opencode(files, catalog());
+        REQUIRE(has(bundle, "anthropic"));
+        REQUIRE(has(bundle, "github-copilot"));
         CHECK(find(bundle, "anthropic")->api_key == "sk-export");
         CHECK(find(bundle, "github-copilot")->refresh_token == "rf-exp");
         // external carries no secret and does not become a connection.
@@ -292,8 +306,10 @@ TEST_CASE("opencode credentials")
         CHECK(find(bundle, "openai")->api_key == "sk-active");
 
         files.credentials_json.clear();
-        CHECK(find(imza::parse_opencode(files, catalog()), "anthropic")->api_key
-            == "sk-legacy");
+        const imza::MigrationBundle legacy
+            = imza::parse_opencode(files, catalog());
+        REQUIRE(has(legacy, "anthropic"));
+        CHECK(find(legacy, "anthropic")->api_key == "sk-legacy");
     }
 
     SUBCASE(
@@ -327,6 +343,7 @@ TEST_CASE("opencode ids, default model, mcp and instructions")
         const imza::MigrationBundle bundle = imza::parse_opencode(
             write_opencode(dir, config, "opencode.json", "{}"), catalog());
         REQUIRE(bundle.connections.size() == 1);
+        REQUIRE(has(bundle, "custom", "company"));
         CHECK(find(bundle, "custom", "company")->endpoint
             == "https://gateway.example/v1");
         REQUIRE(bundle.default_model.has_value());
@@ -427,6 +444,7 @@ TEST_CASE("codex")
         const imza::MigrationBundle bundle
             = imza::parse_codex(write_codex(dir, "", auth), catalog());
         REQUIRE(bundle.connections.size() == 2);
+        REQUIRE(has(bundle, "openai"));
         CHECK(find(bundle, "openai")->api_key == "sk-oai");
         const imza::Connection& login
             = *find(bundle, std::string(imza::OPENAI_SUBSCRIPTION_ID));
@@ -466,6 +484,8 @@ env_key = "IMZA_CODEX_TEST_UNSET"
         const imza::MigrationBundle bundle
             = imza::parse_codex(files, catalog());
         REQUIRE(bundle.connections.size() == 2);
+        REQUIRE(has(bundle, "openai"));
+        REQUIRE(has(bundle, "custom", "company"));
         CHECK(find(bundle, "openai")->endpoint == "https://proxy.example/v1");
         CHECK(find(bundle, "custom", "company")->api_key == "sk-codex");
         CHECK_FALSE(has(bundle, "custom", "missing"));
@@ -495,6 +515,7 @@ wire_api = "chat"
                     + R"(","refresh_token":"rf","account_id":"a"}})"),
             catalog());
         REQUIRE(bundle.connections.size() == 2);
+        REQUIRE(has(bundle, "custom", "company"));
         REQUIRE(bundle.default_model.has_value());
         CHECK(bundle.default_model->provider == "company");
         CHECK(find(bundle, "custom", "company")->dialects.at("gpt-5-codex")

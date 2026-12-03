@@ -66,7 +66,7 @@
 	url = https://github.com/tree-sitter-grammars/tree-sitter-yaml.git
 [submodule "vendor/tree-sitter/toml"]
 	path = vendor/tree-sitter/toml
-	url = https://github.com/ikatyang/tree-sitter-toml.git
+	url = https://github.com/tree-sitter-grammars/tree-sitter-toml.git
 [submodule "vendor/tree-sitter/markdown"]
 	path = vendor/tree-sitter/markdown
 	url = https://github.com/tree-sitter-grammars/tree-sitter-markdown.git

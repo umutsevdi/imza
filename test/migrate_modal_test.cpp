@@ -55,6 +55,7 @@ public:
     std::filesystem::path data_dir() const { return imza::opencode_data_dir(); }
 
 private:
+    imza::test::IsolatedDataHome _data_home;
     imza::test::ScopedEnv _config;
     imza::test::ScopedEnv _data;
 };
@@ -72,6 +73,7 @@ public:
     std::filesystem::path home() const { return imza::codex_config_dir(); }
 
 private:
+    imza::test::IsolatedDataHome _data_home;
     imza::test::ScopedEnv _home;
 };
 
