@@ -113,9 +113,9 @@ namespace {
                         animation::RequestAnimationFrame();
                         load_commit_context(state, context);
                     });
-            _title_input = Input(title_option(
+            _title_input = make_input(title_option(
                 &_title, &_title_cursor, [this] { _error.clear(); }));
-            _body_input  = Input(
+            _body_input  = make_input(
                 body_option(&_body, &_body_cursor, [this] { _error.clear(); }));
             _commit_button
                 = action_button(&_commit_label, [this] { _commit(false); });
@@ -173,14 +173,10 @@ namespace {
                 imza::close_modal(*_state);
                 return true;
             }
-            // Enter commits from either field. The body is multiline, so
-            // a bare Return would otherwise insert a newline there;
-            // MULTILINE_KEY is what adds one.
-            if (is_alt_enter(event)) {
-                if (_body_input->Focused()) {
-                    insert_newline_at(_body, _body_cursor);
-                }
-                return true;
+            // The single-line title must swallow MULTILINE_KEY; the body's
+            // input handles it itself.
+            if (is_newline_key(event)) {
+                return _title_input->Focused();
             }
             // A focused button keeps Enter for itself; from the fields,
             // Enter commits.

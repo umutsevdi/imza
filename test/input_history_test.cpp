@@ -145,7 +145,7 @@ TEST_CASE("chat records slash commands and queued prompts")
     REQUIRE(queued->size() == 1);
     CHECK(queued->front().text == "queued prompt");
 }
-TEST_CASE("alt enter inserts a newline in every terminal encoding")
+TEST_CASE("shift enter inserts a newline in every terminal encoding")
 {
     HistoryFile file;
     auto state           = imza::test::make_test_state();
@@ -153,16 +153,99 @@ TEST_CASE("alt enter inserts a newline in every terminal encoding")
     auto chat            = make_test_chat(state);
 
     imza::test::type(chat, "one");
-    REQUIRE(chat->OnEvent(ftxui::Event::Special("\x1B\r")));
+    REQUIRE(chat->OnEvent(ftxui::Event::Special("\x1B[13;2u")));
     imza::test::type(chat, "two");
-    REQUIRE(chat->OnEvent(ftxui::Event::Special("\x1B[13;3u")));
-    imza::test::type(chat, "three");
-    REQUIRE(chat->OnEvent(ftxui::Event::Special("\x1B[27;3;13~")));
+    REQUIRE(chat->OnEvent(ftxui::Event::Special("\x1B[27;2;13~")));
+    REQUIRE(chat->OnEvent(ftxui::Event::Return));
+
+    CHECK(state->input_history->entries()
+        == std::vector<std::string> { "one\ntwo\n" });
+}
+
+TEST_CASE("alt enter is no longer a newline key")
+{
+    HistoryFile file;
+    auto state           = imza::test::make_test_state();
+    state->input_history = std::make_shared<imza::InputHistoryStore>(file.path);
+    auto chat            = make_test_chat(state);
+
+    imza::test::type(chat, "one");
+    CHECK_FALSE(chat->OnEvent(ftxui::Event::Special("\x1B[13;3u")));
+    imza::test::type(chat, "two");
+    REQUIRE(chat->OnEvent(ftxui::Event::Return));
+
+    CHECK(state->input_history->entries()
+        == std::vector<std::string> { "onetwo" });
+}
+
+TEST_CASE("ctrl+backspace and shift+backspace delete the previous word")
+{
+    HistoryFile file;
+    auto state           = imza::test::make_test_state();
+    state->input_history = std::make_shared<imza::InputHistoryStore>(file.path);
+    auto chat            = make_test_chat(state);
+
+    imza::test::type(chat, "one two ");
+    REQUIRE(chat->OnEvent(ftxui::Event::Special("\x1B[3;5~")));
+    imza::test::type(chat, "three ");
+    REQUIRE(chat->OnEvent(ftxui::Event::Special("\x1B[127;2u")));
     imza::test::type(chat, "four");
     REQUIRE(chat->OnEvent(ftxui::Event::Return));
 
     CHECK(state->input_history->entries()
-        == std::vector<std::string> { "one\ntwo\nthree\nfour" });
+        == std::vector<std::string> { "one four" });
+}
+
+TEST_CASE("word deletion keeps multi-byte glyphs and stops at line breaks")
+{
+    HistoryFile file;
+    auto state           = imza::test::make_test_state();
+    state->input_history = std::make_shared<imza::InputHistoryStore>(file.path);
+    auto chat            = make_test_chat(state);
+
+    // "é" is two bytes; deleting after "cafés" must remove the whole word.
+    imza::test::type(chat, "cafés ");
+    REQUIRE(chat->OnEvent(ftxui::Event::Special("\x1B[3;5~")));
+    imza::test::type(chat, "x");
+    // A newline inserted by the paste path bounds the deletion.
+    REQUIRE(chat->OnEvent(ftxui::Event::Special("\x1B[200~")));
+    imza::test::type(chat, "\n");
+    REQUIRE(chat->OnEvent(ftxui::Event::Special("\x1B[201~")));
+    REQUIRE(chat->OnEvent(ftxui::Event::Special("\x1B[3;5~")));
+    imza::test::type(chat, "y");
+    REQUIRE(chat->OnEvent(ftxui::Event::Return));
+
+    CHECK(
+        state->input_history->entries() == std::vector<std::string> { "x\ny" });
+}
+
+TEST_CASE("chat footer hints list the editing keys")
+{
+    auto state               = imza::test::make_test_state();
+    auto chat                = make_test_chat(state);
+    const std::string footer = imza::test::without_ansi(
+        imza::test::to_text(chat->Render(), 100, 40));
+    CHECK(footer.find("Shift+Enter line · Ctrl/Shift+Bksp word")
+        != std::string::npos);
+    CHECK(footer.find("@ attach") != std::string::npos);
+}
+
+TEST_CASE("shift+delete clears the draft")
+{
+    HistoryFile file;
+    auto state           = imza::test::make_test_state();
+    state->input_history = std::make_shared<imza::InputHistoryStore>(file.path);
+    auto chat            = make_test_chat(state);
+
+    imza::test::type(chat, "first");
+    REQUIRE(chat->OnEvent(ftxui::Event::Special("\x1B[13;2u")));
+    imza::test::type(chat, "second");
+    REQUIRE(chat->OnEvent(ftxui::Event::Special("\x1B[3;2~")));
+    imza::test::type(chat, "fresh");
+    REQUIRE(chat->OnEvent(ftxui::Event::Return));
+
+    CHECK(state->input_history->entries()
+        == std::vector<std::string> { "fresh" });
 }
 
 TEST_CASE("bracketed multiline paste is submitted as one history entry")

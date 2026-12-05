@@ -383,15 +383,15 @@ namespace {
             const bool oauth  = _is_oauth();
             const bool stdio  = custom && _stdio;
 
-            _label_input = Input(field_option(&_label_buf, &_label_cursor,
+            _label_input = make_input(field_option(&_label_buf, &_label_cursor,
                 custom ? "label (optional)" : "label (optional)",
                 [this] { _row_error.clear(); }));
 
             if (custom && !stdio) {
-                _url_input     = Input(field_option(&_url_buf, &_url_cursor,
+                _url_input = make_input(field_option(&_url_buf, &_url_cursor,
                     "URL, e.g. https://mcp.example.com/mcp",
                     [this] { _row_error.clear(); }));
-                _timeout_input = Input(field_option(&_timeout_buf,
+                _timeout_input = make_input(field_option(&_timeout_buf,
                     &_timeout_cursor, "timeout seconds (optional)",
                     [this] { _row_error.clear(); }));
             } else {
@@ -400,15 +400,15 @@ namespace {
             }
             if (stdio) {
                 _command_input
-                    = Input(field_option(&_command_buf, &_command_cursor,
+                    = make_input(field_option(&_command_buf, &_command_cursor,
                         "command, e.g. npx", [this] { _row_error.clear(); }));
-                _args_input    = Input(field_option(&_args_buf, &_args_cursor,
+                _args_input = make_input(field_option(&_args_buf, &_args_cursor,
                     "arguments (space-separated, optional)",
                     [this] { _row_error.clear(); }));
-                _env_input     = Input(field_option(&_env_buf, &_env_cursor,
+                _env_input  = make_input(field_option(&_env_buf, &_env_cursor,
                     "env KEY=VALUE pairs (space-separated, optional)",
                     [this] { _row_error.clear(); }));
-                _workdir_input = Input(field_option(&_workdir_buf,
+                _workdir_input = make_input(field_option(&_workdir_buf,
                     &_workdir_cursor, "working directory (optional)",
                     [this] { _row_error.clear(); }));
             } else {
@@ -419,7 +419,7 @@ namespace {
             }
             if (_needs_token() && !oauth && !stdio) {
                 _token_input
-                    = Input(password_option(&_token_buf, &_token_cursor,
+                    = make_input(password_option(&_token_buf, &_token_cursor,
                         custom ? "bearer token (optional)" : "API key",
                         [this] { _row_error.clear(); }));
             } else {

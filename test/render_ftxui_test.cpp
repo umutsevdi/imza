@@ -354,6 +354,57 @@ TEST_CASE("keep_selection_visible clamps the scroll offset to the row count")
     CHECK(view.scroll == 5);
 }
 
+TEST_CASE("kitty protocol events normalize onto the legacy keys")
+{
+    using imza::normalize_kitty_event;
+    using E = ftxui::Event;
+    CHECK(normalize_kitty_event(E::Special("\x1B[27u")) == E::Escape);
+    CHECK(normalize_kitty_event(E::Special("\x1B[9;2u")) == E::TabReverse);
+    CHECK(normalize_kitty_event(E::Special("\x1B[99;5u")) == E::CtrlC);
+    CHECK(normalize_kitty_event(E::Special("\x1B[69;6u"))
+        == E::CtrlE); // Ctrl+Shift+E
+    CHECK(normalize_kitty_event(E::Special("\x1B[101;7u")) == E::CtrlAltE);
+    CHECK(normalize_kitty_event(E::Special("\x1B[101;3u")) == E::AltE);
+    // The Shift bindings must reach the input unmapped.
+    CHECK(normalize_kitty_event(E::Special("\x1B[13;2u"))
+        == E::Special("\x1B[13;2u"));
+    CHECK(normalize_kitty_event(E::Character("a")) == E::Character("a"));
+}
+
+TEST_CASE("make_input gives every field the shared editing keys")
+{
+    std::string text;
+    int cursor  = 0;
+    int changes = 0;
+    auto input  = imza::make_input(
+        imza::field_option(&text, &cursor, "", [&] { ++changes; }));
+
+    imza::test::require_type(input, "one two ");
+    REQUIRE(input->OnEvent(ftxui::Event::Special("\x1B[127;2u")));
+    CHECK(text == "one ");
+    imza::test::require_type(input, "three");
+    const int before_clear = changes;
+    REQUIRE(input->OnEvent(ftxui::Event::Special("\x1B[3;2~")));
+    CHECK(text.empty());
+    CHECK(cursor == 0);
+    CHECK(changes > before_clear);
+    // A single-line field leaves the newline key to its host.
+    CHECK_FALSE(input->OnEvent(ftxui::Event::Special("\x1B[13;2u")));
+}
+
+TEST_CASE("make_input adds a line on the newline key only when multiline")
+{
+    std::string text;
+    int cursor = 0;
+    auto multi
+        = imza::make_input(imza::multiline_field_option(&text, &cursor, ""));
+    imza::test::require_type(multi, "a");
+    REQUIRE(multi->OnEvent(ftxui::Event::Special("\x1B[13;2u")));
+    imza::test::require_type(multi, "b");
+    CHECK(text == "a\nb");
+    CHECK(cursor == 3);
+}
+
 namespace {
 
 // Braille patterns U+2800..U+28FF are UTF-8 E2 A0..A3 80..BF.

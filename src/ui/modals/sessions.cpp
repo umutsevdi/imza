@@ -30,7 +30,7 @@ namespace {
         {
             _store_subscription = _state->sessions->subscribe_to_change(
                 [] { animation::RequestAnimationFrame(); });
-            _filter_input = Input(field_option(
+            _filter_input = make_input(field_option(
                 &_filter_text, &_filter_cursor, "filter sessions", [this] {
                     _selected = 0;
                     _refill();

@@ -248,7 +248,8 @@ namespace {
         {
             if (_hints.input_hint.empty()) {
                 _hints.input_hint = "  " + std::string(MULTILINE_KEY)
-                    + " add line · @ attach file · $ use skill ";
+                    + " line · Ctrl/Shift+Bksp word · Shift+Del clear ·"
+                      " @ attach · $ skill ";
             }
             _input_options.content         = &_input_buf;
             _input_options.placeholder     = _hints.placeholder.c_str();
@@ -264,7 +265,7 @@ namespace {
                 state.element |= bgcolor(PANEL_COLOR) | block_cursor();
                 return state.element;
             };
-            _input = ftxui::Input(_input_options);
+            _input = make_input(_input_options);
             // Links live in their own container: as siblings of the input
             // they could take its container's selector on click, and FTXUI
             // then handed the frame's single cursor to them instead.
@@ -613,9 +614,12 @@ namespace {
                 undo_hint = "  /undo (" + std::to_string(undo_depth)
                     + (undo_depth == 1 ? " change)" : " changes)");
             }
-            Element hint_line = hbox({ text(auto_on ? " auto " : "")
+            const int hint_width = std::max(0,
+                ctx.width - static_cast<int>(undo_hint.size())
+                    - (auto_on ? 6 : 0));
+            Element hint_line    = hbox({ text(auto_on ? " auto " : "")
                     | color(PANEL_COLOR) | bgcolor(HL_RED),
-                text(_hints.input_hint) | color(PANEL_FG_DIM),
+                text(fit(_hints.input_hint, hint_width)) | color(PANEL_FG_DIM),
                 text(std::move(undo_hint)) | color(PANEL_FG_DIM) });
             bottom.push_back(
                 vbox({ std::move(input_box) | yflex, std::move(hint_line) }));
@@ -636,10 +640,6 @@ namespace {
             }
             if (is_bracketed_paste_end(event)) {
                 _paste_mode = false;
-                return true;
-            }
-            if (is_alt_enter(event)) {
-                _insert_newline();
                 return true;
             }
             if (event.is_mouse()) {

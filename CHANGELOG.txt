@@ -10,8 +10,11 @@ CHANGELOG
 -------------------------------------------------------------------------------
 0.8.2 - Unreleased
 -------------------------------------------------------------------------------
-- Model and session pickers now scroll with the cursor and the model
-  filter also matches the provider name.
+- Introduced better shortcuts. Ctrl+Backspace / Shift+Backspace delete the
+previous word, Shift+Delete clears the draft; Shift+Enter inserts a line break.
+- Imza now speaks the kitty keyboard protocol, providing compatible shortcuts
+to modern terminals.
+- Fixed a bug that caused pickers to not scroll on long lists.
 
 -------------------------------------------------------------------------------
 0.8.1 - 2026-12-02

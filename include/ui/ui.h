@@ -144,6 +144,7 @@ ftxui::InputOption field_option(std::string* content, int* cursor,
     std::function<void()> on_enter = { });
 ftxui::InputOption password_option(std::string* content, int* cursor,
     std::string placeholder, std::function<void()> on_change = { });
+ftxui::Component make_input(ftxui::InputOption option);
 // Multi-line variant for longer prose; Enter submits, MULTILINE_KEY adds
 // a line.
 ftxui::InputOption multiline_field_option(std::string* content, int* cursor,
@@ -419,26 +420,133 @@ std::vector<std::vector<ftxui::Element>> highlight_code_wrapped(
 ftxui::Elements highlighted_rows(std::string_view code, std::string_view syntax,
     int width, ftxui::Color fallback_fg);
 
-// Label for the multi-line shortcut in hint text. Windows terminals reserve
-// Alt+Enter for the full-screen toggle, so the newline key there is
-// Alt+Shift+Enter.
-#ifdef _WIN32
-inline constexpr std::string_view MULTILINE_KEY = "Alt+Shift+Enter";
-#else
-inline constexpr std::string_view MULTILINE_KEY = "Alt+Enter";
-#endif
+inline constexpr std::string_view MULTILINE_KEY = "Shift+Enter";
 
-// Alt+Enter inserts a newline in multi-line inputs. Match every wire
-// encoding: the legacy ESC-prefixed newline, the kitty keyboard protocol
-// form and the xterm modifyOtherKeys form (terminal-dependent, not
-// platform-dependent).
-inline bool is_alt_enter(const ftxui::Event& event)
+// Only the kitty keyboard protocol and xterm modifyOtherKeys distinguish
+// these from the unmodified key; Terminal.app sends neither.
+inline bool is_newline_key(const ftxui::Event& event)
 {
-    return event == ftxui::Event::Special("\x1B\r")         // legacy CR
-        || event == ftxui::Event::Special("\x1B\n")         // legacy LF
-        || event == ftxui::Event::Special("\x1B[13;3u")     // kitty CSI u
-        || event == ftxui::Event::Special("\x1B[27;3;13~"); // modifyOtherKeys
+    return event == ftxui::Event::Special("\x1B[13;2u")     // kitty CSI u
+        || event == ftxui::Event::Special("\x1B[27;2;13~"); // modifyOtherKeys
 }
+// Alt+Backspace is deliberately unbound: macOS terminals without
+// Option-as-Meta send a bare DEL, indistinguishable from Backspace.
+inline bool is_delete_word(const ftxui::Event& event)
+{
+    return event == ftxui::Event::Special("\x1B[3;5~")       // Ctrl, xterm
+        || event == ftxui::Event::Special("\x1B[127;5u")     // Ctrl, kitty
+        || event == ftxui::Event::Special("\x1B[27;5;127~")  // Ctrl, mOK
+        || event == ftxui::Event::Special("\x1B[127;2u")     // Shift, kitty
+        || event == ftxui::Event::Special("\x1B[27;2;127~"); // Shift, mOK
+}
+inline bool is_clear_input(const ftxui::Event& event)
+{
+    return event == ftxui::Event::Special("\x1B[3;2~")  // modifyOtherKeys
+        || event == ftxui::Event::Special("\x1B[3;2u"); // kitty CSI u
+}
+// Flag 1 (disambiguate) only: Esc, Tab and every ctrl/alt combination
+// then arrive as "CSI code[;mods]u", which FTXUI parses as opaque Specials.
+inline constexpr std::string_view KITTY_KEYBOARD_PUSH = "\x1B[>1u";
+inline constexpr std::string_view KITTY_KEYBOARD_POP  = "\x1B[<u";
+
+namespace kitty_detail {
+
+    struct KittyKey {
+        int code      = 0;
+        int modifiers = 1;
+    };
+
+    inline std::optional<KittyKey> parse_kitty_key(const std::string& raw)
+    {
+        constexpr std::string_view PREFIX = "\x1B[";
+        if (raw.size() < 4
+            || std::string_view(raw).substr(0, PREFIX.size()) != PREFIX
+            || raw.back() != 'u') {
+            return std::nullopt;
+        }
+        const auto to_int = [](std::string_view digits) {
+            int value = 0;
+            for (const char d : digits) {
+                if (d < '0' || d > '9') {
+                    return -1;
+                }
+                value = value * 10 + (d - '0');
+            }
+            return digits.empty() ? -1 : value;
+        };
+        const std::string_view body = std::string_view(raw).substr(
+            PREFIX.size(), raw.size() - PREFIX.size() - 1);
+        const std::size_t semi = body.find(';');
+        KittyKey key;
+        key.code = to_int(
+            semi == std::string_view::npos ? body : body.substr(0, semi));
+        if (semi != std::string_view::npos) {
+            key.modifiers = to_int(body.substr(semi + 1));
+        }
+        if (key.code < 0 || key.modifiers < 1) {
+            return std::nullopt;
+        }
+        return key;
+    }
+
+    // Modifiers are 1 + bitfield: shift=1, alt=2, ctrl=4.
+    inline constexpr int KITTY_SHIFT = 1;
+    inline constexpr int KITTY_ALT   = 2;
+    inline constexpr int KITTY_CTRL  = 4;
+
+    inline bool kitty_has(int modifiers, int bit)
+    {
+        return ((modifiers - 1) & bit) != 0;
+    }
+
+} // namespace kitty_detail
+
+inline ftxui::Event normalize_kitty_event(const ftxui::Event& event)
+{
+    if (event.is_character() || event.is_mouse()) {
+        return event;
+    }
+    const auto key = kitty_detail::parse_kitty_key(event.input());
+    if (!key) {
+        return event;
+    }
+    using kitty_detail::kitty_has;
+    const int m      = key->modifiers;
+    const int code   = key->code;
+    const bool shift = kitty_has(m, kitty_detail::KITTY_SHIFT);
+    const bool alt   = kitty_has(m, kitty_detail::KITTY_ALT);
+    const bool ctrl  = kitty_has(m, kitty_detail::KITTY_CTRL);
+    // Enter and Backspace stay legacy under flag 1; Esc and Tab do not.
+    if (m == 1) {
+        switch (code) {
+        case 9: return ftxui::Event::Tab;
+        case 27: return ftxui::Event::Escape;
+        default: return event;
+        }
+    }
+    if (code == 9 && shift && !alt && !ctrl) {
+        return ftxui::Event::TabReverse;
+    }
+    // The key code is unshifted, so Shift drops out; non-letters keep
+    // their raw sequence for the Shift+Enter / Shift+Backspace bindings.
+    const int letter = code >= 'A' && code <= 'Z' ? code - 'A' + 'a' : code;
+    if (letter < 'a' || letter > 'z') {
+        return event;
+    }
+    const char c0 = static_cast<char>(letter - 'a' + 1);
+    if (ctrl && alt) {
+        return ftxui::Event::Special(std::string("\x1B") + c0);
+    }
+    if (ctrl) {
+        return ftxui::Event::Special(std::string(1, c0));
+    }
+    if (alt) {
+        return ftxui::Event::Special(
+            std::string("\x1B") + static_cast<char>(letter));
+    }
+    return event;
+}
+
 inline bool is_bracketed_paste_begin(const ftxui::Event& event)
 {
     return event == ftxui::Event::Special("\x1B[200~");
@@ -456,6 +564,7 @@ inline void insert_newline_at(std::string& text, int& cursor)
     text.insert(static_cast<std::size_t>(cursor), "\n");
     ++cursor;
 }
+void delete_word_before(std::string& text, int& cursor);
 
 // Wheel and page scroll steps shared by the scrollers; arrows stay
 // component-specific.

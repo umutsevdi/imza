@@ -14,6 +14,7 @@ namespace imza {
 
 ftxui::InputOption multiline_field_option(std::string* content, int* cursor,
     std::string placeholder, std::function<void()> on_change);
+ftxui::Component make_input(ftxui::InputOption option);
 
 // Note card over `body` wrapped to `width`; *height receives the wrapped
 // row count for the host's row bookkeeping.
@@ -40,9 +41,8 @@ enum class AnnotationAction {
 template <typename Anchor> class AnnotationEditor {
 public:
     explicit AnnotationEditor(std::function<void()> on_change = { })
-        : _input(ftxui::Input(&_draft,
-              multiline_field_option(&_draft, &_draft_cursor, "Leave a comment",
-                  std::move(on_change))))
+        : _input(make_input(multiline_field_option(&_draft, &_draft_cursor,
+              "Leave a comment", std::move(on_change))))
     {
     }
 
@@ -87,11 +87,8 @@ public:
         _draft_cursor = 0;
     }
 
-    void newline();
-
-    // Shared open-editor keys: Esc cancels, Alt+Enter inserts a newline,
-    // Return saves. NONE means the key was not consumed and the host
-    // forwards it to input().
+    // NONE: the host forwards the key to input(), which owns the
+    // multiline editing keys.
     AnnotationAction handle_event(const ftxui::Event& event);
 
 private:

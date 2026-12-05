@@ -123,6 +123,43 @@ namespace {
         std::cout << (enabled ? "\x1B[?2004h" : "\x1B[?2004l") << std::flush;
     }
 
+    class KittyKeyboardMode {
+    public:
+        explicit KittyKeyboardMode(ScreenInteractive& screen)
+        {
+            screen.Post([] { std::cout << KITTY_KEYBOARD_PUSH << std::flush; });
+        }
+
+        ~KittyKeyboardMode() { disable(); }
+
+        // Written synchronously: once the loop has exited, posted tasks
+        // may never run, and a missed pop leaves the shell in CSI u mode.
+        void disable()
+        {
+            if (!_enabled) {
+                return;
+            }
+            _enabled = false;
+            std::cout << KITTY_KEYBOARD_POP << std::flush;
+        }
+
+    private:
+        bool _enabled = true;
+    };
+
+    // CatchEvent cannot rewrite in place: a replaced key is dispatched
+    // to the child from here and the raw one swallowed.
+    Component normalize_keys(Component child)
+    {
+        return CatchEvent(child, [child](Event event) {
+            const Event normalized = normalize_kitty_event(event);
+            if (normalized == event) {
+                return false;
+            }
+            return child->OnEvent(normalized);
+        });
+    }
+
     class BracketedPasteMode {
     public:
         explicit BracketedPasteMode(ScreenInteractive& screen)
@@ -739,8 +776,10 @@ int run_repl(std::shared_ptr<ApplicationState> state)
               screen.PostEvent(Event::Custom);
           });
     BracketedPasteMode bracketed_paste(screen);
-    state->on_exit = [&screen, &bracketed_paste] {
+    KittyKeyboardMode kitty_keyboard(screen);
+    state->on_exit = [&screen, &bracketed_paste, &kitty_keyboard] {
         bracketed_paste.disable();
+        kitty_keyboard.disable();
         screen.Exit();
     };
     state->providers->ensure_catalog_fresh();
@@ -757,7 +796,7 @@ int run_repl(std::shared_ptr<ApplicationState> state)
         imza::enqueue_user_modal(
             *state, ConnectModal { ConnectModal::Entry::MANAGE });
     }
-    auto app = make_repl_root(state, &screen);
+    auto app = normalize_keys(make_repl_root(state, &screen));
     // The pulse keeps frames arriving at spinner-step rate while anything
     // animates: components no longer sustain the request loop themselves.
     // Declared after the screen so its wake callback dies first.
@@ -775,6 +814,7 @@ int run_repl(std::shared_ptr<ApplicationState> state)
     // when one is registered; SelectionCopier consumes it.
     screen.SelectionChange([] { });
     screen.Loop(app);
+    kitty_keyboard.disable();
     bracketed_paste.disable();
     if (!state->session->has_items()) {
         return 0;

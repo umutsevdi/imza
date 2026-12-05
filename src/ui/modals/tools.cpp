@@ -431,8 +431,9 @@ namespace {
             _reason_buf.clear();
             _reason_cursor = 0;
 
-            _reason_input = Input(field_option(&_reason_buf, &_reason_cursor,
-                "optional reason", { }, [this] { _confirm_reject(); }));
+            _reason_input
+                = make_input(field_option(&_reason_buf, &_reason_cursor,
+                    "optional reason", { }, [this] { _confirm_reject(); }));
 
             auto resolve = [this](ToolDecision d, std::string r) {
                 imza::resolve_modal(
@@ -513,7 +514,7 @@ namespace {
                 }
                 if (card.free_text) {
                     const bool multi    = card.multi;
-                    cs.input            = Input(field_option(
+                    cs.input            = make_input(field_option(
                         &cs.free_text, &cs.ft_cursor,
                         card.options.empty() ? "type your answer"
                                              : "type your own answer",

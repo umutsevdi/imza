@@ -55,10 +55,10 @@ namespace {
             _tab_names = { "Directories", "Commands" };
             _tabs      = Menu(&_tab_names, &_tab, std::move(tab_option));
 
-            _dir_input = Input(field_option(
+            _dir_input = make_input(field_option(
                 &_dir_buf, &_dir_cursor, "path, e.g. ~/shared-assets or docs",
                 [this] { _dir_error.clear(); }, [this] { _add_directory(); }));
-            _cmd_input = Input(field_option(
+            _cmd_input = make_input(field_option(
                 &_cmd_buf, &_cmd_cursor, "command, e.g. git push",
                 [this] { _cmd_error.clear(); }, [this] { _add_command(); }));
             _add_dir_button

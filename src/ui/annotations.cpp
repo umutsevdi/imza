@@ -62,22 +62,12 @@ ftxui::Element annotation_editor_card(std::string_view draft, int width,
         card_height);
 }
 
-template <typename Anchor> void AnnotationEditor<Anchor>::newline()
-{
-    insert_newline_at(_draft, _draft_cursor);
-}
-
 template <typename Anchor>
 AnnotationAction AnnotationEditor<Anchor>::handle_event(
     const ftxui::Event& event)
 {
     if (event == ftxui::Event::Escape) {
         return AnnotationAction::CANCEL;
-    }
-    if (is_alt_enter(event)) {
-        newline();
-        ftxui::animation::RequestAnimationFrame();
-        return AnnotationAction::HANDLED;
     }
     if (event == ftxui::Event::Return) {
         return AnnotationAction::SAVE;

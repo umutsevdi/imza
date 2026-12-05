@@ -77,7 +77,7 @@ namespace {
                 return state.active ? e | bold : e | dim;
             };
             _tabs         = Menu(&_tab_names, &_tab, std::move(tab_option));
-            _search_input = Input(field_option(
+            _search_input = make_input(field_option(
                 &_query, &_query_cursor, "search skills.sh", [this] {
                     _results.clear();
                     _marked.clear();

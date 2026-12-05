@@ -42,6 +42,36 @@ ModelRow make_model_row(const std::string& connection_id,
     return row;
 }
 
+void delete_word_before(std::string& text, int& cursor)
+{
+    const std::size_t end = static_cast<std::size_t>(
+        std::clamp(cursor, 0, static_cast<int>(text.size())));
+    // Multi-byte glyphs end in continuation bytes; the lead byte carries
+    // the character class.
+    const auto lead_before = [&text](std::size_t at) {
+        while (
+            at > 0 && (static_cast<unsigned char>(text[at]) & 0xC0) == 0x80) {
+            --at;
+        }
+        return at;
+    };
+    // Any non-ASCII glyph counts as a word character: the C locale's
+    // isalnum rejects the lead byte of every accented letter.
+    const auto word_at = [&text, &lead_before](std::size_t at) {
+        const unsigned char lead
+            = static_cast<unsigned char>(text[lead_before(at)]);
+        return lead >= 0x80 || std::isalnum(lead) || lead == '_';
+    };
+    std::size_t start = end;
+    while (start > 0 && !word_at(start - 1) && text[start - 1] != '\n') {
+        start = lead_before(start - 1);
+    }
+    while (start > 0 && word_at(start - 1)) {
+        start = lead_before(start - 1);
+    }
+    text.erase(start, end - start);
+    cursor = static_cast<int>(start);
+}
 
 std::string capability_tags(const std::optional<Capabilities>& capabilities)
 {
@@ -133,7 +163,7 @@ const ModelRow* ModelPickList::chosen() const
 
 ftxui::Component make_model_pick_filter(ModelPickList& pick)
 {
-    return Input(field_option(
+    return make_input(field_option(
         &pick.filter, &pick.filter_cursor, "filter models", [&pick] {
             pick.selected = 0;
             pick.refill_visible();
@@ -255,7 +285,7 @@ void PickerList::close()
 ftxui::Component make_picker_input(PickerList& picker, std::string placeholder,
     std::function<void()> on_change, std::function<void()> on_enter)
 {
-    return Input(field_option(
+    return make_input(field_option(
         &picker.buffer, &picker.cursor, std::move(placeholder),
         [&picker, on_change = std::move(on_change)] {
             picker.open = true;
@@ -927,6 +957,41 @@ InputOption field_option(std::string* content, int* cursor,
         return state.element;
     };
     return io;
+}
+
+Component make_input(InputOption option)
+{
+    StringRef content               = option.content;
+    Ref<int> cursor                 = option.cursor_position;
+    const bool multiline            = *option.multiline;
+    std::function<void()> on_change = option.on_change;
+    const auto edited               = [on_change] {
+        ftxui::animation::RequestAnimationFrame();
+        if (on_change) {
+            on_change();
+        }
+    };
+    return CatchEvent(Input(std::move(option)),
+        [content, cursor, multiline, edited](
+            const ftxui::Event& event) mutable {
+            if (is_delete_word(event)) {
+                delete_word_before(*content, *cursor);
+                edited();
+                return true;
+            }
+            if (is_clear_input(event)) {
+                content->clear();
+                *cursor = 0;
+                edited();
+                return true;
+            }
+            if (multiline && is_newline_key(event)) {
+                insert_newline_at(*content, *cursor);
+                edited();
+                return true;
+            }
+            return false;
+        });
 }
 
 InputOption password_option(std::string* content, int* cursor,

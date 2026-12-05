@@ -313,15 +313,15 @@ namespace {
 
             const bool base_visible = _selected_provider == CUSTOM_PROVIDER_ID;
             const bool subscription = subscription_provider(_selected_provider);
-            _label_input = Input(field_option(&_label_buf, &_label_cursor,
+            _label_input = make_input(field_option(&_label_buf, &_label_cursor,
                 _provider_connected(_selected_provider)
                     ? "label (required - already connected)"
                     : "label (optional), e.g. my Ollama",
                 [this] { _row_error.clear(); }));
-            _base_input  = Input(field_option(&_base_buf, &_base_cursor,
+            _base_input  = make_input(field_option(&_base_buf, &_base_cursor,
                 "base URL, e.g. http://localhost:1234/v1",
                 [this] { _row_error.clear(); }));
-            _key_input   = Input(password_option(&_key_buf, &_key_cursor,
+            _key_input   = make_input(password_option(&_key_buf, &_key_cursor,
                 base_visible ? "API key (optional)" : "API key",
                 [this] { _row_error.clear(); }));
 
