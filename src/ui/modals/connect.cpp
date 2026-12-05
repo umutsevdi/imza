@@ -109,7 +109,7 @@ namespace {
             bool operator==(const ManageSnap& other) const = default;
         };
 
-        bool _handle_pick_event(const Event& event)
+        bool _handle_pick_event(Event& event)
         {
             if (event == Event::CtrlR) {
                 for (const auto& view : _views()) {

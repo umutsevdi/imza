@@ -286,6 +286,74 @@ TEST_CASE("model picker rows display advertised capability tags")
     CHECK(untagged.find("pdf") == std::string::npos);
 }
 
+TEST_CASE("model picker filter matches the provider name")
+{
+    imza::ModelPickList pick;
+    imza::ModelInfo openai;
+    openai.id = "openai/gpt-5.5";
+    imza::ModelInfo local;
+    local.id    = "llama3";
+    pick.rows   = { imza::make_model_row("a", "OpenAI", openai),
+        imza::make_model_row("b", "Ollama", local) };
+    pick.filter = "ollama";
+    pick.refill_visible();
+    REQUIRE(pick.visible.size() == 1);
+    CHECK(pick.rows[pick.visible[0]].model_id == "llama3");
+
+    pick.filter = "openai";
+    pick.refill_visible();
+    CHECK(pick.visible.size() == 1);
+}
+
+TEST_CASE("model picker keeps the selected row visible when the list overflows")
+{
+    imza::ModelPickList pick;
+    for (int i = 0; i < 40; ++i) {
+        imza::ModelInfo info;
+        info.id = "model-" + std::to_string(i);
+        pick.rows.push_back(imza::make_model_row("c", "P", info));
+    }
+    pick.refill_visible();
+    auto filter            = imza::make_model_pick_filter(pick);
+    const auto screen_text = [&] {
+        return without_ansi(to_text(imza::render_model_pick("Models", filter,
+                                        pick, nullptr, nullptr, "hint"),
+            60, 24));
+    };
+    screen_text();
+    for (int i = 0; i < 30; ++i) {
+        ftxui::Event down = ftxui::Event::ArrowDown;
+        REQUIRE(imza::handle_model_pick_event(pick, nullptr, down, [] { }));
+        screen_text();
+    }
+    CHECK(pick.selected == 30);
+    const std::string shown = screen_text();
+    CHECK(shown.find("model-30") != std::string::npos);
+    CHECK(shown.find("model-0\n") == std::string::npos);
+
+    ftxui::Event home = ftxui::Event::Home;
+    REQUIRE(imza::handle_model_pick_event(pick, nullptr, home, [] { }));
+    CHECK(pick.selected == 0);
+    CHECK(pick.view.scroll == 0);
+}
+
+TEST_CASE("keep_selection_visible clamps the scroll offset to the row count")
+{
+    imza::ScrollView view;
+    view.content_height = 100;
+    view.box = ftxui::Box { .x_min = 0, .x_max = 10, .y_min = 0, .y_max = 9 };
+    imza::keep_selection_visible(view, 0, 100);
+    CHECK(view.scroll == 0);
+    imza::keep_selection_visible(view, 15, 100);
+    CHECK(view.scroll == 6);
+    imza::keep_selection_visible(view, 99, 100);
+    CHECK(view.scroll == 90);
+    imza::keep_selection_visible(view, 5, 100);
+    CHECK(view.scroll == 5);
+    imza::keep_selection_visible(view, 3, 0);
+    CHECK(view.scroll == 5);
+}
+
 namespace {
 
 // Braille patterns U+2800..U+28FF are UTF-8 E2 A0..A3 80..BF.

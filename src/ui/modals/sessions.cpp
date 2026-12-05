@@ -20,6 +20,8 @@ using namespace ftxui;
 
 namespace {
 
+    constexpr int SESSIONS_MAX_ROWS = 14;
+
     class SessionsView : public ComponentBase {
     public:
         SessionsView(std::shared_ptr<ApplicationState> state)
@@ -55,6 +57,7 @@ namespace {
                 if (_visible.empty()) {
                     rows.push_back(text("no matching sessions") | dim);
                 }
+                Elements list;
                 for (int i = 0; i < static_cast<int>(_visible.size()); ++i) {
                     const SavedSession& entry = _sessions[_visible[i]];
                     const bool locked         = _locked.contains(entry.path);
@@ -71,8 +74,12 @@ namespace {
                     if (i == _selected) {
                         row = std::move(row) | bold;
                     }
-                    rows.push_back(std::move(row));
+                    list.push_back(std::move(row));
                 }
+                keep_selection_visible(
+                    _view, _selected, static_cast<int>(_visible.size()));
+                rows.push_back(scroll_viewport(vbox(std::move(list)), _view)
+                    | xflex | size(HEIGHT, LESS_THAN, SESSIONS_MAX_ROWS));
                 rows.push_back(separatorEmpty());
                 if (loading_blocked) {
                     rows.push_back(
@@ -109,6 +116,24 @@ namespace {
                 move_list_cursor(
                     event, _selected, static_cast<int>(_visible.size()));
                 return true;
+            }
+            if (const std::optional<int> step = pane_navigation(
+                    event, _selected, static_cast<int>(_visible.size()))) {
+                _selected = *step;
+                return true;
+            }
+            if (event.is_mouse()
+                && (event.mouse().button == Mouse::WheelUp
+                    || event.mouse().button == Mouse::WheelDown)) {
+                _selected = std::clamp(_selected
+                        + (event.mouse().button == Mouse::WheelDown
+                                ? SCROLL_WHEEL_STEP
+                                : -SCROLL_WHEEL_STEP),
+                    0, std::max(0, static_cast<int>(_visible.size()) - 1));
+                return true;
+            }
+            if (event.is_mouse()) {
+                return false;
             }
             if (event == Event::Delete && !_visible.empty()) {
                 _confirming = true;
@@ -174,6 +199,7 @@ namespace {
         int _filter_cursor = 0;
         int _selected      = 0;
         Component _filter_input;
+        ScrollView _view;
         bool _confirming = false;
     };
 

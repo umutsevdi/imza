@@ -251,6 +251,7 @@ struct ModelRow {
     std::string model_id;
     std::string name;
     std::string tag;
+    std::string provider;
     std::optional<Capabilities> capabilities;
 };
 
@@ -269,6 +270,7 @@ struct ModelPickList {
     int selected = 0;
     std::string filter;
     int filter_cursor = 0;
+    ScrollView view;
 
     void refill_visible();
     void move(int delta);
@@ -282,15 +284,20 @@ ftxui::Component make_model_pick_filter(ModelPickList& pick);
 // `on_submit`, other events reach `container`. Modal-specific keys
 // (refresh, cancel) are handled by the caller before this.
 bool handle_model_pick_event(ModelPickList& pick, ftxui::Component container,
-    const ftxui::Event& event, std::function<void()> on_submit);
+    ftxui::Event& event, std::function<void()> on_submit);
 // Appends one row element per visible model entry.
 void append_model_pick_rows(const ModelPickList& pick, ftxui::Elements& rows);
+// Clamps `view.scroll` so `selected` is on screen; one row is one line.
+void keep_selection_visible(ScrollView& view, int selected, int count);
+// Row cap for the model picker's list viewport; longer lists scroll.
+inline constexpr int MODEL_PICK_MAX_ROWS = 14;
+
 // Picker modal body: header, filter row, `status_row` (fetch progress,
-// when given), `empty_state` when no row is visible, the visible rows,
-// and the hint bar.
+// when given), `empty_state` when no row is visible, the visible rows in
+// a viewport that follows the selection, and the hint bar.
 ftxui::Element render_model_pick(const std::string& title,
-    ftxui::Component filter, const ModelPickList& pick,
-    ftxui::Element status_row, ftxui::Element empty_state, std::string hint);
+    ftxui::Component filter, ModelPickList& pick, ftxui::Element status_row,
+    ftxui::Element empty_state, std::string hint);
 
 // Indices of `rows` whose `match` text contains the lowercased, trimmed
 // `filter`. Empty filter selects every row.

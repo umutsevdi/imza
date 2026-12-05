@@ -193,8 +193,7 @@ public:
             // the visible minimum) so a full Documents+Subagents+Tasks
             // stack cannot squeeze the conversation out. The viewport
             // scrolls the overflow.
-            const int cap = std::max(SIDEBAR_MIN_ROWS,
-                ctx.height * 2 / 5);
+            const int cap = std::max(SIDEBAR_MIN_ROWS, ctx.height * 2 / 5);
             return panel(scroll_viewport(vbox(std::move(parts)), _scroll)
                        | size(HEIGHT, GREATER_THAN, SIDEBAR_MIN_ROWS)
                        | size(HEIGHT, LESS_THAN, cap))

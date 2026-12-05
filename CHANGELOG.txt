@@ -8,6 +8,12 @@ ISSUES & SUPPORT: <https://github.com/umutsevdi/imza/issues>
 
 CHANGELOG
 -------------------------------------------------------------------------------
+0.8.2 - Unreleased
+-------------------------------------------------------------------------------
+- Model and session pickers now scroll with the cursor and the model
+  filter also matches the provider name.
+
+-------------------------------------------------------------------------------
 0.8.1 - 2026-12-02
 -------------------------------------------------------------------------------
 - Coming from OpenCode or Codex? On first launch Imza offers to import

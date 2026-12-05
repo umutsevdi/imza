@@ -171,7 +171,7 @@ namespace {
             _provider_store.set_subagent_model(role, std::move(next));
         }
 
-        bool _handle_pick_event(const Event& event)
+        bool _handle_pick_event(Event& event)
         {
             if (event == Event::Escape) {
                 _picking = false;

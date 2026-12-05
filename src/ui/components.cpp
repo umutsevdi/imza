@@ -37,9 +37,11 @@ ModelRow make_model_row(const std::string& connection_id,
     row.name = slash == std::string::npos ? info.id : info.id.substr(slash + 1);
     row.tag
         = slash == std::string::npos ? provider_name : info.id.substr(0, slash);
+    row.provider     = provider_name;
     row.capabilities = info.capabilities;
     return row;
 }
+
 
 std::string capability_tags(const std::optional<Capabilities>& capabilities)
 {
@@ -91,7 +93,7 @@ std::vector<std::size_t> filter_visible(const std::string& filter,
 void ModelPickList::refill_visible()
 {
     visible = filter_visible(filter, rows.size(), [this](std::size_t i) {
-        return rows[i].model_id + ' ' + rows[i].name;
+        return rows[i].model_id + ' ' + rows[i].name + ' ' + rows[i].provider;
     });
 }
 
@@ -102,6 +104,23 @@ void ModelPickList::move(int delta)
     }
     selected
         = std::clamp(selected + delta, 0, static_cast<int>(visible.size()) - 1);
+    keep_selection_visible(view, selected, static_cast<int>(visible.size()));
+}
+
+void keep_selection_visible(ScrollView& view, int selected, int count)
+{
+    if (count <= 0) {
+        return;
+    }
+    selected      = std::clamp(selected, 0, count - 1);
+    const int end = view.scroll + std::max(1, view.viewport_lines());
+    if (selected < view.scroll) {
+        view.scroll = selected;
+    } else if (selected >= end) {
+        view.scroll = selected - std::max(1, view.viewport_lines()) + 1;
+    }
+    view.scroll = std::clamp(
+        view.scroll, 0, std::max(0, count - view.viewport_lines()));
 }
 
 const ModelRow* ModelPickList::chosen() const
@@ -131,14 +150,34 @@ void append_model_pick_rows(const ModelPickList& pick, ftxui::Elements& rows)
 }
 
 bool handle_model_pick_event(ModelPickList& pick, ftxui::Component container,
-    const ftxui::Event& event, std::function<void()> on_submit)
+    ftxui::Event& event, std::function<void()> on_submit)
 {
-    if (event == ftxui::Event::ArrowDown) {
-        pick.move(1);
+    const int count = static_cast<int>(pick.visible.size());
+    if (event == ftxui::Event::ArrowDown || event == ftxui::Event::ArrowUp) {
+        pick.move(event == ftxui::Event::ArrowDown ? 1 : -1);
         return true;
     }
-    if (event == ftxui::Event::ArrowUp) {
-        pick.move(-1);
+    if (event == ftxui::Event::Home) {
+        pick.selected = 0;
+        keep_selection_visible(pick.view, 0, count);
+        return true;
+    }
+    if (event == ftxui::Event::End) {
+        pick.selected = std::max(0, count - 1);
+        keep_selection_visible(pick.view, pick.selected, count);
+        return true;
+    }
+    if (event == ftxui::Event::PageUp || event == ftxui::Event::PageDown) {
+        const int page = std::max(1, pick.view.viewport_lines() - 1);
+        pick.move(event == ftxui::Event::PageDown ? page : -page);
+        return true;
+    }
+    if (event.is_mouse()
+        && (event.mouse().button == ftxui::Mouse::WheelUp
+            || event.mouse().button == ftxui::Mouse::WheelDown)) {
+        pick.move(event.mouse().button == ftxui::Mouse::WheelDown
+                ? SCROLL_WHEEL_STEP
+                : -SCROLL_WHEEL_STEP);
         return true;
     }
     if (event == ftxui::Event::Return) {
@@ -149,8 +188,8 @@ bool handle_model_pick_event(ModelPickList& pick, ftxui::Component container,
 }
 
 ftxui::Element render_model_pick(const std::string& title,
-    ftxui::Component filter, const ModelPickList& pick,
-    ftxui::Element status_row, ftxui::Element empty_state, std::string hint)
+    ftxui::Component filter, ModelPickList& pick, ftxui::Element status_row,
+    ftxui::Element empty_state, std::string hint)
 {
     ftxui::Elements rows = modal_header(title);
     rows.push_back(filter->Render() | ftxui::xflex);
@@ -160,7 +199,13 @@ ftxui::Element render_model_pick(const std::string& title,
     if (pick.visible.empty() && empty_state) {
         rows.push_back(std::move(empty_state));
     }
-    append_model_pick_rows(pick, rows);
+    ftxui::Elements list;
+    append_model_pick_rows(pick, list);
+    keep_selection_visible(
+        pick.view, pick.selected, static_cast<int>(pick.visible.size()));
+    rows.push_back(scroll_viewport(ftxui::vbox(std::move(list)), pick.view)
+        | ftxui::xflex
+        | ftxui::size(ftxui::HEIGHT, ftxui::LESS_THAN, MODEL_PICK_MAX_ROWS));
     rows.push_back(ftxui::separatorEmpty());
     rows.push_back(hint_bar(std::move(hint)));
     return ftxui::vbox(std::move(rows)) | ftxui::xflex;
