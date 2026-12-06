@@ -48,6 +48,13 @@ public:
 
     std::optional<std::string> cached_secret(std::string_view key) const;
 
+    // Test seam: marks the store available without probing the platform
+    // keychain and routes every write through the hook. Only valid on a
+    // PLAINTEXT-constructed store, which starts no probe worker.
+    using WriteHook = std::function<Status(
+        const std::string& key, const std::string& value, std::string& reason)>;
+    void enable_keychain_for_test(WriteHook hook);
+
     // Both wait for the probe (bounded). Only writers and the startup notice
     // ask: a writer must never guess and spill a secret into the document.
     // Render paths use ready() instead.
@@ -91,6 +98,7 @@ private:
     std::atomic<std::uint64_t> _generation { 0 };
     std::jthread _worker;
     Signal<> _changed;
+    WriteHook _write_hook;
 };
 
 } // namespace imza

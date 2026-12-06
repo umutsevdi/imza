@@ -382,16 +382,16 @@ namespace {
             config.providers, config_path());
         state->config = std::make_shared<ConfigStore>(
             std::move(config), config_path(), state->credentials.get());
-        // A failed probe degrades to plaintext for this run; the worker
-        // decides that off the startup path, so the notice lands when it
-        // does rather than blocking the first frame.
-        auto notice_published = std::make_shared<std::atomic<bool>>(false);
-        const auto publish_degradation = [raw = state.get(), notice_published] {
-            if (notice_published->exchange(true)) {
+        // Published from the credential worker, once per distinct reason, so
+        // a store that degrades after startup is still announced.
+        auto last_notice               = std::make_shared<std::string>();
+        const auto publish_degradation = [raw = state.get(), last_notice] {
+            const std::string reason = raw->credentials->unavailable_reason();
+            if (reason.empty() || *last_notice == reason) {
                 return;
             }
-            const std::string reason = raw->credentials->unavailable_reason();
-            if (raw->notifications && !reason.empty()) {
+            *last_notice = reason;
+            if (raw->notifications) {
                 raw->notifications->publish(true,
                     "Credentials will be stored as plaintext because " + reason
                         + ".");
@@ -399,10 +399,8 @@ namespace {
         };
         state->credential_subscription
             = state->credentials->subscribe_to_change(publish_degradation);
-        // The worker's announcement always follows its probe, so a probe
-        // that already finished means the signal may have been missed; the
-        // one-shot latch keeps the notice from landing twice. Neither path
-        // blocks the first frame.
+        // A probe that already finished may have published before the
+        // subscription existed; the latch keeps it to one notice.
         if (state->credentials->probed()) {
             publish_degradation();
         }

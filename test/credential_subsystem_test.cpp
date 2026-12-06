@@ -19,3 +19,19 @@ TEST_CASE("plaintext mode settles immediately and stores nothing")
     CHECK(store.has("provider/test") == imza::Status::NOT_FOUND);
     CHECK_FALSE(store.cached_secret("provider/test").has_value());
 }
+
+TEST_CASE("a refused write degrades the store and names the reason")
+{
+    using imza::Status;
+    imza::CredentialSubsystem store(imza::CredentialSubsystem::Mode::PLAINTEXT);
+    store.enable_keychain_for_test(
+        [](const std::string&, const std::string&, std::string& reason) {
+            reason = "the keychain is locked";
+            return Status::CONFIG_ERROR;
+        });
+    REQUIRE(store.is_keychain_available());
+
+    CHECK(store.set("provider/x", "secret") == Status::CONFIG_ERROR);
+    CHECK_FALSE(store.is_keychain_available());
+    CHECK(store.unavailable_reason() == "the keychain is locked");
+}

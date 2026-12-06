@@ -69,7 +69,8 @@ namespace {
 #endif
 
     std::string read_backend(const std::string& key, Status& status);
-    Status write_backend(const std::string& key, const std::string& value);
+    Status write_backend(
+        const std::string& key, const std::string& value, std::string* reason);
     Status delete_backend(const std::string& key);
 
     // True when the platform store is usable; `reason` explains a failure.
@@ -87,8 +88,12 @@ namespace {
         // refuses to store.
         const std::string probe_key            = "probe/" + unique_session_id();
         constexpr std::string_view PROBE_VALUE = "imza-probe";
-        if (write_backend(probe_key, std::string(PROBE_VALUE)) != Status::OK) {
-            reason = "the macOS keychain cannot be written";
+        std::string write_error;
+        if (write_backend(probe_key, std::string(PROBE_VALUE), &write_error)
+            != Status::OK) {
+            reason = write_error.empty()
+                ? "the macOS keychain cannot be written"
+                : write_error;
             return false;
         }
         Status status            = Status::OK;
@@ -116,6 +121,24 @@ namespace {
             return false;
         }
         g_object_unref(service);
+        // Reachable is not writable: a locked or absent default collection
+        // answers OpenSession and refuses the store.
+        std::string write_error;
+        const std::string probe_key = "probe/" + unique_session_id();
+        if (write_backend(probe_key, "imza-probe", &write_error)
+            != Status::OK) {
+            reason = write_error.empty()
+                ? "the default collection is not writable"
+                : write_error;
+            return false;
+        }
+        Status status            = Status::OK;
+        const std::string stored = read_backend(probe_key, status);
+        delete_backend(probe_key);
+        if (status != Status::OK || stored != "imza-probe") {
+            reason = "the default collection cannot be read back";
+            return false;
+        }
         return true;
 #endif
     }
@@ -180,10 +203,17 @@ namespace {
 #endif
     }
 
-    Status write_backend(const std::string& key, const std::string& value)
+    Status write_backend(
+        const std::string& key, const std::string& value, std::string* reason)
     {
-        if (value.size() > MAX_VALUE_BYTES) {
+        const auto fail = [reason](std::string message) {
+            if (reason != nullptr) {
+                *reason = std::move(message);
+            }
             return Status::CONFIG_ERROR;
+        };
+        if (value.size() > MAX_VALUE_BYTES) {
+            return fail("the secret exceeds the platform store's size limit");
         }
 #if defined(_WIN32)
         const std::wstring target = to_wide(
@@ -197,7 +227,11 @@ namespace {
         credential.CredentialBlob
             = reinterpret_cast<LPBYTE>(const_cast<char*>(value.data()));
         credential.Persist = CRED_PERSIST_LOCAL_MACHINE;
-        return CredWriteW(&credential, 0) ? Status::OK : Status::CONFIG_ERROR;
+        if (CredWriteW(&credential, 0)) {
+            return Status::OK;
+        }
+        return fail(
+            "Credential Manager error " + std::to_string(GetLastError()));
 #elif defined(__APPLE__)
         // The value travels on stdin: `security -i` reads commands from there,
         // so the secret never appears in the process table.
@@ -205,11 +239,21 @@ namespace {
             + quote(SERVICE) + " -a " + quote(key) + " -w "
             + quote(std::string(BASE64_PREFIX) + base64_encode(value)) + "\n";
         if (command.size() >= SECURITY_LINE_LIMIT) {
-            return Status::CONFIG_ERROR;
+            return fail("the secret is too long for the keychain command");
         }
         const CommandResult result = run_command(
             std::string(SECURITY_BIN) + " -i", COMMAND_TIMEOUT, { }, command);
-        return command_ok(result) ? Status::OK : Status::CONFIG_ERROR;
+        if (command_ok(result)) {
+            return Status::OK;
+        }
+        std::string detail(trim(result.output));
+        if (result.timed_out) {
+            detail = "the keychain command timed out"
+                + (detail.empty() ? std::string { } : ": " + detail);
+        } else if (detail.empty()) {
+            detail = "security exited with " + std::to_string(result.exit_code);
+        }
+        return fail("the macOS keychain refused the write: " + detail);
 #else
         GError* error = nullptr;
         const gboolean stored
@@ -218,10 +262,13 @@ namespace {
                 value.c_str(), nullptr, &error, "service",
                 std::string(SERVICE).c_str(), "username", key.c_str(), nullptr);
         if (error != nullptr) {
+            std::string detail
+                = error->message != nullptr ? error->message : "";
             g_error_free(error);
-            return Status::CONFIG_ERROR;
+            return fail("the Secret Service refused the write: " + detail);
         }
-        return stored ? Status::OK : Status::CONFIG_ERROR;
+        return stored ? Status::OK
+                      : fail("the Secret Service refused the write");
 #endif
     }
 
@@ -416,14 +463,39 @@ std::optional<std::string> CredentialSubsystem::cached_secret(
     return found->second;
 }
 
+void CredentialSubsystem::enable_keychain_for_test(WriteHook hook)
+{
+    std::lock_guard lock(_mutex);
+    _write_hook = std::move(hook);
+    _keychain   = true;
+    _reason.clear();
+    _probed = true;
+    _ready  = true;
+}
+
 Status CredentialSubsystem::set(
     const std::string& key, const std::string& value)
 {
     if (!_keychain.load()) {
         return Status::CONFIG_ERROR;
     }
-    const Status status = write_backend(key, value);
+    WriteHook hook;
+    {
+        std::lock_guard lock(_mutex);
+        hook = _write_hook;
+    }
+    std::string reason;
+    const Status status
+        = hook ? hook(key, value, reason) : write_backend(key, value, &reason);
     if (status != Status::OK) {
+        {
+            std::lock_guard lock(_mutex);
+            _keychain = false;
+            _reason   = reason.empty() ? "the platform store refused the write"
+                                       : reason;
+        }
+        _generation.fetch_add(1);
+        _changed.publish();
         return status;
     }
     {

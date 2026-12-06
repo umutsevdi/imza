@@ -1097,8 +1097,11 @@ ConfigUpdateResult update_config(const std::filesystem::path& path,
         return ConfigUpdateResult::UNCHANGED;
     }
     // Store the secret before replacing the document that used to carry it.
+    // A refused write has degraded the store, so falling through saves in
+    // plaintext; a failure without degradation still aborts.
     if (credentials != nullptr
-        && sync_credentials(before, candidate, *credentials) != Status::OK) {
+        && sync_credentials(before, candidate, *credentials) != Status::OK
+        && credentials->is_keychain_available()) {
         return ConfigUpdateResult::FAILURE;
     }
     if (save_config_unlocked(path, candidate, plaintext_mode(credentials))

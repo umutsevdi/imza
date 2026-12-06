@@ -8,13 +8,14 @@ ISSUES & SUPPORT: <https://github.com/umutsevdi/imza/issues>
 
 CHANGELOG
 -------------------------------------------------------------------------------
-0.8.2 - Unreleased
+0.8.2 - 2026-12-06
 -------------------------------------------------------------------------------
 - Introduced better shortcuts. Ctrl+Backspace / Shift+Backspace delete the
 previous word, Shift+Delete clears the draft; Shift+Enter inserts a line break.
 - Imza now speaks the kitty keyboard protocol, providing compatible shortcuts
 to modern terminals.
 - Fixed a bug that caused pickers to not scroll on long lists.
+- Fixed an error on MacOS where the keychain refuses a write.
 
 -------------------------------------------------------------------------------
 0.8.1 - 2026-12-02

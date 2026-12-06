@@ -179,6 +179,32 @@ TEST_CASE("trim frequency preference round-trips and rejects unknown values")
     CHECK(error.find("trim_frequency") != std::string::npos);
 }
 
+TEST_CASE("a config save survives a refused keychain write")
+{
+    using imza::Status;
+    const auto path = temp_file("degraded.json");
+    imza::CredentialSubsystem store(imza::CredentialSubsystem::Mode::PLAINTEXT);
+    store.enable_keychain_for_test(
+        [](const std::string&, const std::string&, std::string& reason) {
+            reason = "the keychain is locked";
+            return Status::CONFIG_ERROR;
+        });
+    imza::ConfigStore config_store(imza::Config { }, path, &store);
+
+    imza::Connection conn;
+    conn.id      = "openrouter";
+    conn.api_key = "sk-or-test";
+    REQUIRE(config_store.update([&conn](imza::Config& cfg) {
+        cfg.providers.push_back(conn);
+        return true;
+    }) == imza::ConfigUpdateResult::UPDATED);
+
+    imza::Config loaded;
+    REQUIRE(imza::load_config(path, loaded) == Status::OK);
+    REQUIRE(loaded.providers.size() == 1);
+    CHECK(loaded.providers[0].api_key == "sk-or-test");
+}
+
 TEST_CASE("config roundtrip preserves round-tripped fields")
 {
     SUBCASE("connections and last_used")
