@@ -2,7 +2,7 @@
 [Desktop Entry]
 Name=Imza
 GenericName=Imza
-Comment=An open source coding agent.
+Comment=A terminal coding agent that keeps you in the loop.
 Categories=Development;IDE
 Exec=imza %U
 Terminal=true

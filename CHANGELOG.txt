@@ -8,6 +8,12 @@ ISSUES & SUPPORT: <https://github.com/umutsevdi/imza/issues>
 
 CHANGELOG
 -------------------------------------------------------------------------------
+0.8.3 - Unreleased
+-------------------------------------------------------------------------------
+- Packages no longer ship the documentation's git repository; the bundled
+docs skill is a few MB lighter.
+
+-------------------------------------------------------------------------------
 0.8.2 - 2026-12-06
 -------------------------------------------------------------------------------
 - Introduced better shortcuts. Ctrl+Backspace / Shift+Backspace delete the

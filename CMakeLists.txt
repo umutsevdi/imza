@@ -502,6 +502,7 @@ if(IMZA_PACKAGE)
         "${CMAKE_SOURCE_DIR}/CHANGELOG.txt"
         "${IMZA_DOCS_SKILL_DIR}/CHANGELOG.md")
     file(COPY "${IMZA_WIKI_DIR}/" DESTINATION "${IMZA_DOCS_SKILL_DIR}/wiki"
+        PATTERN ".git" EXCLUDE
         PATTERN "images" EXCLUDE)
 endif()
 
@@ -536,7 +537,7 @@ if(IMZA_PACKAGE AND (WIN32 OR CMAKE_BUILD_TYPE STREQUAL "Release"))
         set(CPACK_PACKAGE_VENDOR "Umut Sevdi")
         set(CPACK_PACKAGE_CONTACT "Umut Sevdi <mail@umutsevdi.com>")
         set(CPACK_PACKAGE_DESCRIPTION_SUMMARY
-            "Open source multi-modal coding agent."
+            "A terminal coding agent that keeps you in the loop."
         )
         set(CPACK_PACKAGE_DESCRIPTION
             "Imza is a batteries-included, model-agnostic coding agent with

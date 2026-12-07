@@ -226,7 +226,7 @@ CliResult run_cli(int argc, char** argv)
 {
     CLI::App app { "imza " IMZA_VERSION "\r\n"
                    "Umut Sevdi <mail@umutsevdi.com>\r\n"
-                   "Open source multi-modal coding agent.",
+                   "A terminal coding agent that keeps you in the loop.",
         "imza" };
     app.set_version_flag("-v,--version", "imza " IMZA_VERSION);
     std::vector<std::string> session_arguments;
