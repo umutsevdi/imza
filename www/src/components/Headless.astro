@@ -16,11 +16,14 @@
 
 <span class="t-prompt">$</span> imza --exec <span class="t-arg">"build and summarize the changes"</span> \
     --allow-dir ../shared-assets \
-    --allow-cmd <span class="t-arg">"git status"</span> <span class="t-arg">"cmake --build"</span></pre>
+    --allow-cmd <span class="t-arg">"git status"</span> <span class="t-arg">"cmake --build"</span> \
+    --allow-mcp <span class="t-arg">github</span></pre>
     <p class="code-note">
       <code>--ask</code> runs one read-only Plan turn;
       <code>--exec</code> runs one Build turn. Unresolved approvals come back to the
       model as rejections, so grant only what the task needs.
+      <code>--allow-mcp</code> and <code>--allow-skill</code> pre-approve MCP servers
+      and skills the same way.
     </p>
   </div>
 </section>

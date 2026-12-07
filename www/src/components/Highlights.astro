@@ -18,19 +18,19 @@ const cards = [
   },
   {
     title: "Batteries Included",
-    body: "MCP, subagents, skills, project instruction files, multimodal inputs, terminal notifications, and more."
+    body: "Editor integration (ACP), MCP, subagents, skills, project instruction files, image and PDF reading, multimodal inputs, terminal notifications, and more."
   },
   {
     title: "Bring the Model You Already Pay For",
-    body: "Imza supports 50+ providers out of the box. Bring any OpenAI-compatible or Anthropic endpoint: local, API, or subscription."
+    body: "Imza supports 50+ providers out of the box. Bring any OpenAI-compatible or Anthropic endpoint: local, API, or subscription. API keys and subscription tokens live in your operating system's keychain."
   },
   {
     title: "Permissions that Respect the Workspace",
-    body: "Most harnesses push you toward full-access modes or ask about every single command. imza watches what the model is doing and asks only when an action can actually mutate the workspace."
+    body: "Most harnesses push you toward full-access modes or ask about every single command. imza watches what the model is doing and asks only when an action can actually mutate the workspace. Prefer no prompts at all? <code>/auto</code> turns approvals off for the session."
   },
   {
     title: "Configuration Without Obscurity",
-    body: "Every setting has an interface: /model, /variant, /subagents, and more. No environment magic, no hand-rolled config files. When you do want the file, it's plain JSON."
+    body: "Every setting has an interface: <code>/model</code>, <code>/subagents</code>, <code>/permissions</code>, <code>/usage</code>, and more. No environment magic, no hand-rolled config files. When you do want the file, it's plain JSON."
   },
   {
     title: "The Prompts Are Yours",
@@ -46,7 +46,7 @@ const cards = [
       cards.map((c) => (
         <article class="why-card" class:list={{ "is-wide": c.wide }}>
           <h3 class="why-title">{c.title}</h3>
-          <p class="why-body">{c.body}</p>
+          <p class="why-body" set:html={c.body} />
           {c.link && (
             <a class="why-link" href={c.link.href}>
               {c.link.text} <span aria-hidden="true">&gt;</span>
@@ -103,6 +103,19 @@ const cards = [
     font-size: 0.92rem;
     line-height: 1.6;
     color: var(--fg-dim);
+  }
+  /* a slash command is one token: without this the browser breaks after
+     the "/" and leaves it dangling at the end of a line */
+  /* set:html content is not given the scoped-style attribute, so the
+     code selector must be global */
+  .why-body :global(code) {
+    font-family: var(--mono);
+    font-size: 0.85em;
+    background: var(--focus);
+    padding: 0.05em 0.35em;
+    border-radius: 0.125rem;
+    color: var(--fg);
+    white-space: nowrap;
   }
   .why-link {
     font-size: 0.88rem;
