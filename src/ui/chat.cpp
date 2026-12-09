@@ -77,11 +77,20 @@ namespace {
             = turn.reasoning_effort.empty() ? "off" : turn.reasoning_effort;
         std::string metadata = turn.model + " · " + effort;
         if (!turn.usage.empty()) {
-            std::uint64_t tokens = 0;
+            std::uint64_t tokens      = 0;
+            std::uint64_t prompt      = 0;
+            std::uint64_t cached_read = 0;
             for (const UsageEntry& entry : turn.usage) {
                 tokens += entry.usage.total;
+                prompt += entry.usage.prompt;
+                cached_read += entry.usage.cached_read;
             }
             metadata += " · " + compact_number(tokens) + " tok";
+            // A drop between turns is a prompt-cache miss.
+            if (prompt > 0 && cached_read > 0) {
+                metadata += " · " + std::to_string(cached_read * 100 / prompt)
+                    + "% cached";
+            }
             if (turn.finished_at != std::chrono::system_clock::time_point { }) {
                 metadata
                     += " · " + format_local_time(turn.finished_at, "%H:%M");

@@ -315,9 +315,9 @@ TEST_CASE("run_slash /make-skill seeds a Build-mode turn")
         [&](const imza::ChatRequest& request, const imza::StreamCallback& cb) {
             const auto& messages = request.messages;
             transcript_user_turn = messages[1].content;
-            last_model_message   = messages.back().content;
-            build_mode           = messages.front().content.find(
-                                       "<runtime-mode name=\"build\"/>")
+            last_model_message = imza::test::last_turn_message(request).content;
+            build_mode
+                = messages.back().content.find("<runtime-mode name=\"build\"/>")
                 != std::string::npos;
             cb(imza::make_delta_event("ok"));
             cb(imza::make_done_event());

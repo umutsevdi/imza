@@ -135,7 +135,7 @@ TEST_CASE("load_mcp renders the server's tool reference")
     CHECK(empty_args.kind == imza::ToolOutput::Kind::ERROR);
 }
 
-TEST_CASE("the <mcps> block lists configured servers with state")
+TEST_CASE("the <mcps> block lists configured servers without state")
 {
     McpFixture fx;
     REQUIRE(fx.start());
@@ -145,10 +145,9 @@ TEST_CASE("the <mcps> block lists configured servers with state")
         = imza::build_subagent_system_prompt(prompts, nullptr, nullptr,
             imza::SubagentRole::RESEARCH, nullptr, fx.manager.get());
     CHECK(prompt.find("<mcps>") != std::string::npos);
-    CHECK(prompt.find("- exa [connected, 3 tools]") != std::string::npos);
-    CHECK(prompt.find("[offline]") != std::string::npos);
-    CHECK(
-        prompt.find("connects servers marked [offline]") != std::string::npos);
+    CHECK(prompt.find("- exa") != std::string::npos);
+    CHECK(prompt.find("[connected") == std::string::npos);
+    CHECK(prompt.find("[offline]") == std::string::npos);
     CHECK(prompt.find("load_mcp(\"<id>\")") != std::string::npos);
     CHECK(prompt.find("imza.mcp.call") != std::string::npos);
 

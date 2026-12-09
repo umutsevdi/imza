@@ -10,8 +10,8 @@ CHANGELOG
 -------------------------------------------------------------------------------
 0.8.3 - Unreleased
 -------------------------------------------------------------------------------
-- Packages no longer ship the documentation's git repository; the bundled
-docs skill is a few MB lighter.
+- Fixed certain cases that prevented providers from caching messages.
+- Reduced the bundle size.
 
 -------------------------------------------------------------------------------
 0.8.2 - 2026-12-06

@@ -150,6 +150,14 @@ inline void wait_for_environment(const imza::ApplicationState& state)
     REQUIRE(state.environment->ready());
 }
 
+// The last conversational message of a turn request: the request ends
+// with a per-request context block (mode, date, skills), so `back()` is
+// that block, not the message the model is answering.
+inline const imza::Message& last_turn_message(const imza::ChatRequest& request)
+{
+    return request.messages[request.messages.size() - 2];
+}
+
 // Turn finished and nothing awaits a modal.
 inline bool idle(const imza::Session& session)
 {

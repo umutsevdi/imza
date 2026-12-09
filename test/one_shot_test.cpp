@@ -45,7 +45,7 @@ TEST_CASE("one-shot ask runs in Plan mode and returns assistant output")
     auto state                          = make_one_shot_state(
         [&received_plan_mode](const imza::ChatRequest& request,
             const imza::StreamCallback& callback) {
-            received_plan_mode.store(request.messages.front().content.find(
+            received_plan_mode.store(request.messages.back().content.find(
                                          "<runtime-mode name=\"plan\"/>")
                 != std::string::npos);
             callback(imza::make_connected_event());
@@ -70,7 +70,7 @@ TEST_CASE("one-shot exec runs in Build mode")
     auto state                           = make_one_shot_state(
         [&received_build_mode](const imza::ChatRequest& request,
             const imza::StreamCallback& callback) {
-            received_build_mode.store(request.messages.front().content.find(
+            received_build_mode.store(request.messages.back().content.find(
                                           "<runtime-mode name=\"build\"/>")
                 != std::string::npos);
             callback(imza::make_delta_event("built"));
@@ -140,7 +140,8 @@ TEST_CASE("one-shot reports unattended permission blocks without a modal")
     auto state                       = make_one_shot_state(
         [path](const imza::ChatRequest& request,
             const imza::StreamCallback& callback) {
-            if (request.messages.back().type == imza::Message::Type::USER) {
+            if (imza::test::last_turn_message(request).type
+                == imza::Message::Type::USER) {
                 imza::JsonValue arguments = imza::JsonValue::object_t { };
                 arguments.get<imza::JsonValue::object_t>()["script"]
                     = imza::JsonValue("assert(not imza.fs.write([["

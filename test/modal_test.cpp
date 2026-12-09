@@ -64,7 +64,8 @@ TEST_CASE("agent shell approval alerts when input is required")
         [&alerts](const std::string& message) { alerts.push_back(message); });
     env.stream = [](const imza::ChatRequest& request,
                      const imza::StreamCallback& callback) {
-        if (request.messages.back().type == imza::Message::Type::USER) {
+        if (imza::test::last_turn_message(request).type
+            == imza::Message::Type::USER) {
             callback(imza::make_tool_call_event({ "lua",
                 R"json({"script":"pcall(imza.shell, 'custom notify') print('ran')"})json",
                 "", "call" }));
@@ -121,7 +122,7 @@ TEST_CASE("subagent tool captures two concurrent agents separately")
                      const imza::StreamCallback& cb) {
         const std::string last = req.messages.empty()
             ? std::string { }
-            : req.messages.back().content;
+            : imza::test::last_turn_message(req).content;
         if (last.starts_with("delegate two")) {
             imza::JsonValue args = imza::JsonValue::object_t { };
             args.get<imza::JsonValue::object_t>()["script"] = imza::JsonValue(
@@ -268,7 +269,8 @@ TEST_CASE("subagent tool rejects build tasks while main agent is planning")
     env.stream = [](const imza::ChatRequest& req,
                      const imza::StreamCallback& cb) {
         if (!req.messages.empty()
-            && req.messages.back().content.starts_with("delegate")) {
+            && imza::test::last_turn_message(req).content.starts_with(
+                "delegate")) {
             imza::JsonValue args = imza::JsonValue::object_t { };
             args.get<imza::JsonValue::object_t>()["script"] = imza::JsonValue(
                 "imza.subagent.create({ { mode = 'build', prompt = "
@@ -333,10 +335,11 @@ TEST_CASE("tool accept: output fills result, request half byte-stable")
     CHECK(done->name == "lua");
 
     const auto& msgs = env.last_request().messages;
-    REQUIRE(msgs.size() >= 2);
-    CHECK(msgs.back().type == imza::Message::Type::TOOL);
-    CHECK(msgs.back().content.find("shell-complete") != std::string::npos);
-    const auto& prev = msgs[msgs.size() - 2];
+    REQUIRE(msgs.size() >= 3);
+    const auto& tool = imza::test::last_turn_message(env.last_request());
+    CHECK(tool.type == imza::Message::Type::TOOL);
+    CHECK(tool.content.find("shell-complete") != std::string::npos);
+    const auto& prev = msgs[msgs.size() - 3];
     CHECK(prev.type == imza::Message::Type::ASSISTANT);
     REQUIRE(prev.tool_calls.size() == 1);
     CHECK(prev.tool_calls[0].name == "lua");
@@ -377,9 +380,10 @@ TEST_CASE("reject with reason reaches transcript and injected result")
     CHECK(tc->result->text.find("shell: needs approval first")
         != std::string::npos);
 
-    CHECK(env.last_request().messages.back().type == imza::Message::Type::TOOL);
-    CHECK(env.last_request().messages.back().content.find(
-              "shell: needs approval first")
+    CHECK(imza::test::last_turn_message(env.last_request()).type
+        == imza::Message::Type::TOOL);
+    CHECK(imza::test::last_turn_message(env.last_request())
+              .content.find("shell: needs approval first")
         != std::string::npos);
 }
 
@@ -559,7 +563,8 @@ TEST_CASE("dangerous skip accepts permission-gated tools without a modal")
         imza::ATTENDED | imza::SHELL | imza::SKIP_PERMISSIONS));
     env.stream = [](const imza::ChatRequest& req,
                      const imza::StreamCallback& cb) {
-        if (req.messages.back().type == imza::Message::Type::USER) {
+        if (imza::test::last_turn_message(req).type
+            == imza::Message::Type::USER) {
             cb(imza::make_tool_call_event({ "lua",
                 R"json({"script":"local r = imza.shell('true') print(r.code)"})json",
                 "", "call" }));
@@ -583,7 +588,8 @@ TEST_CASE("dangerous skip does not weaken hard rejection")
         static_cast<imza::RuntimeFlag>(imza::SHELL | imza::SKIP_PERMISSIONS));
     env.stream
         = [](const imza::ChatRequest& req, const imza::StreamCallback& cb) {
-              if (req.messages.back().type == imza::Message::Type::USER) {
+              if (imza::test::last_turn_message(req).type
+                  == imza::Message::Type::USER) {
                   cb(imza::make_tool_call_event({ "lua",
                       R"json({"script":"imza.shell('')"})json", "", "call" }));
               }
@@ -643,8 +649,10 @@ TEST_CASE("tools with an automatic policy run without an approval modal")
     CHECK(tc->result->kind == imza::ToolCall::Result::Kind::OUTPUT);
     CHECK(tc->result->text.find("cmake") != std::string::npos);
 
-    CHECK(env.last_request().messages.back().type == imza::Message::Type::TOOL);
-    CHECK(env.last_request().messages.back().content.find("cmake")
+    CHECK(imza::test::last_turn_message(env.last_request()).type
+        == imza::Message::Type::TOOL);
+    CHECK(
+        imza::test::last_turn_message(env.last_request()).content.find("cmake")
         != std::string::npos);
 }
 
@@ -673,8 +681,10 @@ TEST_CASE("unknown tools error back to the model without a modal")
     CHECK(tc->result->kind == imza::ToolCall::Result::Kind::ERROR);
     CHECK(tc->result->text.find("unknown tool: nope") != std::string::npos);
 
-    CHECK(env.last_request().messages.back().type == imza::Message::Type::TOOL);
-    CHECK(env.last_request().messages.back().content.find("unknown tool: nope")
+    CHECK(imza::test::last_turn_message(env.last_request()).type
+        == imza::Message::Type::TOOL);
+    CHECK(imza::test::last_turn_message(env.last_request())
+              .content.find("unknown tool: nope")
         != std::string::npos);
 }
 TEST_CASE("skill approval modal shows the skill identity and its choices")

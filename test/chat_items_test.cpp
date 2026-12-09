@@ -14,6 +14,28 @@
 
 using imza::test::to_text;
 
+TEST_CASE("the model tag shows the prompt cache hit share")
+{
+    const auto render = [](std::uint64_t cached_read) {
+        auto state = imza::test::make_test_state();
+        state->session->begin_send("hello");
+        state->session->append_assistant("m", "high");
+        imza::Usage usage;
+        usage.prompt      = 20000;
+        usage.cached_read = cached_read;
+        usage.total       = 21000;
+        state->session->apply(
+            imza::make_usage_event(usage), imza::ModelPricing { });
+        state->session->set_phase(imza::Session::Phase::IDLE);
+        auto chat
+            = imza::make_chat(state, [] { return imza::test::wide_layout(); });
+        return to_text(chat->Render(), 140, 40);
+    };
+
+    CHECK(render(0).find("cached") == std::string::npos);
+    CHECK(render(16000).find("80% cached") != std::string::npos);
+}
+
 TEST_CASE("reasoning text expands inline and toggles on the Thought row")
 {
     auto state = imza::test::make_test_state();

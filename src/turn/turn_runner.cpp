@@ -437,8 +437,13 @@ void TurnRunner::_drive(std::vector<Message> history, TurnSettings settings)
     for (;;) {
         prompt_tokens = 0;
         ChatRequest req;
-        req.model       = settings.model;
-        req.messages    = std::move(history);
+        req.model    = settings.model;
+        req.messages = std::move(history);
+        // After the history, so a change re-bills only this block.
+        req.messages.push_back({ Message::Type::USER,
+            volatile_context_prompt(settings.mode,
+                _state->environment->system()->today,
+                _state->session->skill_prompt_suffix()) });
         req.tools       = _specs_all;
         req.interrupted = [session = _state->session] {
             return session->interrupt_requested();
@@ -572,6 +577,8 @@ void TurnRunner::_drive(std::vector<Message> history, TurnSettings settings)
         }
         stream_updates.finish();
         history = std::move(req.messages);
+        // Per-request only: never saved with the history.
+        history.pop_back();
 
         if (_state->session->interrupt_requested()) {
             _finish_idle();

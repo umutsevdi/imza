@@ -69,8 +69,6 @@ namespace {
         out += sys.temporary_directory.empty()
             ? std::string("unknown")
             : sys.temporary_directory.string();
-        out += "\n  Today's date: ";
-        out += sys.today;
         out += "\n</env>";
         return out;
     }
@@ -146,7 +144,8 @@ namespace {
     }
 
     // One line per configured server; tool descriptions stay behind
-    // load_mcp. Rendered only when servers are configured.
+    // load_mcp. Rendered only when servers are configured. No connection
+    // state: it changes mid-session and would break the stable prefix.
     std::string mcp_block(const McpSubsystem* mcp)
     {
         if (mcp == nullptr) {
@@ -157,16 +156,6 @@ namespace {
             catalog += "- " + server.id;
             if (!server.label.empty() && server.label != server.id) {
                 catalog += " (" + server.label + ")";
-            }
-            switch (server.state) {
-            case McpServerState::CONNECTED:
-                catalog += " [connected, " + std::to_string(server.tool_count)
-                    + " tools]";
-                break;
-            case McpServerState::CONNECTING: catalog += " [connecting]"; break;
-            case McpServerState::FAILED: catalog += " [failed]"; break;
-            case McpServerState::INACTIVE: catalog += " [inactive]"; break;
-            case McpServerState::OFFLINE: catalog += " [offline]"; break;
             }
             if (!server.description.empty()) {
                 catalog += ": " + server.description;
@@ -179,8 +168,8 @@ namespace {
         std::string out = "<mcps>\n";
         out += catalog;
         out += "load_mcp(\"<id>\") returns a server's tool reference and ";
-        out += "connects servers marked [offline] (user approval unless ";
-        out += "pre-approved with --allow-mcp); call tools with ";
+        out += "connects a server that is not running yet (user approval ";
+        out += "unless pre-approved with --allow-mcp); call tools with ";
         out += "imza.mcp.call(\"<id>\", \"<tool>\", {args}).\n";
         out += "</mcps>";
         return out;
@@ -249,10 +238,9 @@ std::string current_mode_prompt(Session::Mode mode)
                                        : "<runtime-mode name=\"build\"/>";
 }
 
-std::string full_system_prompt(const PromptStore& prompts,
+std::string stable_system_prompt(const PromptStore& prompts,
     const Environment& environment, const ProviderStore& providers,
-    const McpSubsystem* mcp, const Session* session,
-    std::optional<Session::Mode> mode)
+    const McpSubsystem* mcp)
 {
     const Config config    = providers.config();
     std::string prompt     = build_system_prompt(prompts,
@@ -261,12 +249,24 @@ std::string full_system_prompt(const PromptStore& prompts,
     if (!mcps.empty()) {
         prompt += "\n\n" + mcps;
     }
-    prompt += session->skill_prompt_suffix();
-    if (mode) {
-        prompt += "\n\n";
-        prompt += current_mode_prompt(*mode);
-    }
     return prompt;
+}
+
+std::string volatile_context_prompt(
+    Session::Mode mode, std::string_view today, std::string_view skill_suffix)
+{
+    std::string out;
+    if (!today.empty()) {
+        out += "<context>\nToday's date: ";
+        out += today;
+        out += "\n</context>\n\n";
+    }
+    if (!skill_suffix.empty()) {
+        out += skill_suffix;
+        out += "\n\n";
+    }
+    out += current_mode_prompt(mode);
+    return out;
 }
 
 std::string format_plan_annotations_prompt(

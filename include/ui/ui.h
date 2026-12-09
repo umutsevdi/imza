@@ -568,7 +568,7 @@ void delete_word_before(std::string& text, int& cursor);
 
 // Wheel and page scroll steps shared by the scrollers; arrows stay
 // component-specific.
-inline constexpr int SCROLL_WHEEL_STEP = 3;
+inline constexpr int SCROLL_WHEEL_STEP = 5;
 inline std::optional<int> scroll_step(ftxui::Event& event, int viewport_lines)
 {
     if (event.is_mouse()) {

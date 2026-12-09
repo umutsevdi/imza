@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <ctime>
 #include <filesystem>
@@ -58,7 +59,7 @@ TEST_CASE("system prompt embeds the environment block")
 #else
     CHECK(prompt.find("Temporary Directory: /tmp/imza") != std::string::npos);
 #endif
-    CHECK(prompt.find("Fri Aug 28 2026") != std::string::npos);
+    CHECK(prompt.find("Today's date") == std::string::npos);
     CHECK(prompt.find("</env>") != std::string::npos);
 }
 
@@ -132,6 +133,42 @@ TEST_CASE("system prompt advertises active skills and hides denied skills")
     CHECK(prompt.find("`load_skill` tool") != std::string::npos);
     CHECK(prompt.find("not skills; load them with the `load_module` tool")
         != std::string::npos);
+}
+
+TEST_CASE("system prompt is identical across dates")
+{
+    SystemEnvironment sys;
+    sys.os_name       = "Linux";
+    sys.default_shell = "/bin/bash";
+    WorkspaceEnvironment ws;
+    ws.working_directory = std::filesystem::temp_directory_path();
+    ws.instruction = InstructionFile { "AGENTS.md", "Use project rules." };
+
+    const PromptStore prompts;
+    sys.today               = "Tue Sep 1 2026";
+    const std::string first = build_system_prompt(prompts, &sys, &ws, nullptr);
+    sys.today               = "Wed Sep 2 2026";
+    CHECK(first == build_system_prompt(prompts, &sys, &ws, nullptr));
+    CHECK(first.find("Today's date") == std::string::npos);
+}
+
+TEST_CASE("volatile context carries the mode, date, and skills")
+{
+    const std::string plan
+        = volatile_context_prompt(Session::Mode::PLAN, "Tue Sep 1 2026", "");
+    const std::string build
+        = volatile_context_prompt(Session::Mode::BUILD, "Tue Sep 1 2026", "");
+    CHECK(plan.find("<runtime-mode name=\"plan\"/>") != std::string::npos);
+    CHECK(build.find("<runtime-mode name=\"build\"/>") != std::string::npos);
+
+    const std::string with_skill = volatile_context_prompt(
+        Session::Mode::BUILD, "Tue Sep 1 2026", "\n\n# Skill\nBe terse.");
+    CHECK(with_skill.find("Be terse.") != std::string::npos);
+    CHECK(with_skill.find("Today's date: Tue Sep 1 2026") != std::string::npos);
+    CHECK(with_skill.rfind("<runtime-mode") > with_skill.find("Be terse."));
+
+    CHECK(volatile_context_prompt(Session::Mode::BUILD, "", "")
+        == "<runtime-mode name=\"build\"/>");
 }
 
 TEST_CASE("subagent prompts enforce role policies")
@@ -480,6 +517,70 @@ TEST_CASE("controller retries stalled connections before any data arrives")
     CHECK(env.requests.size() == 2);
     CHECK(env.session->error().empty());
     CHECK(assistant_markdown_present(env, "recovered"));
+}
+
+TEST_CASE("turn requests end with the volatile context and never accumulate it")
+{
+    AgentEnv env;
+    AgentEnv* ep = &env;
+    // Copies, not references: env.requests reallocates as turns are
+    // recorded, which would dangle a reference taken between turns.
+    std::vector<std::vector<imza::Message>> requests;
+    env.stream = [ep, &requests](const imza::ChatRequest& req,
+                     const imza::StreamCallback& cb) -> imza::Status {
+        ep->requests.push_back(req);
+        requests.push_back(req.messages);
+        cb(imza::make_connected_event());
+        cb(imza::make_delta_event("ok"));
+        cb(imza::make_done_event());
+        return imza::Status::OK;
+    };
+    const auto run = [&](std::string text) {
+        imza::submit(*env.state, std::move(text));
+        REQUIRE(
+            env.pump.wait_for([&] { return imza::test::idle(*env.session); }));
+    };
+    const auto tag_count = [](const std::vector<imza::Message>& messages) {
+        return static_cast<std::size_t>(std::count_if(
+            messages.begin(), messages.end(), [](const imza::Message& message) {
+                return message.content.find("<runtime-mode name=")
+                    != std::string::npos;
+            }));
+    };
+
+    run("first");
+    run("second");
+    REQUIRE(requests.size() == 2);
+    const std::vector<imza::Message> second = requests[1];
+
+    // The leading system message is identical across turns, and the
+    // trailing block is the last message of each request.
+    CHECK(requests[0].front().content == second.front().content);
+    CHECK(requests[0].back().content.find("<runtime-mode name=\"plan\"/>")
+        != std::string::npos);
+    CHECK(second.back().content.find("<runtime-mode name=\"plan\"/>")
+        != std::string::npos);
+    CHECK(second[second.size() - 2].content == "second");
+    // Exactly one trailing block per request, after the whole transcript,
+    // and never in the leading system message.
+    CHECK(tag_count(second) == 1);
+    CHECK(second.front().content.find("<runtime-mode name=")
+        == std::string::npos);
+
+    // A mode switch changes only the trailing block: the system message
+    // and the transcript before it stay byte-identical.
+    env.session->set_mode(imza::Session::Mode::BUILD);
+    run("third");
+    REQUIRE(requests.size() == 3);
+    const std::vector<imza::Message> third = requests[2];
+    CHECK(third.front().content == second.front().content);
+    CHECK(third.back().content.find("<runtime-mode name=\"build\"/>")
+        != std::string::npos);
+    REQUIRE(third.size() == second.size() + 2);
+    for (std::size_t i = 0; i + 1 < second.size(); ++i) {
+        CHECK(third[i].content == second[i].content);
+        CHECK(third[i].type == second[i].type);
+    }
 }
 
 TEST_CASE("controller does not retry a stall after content arrived")
