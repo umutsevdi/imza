@@ -23,6 +23,32 @@ using namespace ftxui;
 
 namespace {
 
+    constexpr std::size_t CONTEXT_BAR_CELLS  = 10;
+    constexpr std::uint64_t CONTEXT_WARN_PCT = 60;
+    // Mirrors the compaction trigger in turn_runner.cpp; kept as a separate
+    // constant because the UI must not depend on turn internals.
+    constexpr std::uint64_t CONTEXT_DANGER_PCT = 80;
+
+    std::string context_bar(std::uint64_t pct)
+    {
+        const std::size_t filled = static_cast<std::size_t>(
+            std::min(std::max<std::uint64_t>(pct * CONTEXT_BAR_CELLS / 100, 1),
+                static_cast<std::uint64_t>(CONTEXT_BAR_CELLS)));
+        std::string bar;
+        for (std::size_t i = 0; i < CONTEXT_BAR_CELLS; ++i) {
+            bar += i < filled ? "█" : "░";
+        }
+        return bar;
+    }
+
+    Color context_fill_color(std::uint64_t pct)
+    {
+        if (pct >= CONTEXT_DANGER_PCT) {
+            return HL_RED;
+        }
+        return pct >= CONTEXT_WARN_PCT ? HL_YELLOW : PANEL_FG_DIM;
+    }
+
     class StatusLine : public ComponentBase {
     public:
         StatusLine(std::shared_ptr<ApplicationState> state, LayoutFn layout,
@@ -104,10 +130,12 @@ namespace {
                     = _active_context_limit(active_model);
                 if (window > 0) {
                     const std::uint64_t pct = used * 100 / window;
-                    bar.push_back(text(" · " + compact_number(used) + "/"
-                                      + compact_number(window) + " ("
-                                      + std::to_string(pct) + "%)")
+                    const std::string counts
+                        = compact_number(used) + "/" + compact_number(window);
+                    bar.push_back(text(wide ? " · " + counts + "  " : " · ")
                         | color(PANEL_FG_DIM));
+                    bar.push_back(text(context_bar(pct))
+                        | color(context_fill_color(pct)));
                 } else {
                     bar.push_back(text(" · " + compact_number(used) + " tok")
                         | color(PANEL_FG_DIM));

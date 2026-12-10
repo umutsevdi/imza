@@ -255,9 +255,9 @@ namespace {
                   redraw_on_change(_state)))
         {
             if (_hints.input_hint.empty()) {
-                _hints.input_hint = "  " + std::string(MULTILINE_KEY)
+                _hints.input_hint = " " + std::string(MULTILINE_KEY)
                     + " line · Ctrl/Shift+Bksp word · Shift+Del clear ·"
-                      " @ attach · $ skill ";
+                      " @ attach · $ skill";
             }
             _input_options.content         = &_input_buf;
             _input_options.placeholder     = _hints.placeholder.c_str();
@@ -619,16 +619,21 @@ namespace {
             const std::size_t undo_depth = _session->undo_depth();
             std::string undo_hint;
             if (undo_depth > 0) {
-                undo_hint = "  /undo (" + std::to_string(undo_depth)
+                undo_hint = " · /undo (" + std::to_string(undo_depth)
                     + (undo_depth == 1 ? " change)" : " changes)");
             }
-            const int hint_width = std::max(0,
-                ctx.width - static_cast<int>(undo_hint.size())
-                    - (auto_on ? 6 : 0));
-            Element hint_line    = hbox({ text(auto_on ? " auto " : "")
-                    | color(PANEL_COLOR) | bgcolor(HL_RED),
+            const int hint_width
+                = std::min(static_cast<int>(utf8_width(_hints.input_hint)),
+                    std::max(0,
+                        ctx.width - static_cast<int>(undo_hint.size())
+                            - (auto_on ? 6 : 0)));
+            Element hint_line = hbox({
+                text(auto_on ? " auto " : "") | color(PANEL_COLOR)
+                    | bgcolor(HL_RED),
                 text(fit(_hints.input_hint, hint_width)) | color(PANEL_FG_DIM),
-                text(std::move(undo_hint)) | color(PANEL_FG_DIM) });
+                text(std::move(undo_hint)) | color(PANEL_FG_DIM),
+                filler(),
+            });
             bottom.push_back(
                 vbox({ std::move(input_box) | yflex, std::move(hint_line) }));
             Elements root;

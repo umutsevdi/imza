@@ -754,17 +754,11 @@ TEST_CASE("the chat hint shows undo availability")
 
     state->session->push_undo(
         { { "a", "1", "2", imza::FileChange::Kind::MODIFIED } });
-    const std::string one = render();
-    CHECK(one.find("/undo") != std::string::npos);
-    CHECK(one.find("1") != std::string::npos);
+    CHECK(render().find("$ skill · /undo (1 change)") != std::string::npos);
 
-    // A second change updates the hint instead of leaving it stale.
     state->session->push_undo(
         { { "b", "1", "2", imza::FileChange::Kind::MODIFIED } });
-    const std::string two = render();
-    CHECK(two.find("/undo") != std::string::npos);
-    CHECK(two.find("2") != std::string::npos);
-    CHECK(two != one);
+    CHECK(render().find("$ skill · /undo (2 changes)") != std::string::npos);
 }
 
 TEST_CASE("a failed apply puts the entry back")

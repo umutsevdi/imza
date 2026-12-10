@@ -10,6 +10,7 @@ CHANGELOG
 -------------------------------------------------------------------------------
 0.8.3 - Unreleased
 -------------------------------------------------------------------------------
+- Various UI improvements.
 - Fixed certain cases that prevented providers from caching messages.
 - Reduced the bundle size.
 
