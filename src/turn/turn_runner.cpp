@@ -441,9 +441,8 @@ void TurnRunner::_drive(std::vector<Message> history, TurnSettings settings)
         req.messages = std::move(history);
         // After the history, so a change re-bills only this block.
         req.messages.push_back({ Message::Type::USER,
-            volatile_context_prompt(settings.mode,
-                _state->environment->system()->today,
-                _state->session->skill_prompt_suffix()) });
+            volatile_context_prompt(
+                settings.mode, _state->environment->system()->today) });
         req.tools       = _specs_all;
         req.interrupted = [session = _state->session] {
             return session->interrupt_requested();

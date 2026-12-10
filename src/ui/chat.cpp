@@ -86,7 +86,6 @@ namespace {
                 cached_read += entry.usage.cached_read;
             }
             metadata += " · " + compact_number(tokens) + " tok";
-            // A drop between turns is a prompt-cache miss.
             if (prompt > 0 && cached_read > 0) {
                 metadata += " · " + std::to_string(cached_read * 100 / prompt)
                     + "% cached";

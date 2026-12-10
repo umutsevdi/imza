@@ -240,7 +240,7 @@ std::string current_mode_prompt(Session::Mode mode)
 
 std::string stable_system_prompt(const PromptStore& prompts,
     const Environment& environment, const ProviderStore& providers,
-    const McpSubsystem* mcp)
+    const McpSubsystem* mcp, const Session& session)
 {
     const Config config    = providers.config();
     std::string prompt     = build_system_prompt(prompts,
@@ -249,21 +249,17 @@ std::string stable_system_prompt(const PromptStore& prompts,
     if (!mcps.empty()) {
         prompt += "\n\n" + mcps;
     }
+    prompt += session.skill_prompt_suffix();
     return prompt;
 }
 
-std::string volatile_context_prompt(
-    Session::Mode mode, std::string_view today, std::string_view skill_suffix)
+std::string volatile_context_prompt(Session::Mode mode, std::string_view today)
 {
     std::string out;
     if (!today.empty()) {
         out += "<context>\nToday's date: ";
         out += today;
         out += "\n</context>\n\n";
-    }
-    if (!skill_suffix.empty()) {
-        out += skill_suffix;
-        out += "\n\n";
     }
     out += current_mode_prompt(mode);
     return out;

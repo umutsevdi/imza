@@ -201,7 +201,7 @@ namespace {
             = state.session->plan_submission_for_build();
         std::vector<Message> history = state.session->build_history(
             stable_system_prompt(*state.prompts, *state.environment,
-                *state.providers, state.mcp.get()),
+                *state.providers, state.mcp.get(), *state.session),
             settings.route.dialect);
         if (submission) {
             history.push_back({ Message::Type::USER, std::move(*submission) });

@@ -56,14 +56,13 @@ std::string build_subagent_system_prompt(const PromptStore& prompts,
     const McpSubsystem* mcp = nullptr);
 std::string title_prompt(const PromptStore& prompts, std::string_view request);
 std::string current_mode_prompt(Session::Mode mode);
-// Byte-stable within a session so providers that cache by prefix keep
-// the conversation cached; anything per-request belongs in
-// volatile_context_prompt, which rides after the history.
+// Stable across a session's turns, changing only with configuration and
+// loaded skills, so prefix-caching providers keep the conversation cached.
+// Date and mode ride after the history in volatile_context_prompt.
 std::string stable_system_prompt(const PromptStore& prompts,
     const Environment& environment, const ProviderStore& providers,
-    const McpSubsystem* mcp);
-std::string volatile_context_prompt(
-    Session::Mode mode, std::string_view today, std::string_view skill_suffix);
+    const McpSubsystem* mcp, const Session& session);
+std::string volatile_context_prompt(Session::Mode mode, std::string_view today);
 // One plan-mode revise turn for the annotator: a fixed lead-in plus one
 // bullet per note, located by the nearest heading above the pinned line and
 // the current text of that line ("section > anchor" backticks). Notes whose
