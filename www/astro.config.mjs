@@ -18,7 +18,16 @@ export default defineConfig({
         }
     },
     vite: {
-        build: { minify: "esbuild" },
-        esbuild: { drop: ["console", "debugger"] }
+        build: {
+            rolldownOptions: {
+                output: {
+                    minify: {
+                        compress: { dropConsole: true },
+                        mangle: true,
+                        codegen: true
+                    }
+                }
+            }
+        }
     }
 });
