@@ -245,6 +245,32 @@ TEST_CASE("markdown alert quote drops the [!ERROR] marker and keeps content")
         = to_text(imza::render_markdown_element("> note\n", 60), 60, 8);
     CHECK(plain.find("note") != std::string::npos);
 }
+
+TEST_CASE("markdown follows the theme of its surface")
+{
+    const imza::test::ScopedColorSupport color;
+    SUBCASE("the terminal theme paints no fixed colour")
+    {
+        const std::string md  = "# Title\n\nA [link](https://example.com) "
+                                "and `code`.\n\n```cpp\nint x = 1;\n```\n\n> "
+                                "quoted\n";
+        const std::string out = to_text(
+            imza::render_markdown_element(md, 60, imza::TERMINAL_THEME), 60,
+            16);
+        CHECK(out.find("38;2;") == std::string::npos);
+        CHECK(out.find("48;2;") == std::string::npos);
+        CHECK(without_ansi(out).find("int x = 1;") != std::string::npos);
+        CHECK(without_ansi(out).find("│ quoted") != std::string::npos);
+    }
+    SUBCASE("the default theme is the panel palette")
+    {
+        const std::string out
+            = to_text(imza::render_markdown_element("> note\n", 60), 60, 4);
+        CHECK(
+            out.find(imza::PANEL_COLOR_FOCUS.Print(true)) != std::string::npos);
+    }
+}
+
 TEST_CASE("capability tags join advertised modalities with separators")
 {
     using imza::Capabilities;

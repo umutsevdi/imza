@@ -112,7 +112,8 @@ namespace {
     // that already carry their own hint.
     Element busy_row(int frame, Element middle, bool interrupt_hint = true)
     {
-        Elements parts { dim_spinner(frame), std::move(middle) };
+        Elements parts { dim_spinner(frame, TERMINAL_THEME.dim),
+            std::move(middle) };
         if (interrupt_hint) {
             parts.push_back(filler());
             parts.push_back(text(INTERRUPT_HINT) | dim);
@@ -191,8 +192,8 @@ namespace {
 
     Element assistant_item(std::string_view markdown, int width)
     {
-        return card(
-            render_markdown_element(markdown, width), std::nullopt, false);
+        return card(render_markdown_element(markdown, width, TERMINAL_THEME),
+            std::nullopt, false);
     }
 
     Element assistant_item(const AssistantTurn& t, int width)
@@ -202,8 +203,8 @@ namespace {
 
     Element file_event_row(std::string_view verb, const std::string& detail)
     {
-        return hbox({ text(std::string(verb)) | color(PANEL_FG_DIM), text(" "),
-            text(detail) | color(PANEL_FG) });
+        return hbox({ text(std::string(verb)) | color(TERMINAL_THEME.dim),
+            text(" "), text(detail) | color(TERMINAL_THEME.text) });
     }
 
     // Interaction maps store either a bare Component or a struct wrapping
@@ -492,11 +493,11 @@ namespace {
                             }
                             case ToolCall::Result::Kind::ERROR:
                                 _item_cache[item_index] = _render_tool_flagged(
-                                    tc, "Error: ", HL_RED);
+                                    tc, "Error: ", TERMINAL_THEME.red);
                                 break;
                             case ToolCall::Result::Kind::REJECT:
                                 _item_cache[item_index] = _render_tool_flagged(
-                                    tc, "Rejected: ", HL_YELLOW);
+                                    tc, "Rejected: ", TERMINAL_THEME.yellow);
                                 break;
                             case ToolCall::Result::Kind::CANCEL:
                                 _item_cache[item_index]
@@ -555,7 +556,7 @@ namespace {
             for (size_t i = 0; i < queued_n; ++i) {
                 const auto& q = (*queued)[i];
                 Elements row {
-                    text("[QUEUED] ") | bold | color(HL_GREEN),
+                    text("[QUEUED] ") | bold | color(TERMINAL_THEME.green),
                 };
                 if (i + 1 == queued_n) {
                     row.push_back(text(q.text + "   (ESC to cancel)") | dim);
@@ -1028,13 +1029,14 @@ namespace {
         Element _tool_header_element(const ToolCall& tc)
         {
             Elements parts {
-                text(tool_display_name(tc.name)) | bold | color(HL_GREEN),
+                text(tool_display_name(tc.name)) | bold
+                    | color(TERMINAL_THEME.green),
                 text(" "),
-                text(_header_args_text(tc)) | color(PANEL_FG_DIM),
+                text(_header_args_text(tc)) | color(TERMINAL_THEME.dim),
             };
             if (const auto status = _shell_status(tc)) {
                 parts.push_back(filler());
-                parts.push_back(text(*status) | color(HL_RED));
+                parts.push_back(text(*status) | color(TERMINAL_THEME.red));
             }
             return hbox(std::move(parts));
         }
@@ -1057,7 +1059,7 @@ namespace {
             Component button = _make_viewer_header_button(tc, std::move(label));
             Elements parts { button->Render() };
             if (const auto status = _shell_status(tc)) {
-                parts.push_back(text(*status) | color(HL_RED));
+                parts.push_back(text(*status) | color(TERMINAL_THEME.red));
             }
             return hbox(std::move(parts));
         }
@@ -1117,8 +1119,8 @@ namespace {
                         = std::get_if<ToolReportCanvas>(&section);
                     if (report_canvas != nullptr
                         && report_canvas->view != nullptr) {
-                        rows.push_back(canvas_chart(
-                            *report_canvas->view, review_content_width(ctx)));
+                        rows.push_back(canvas_chart(*report_canvas->view,
+                            review_content_width(ctx), TERMINAL_THEME));
                     }
                     continue;
                 }
@@ -1138,6 +1140,7 @@ namespace {
                     deletions += diff_row_left_changed(row) ? 1 : 0;
                     additions += diff_row_right_changed(row) ? 1 : 0;
                 }
+                // Stays on the panel palette: it heads a panel-surfaced card.
                 rows.push_back(hbox({ text(diff.file) | bold | color(PANEL_FG),
                     filler(), diffstat_chip(additions, deletions) }));
                 if (diff.rows.size() <= INLINE_DIFF_ROWS) {
@@ -1223,7 +1226,7 @@ namespace {
                     = std::make_shared<const std::string>(std::move(label));
                 return hover_link(
                     [shared_label] { return text(*shared_label); },
-                    std::move(on_click), PANEL_FG_DIM);
+                    std::move(on_click), TERMINAL_THEME.dim);
             });
         }
 
@@ -1288,7 +1291,7 @@ namespace {
                             _open_viewer_for(*call);
                         }
                     },
-                    failed ? PANEL_FG_DIM : HL_GREEN);
+                    failed ? TERMINAL_THEME.dim : TERMINAL_THEME.green);
             });
         }
 
@@ -1299,13 +1302,15 @@ namespace {
                 std::string name     = tool_display_name(tc.name);
                 const std::size_t id = tc.id;
                 return split_hover_link(
-                    std::move(name), std::move(detail), [this, id] {
+                    std::move(name), std::move(detail),
+                    [this, id] {
                         const auto items = _session->items();
                         if (const auto* call = _find_tool_call(*items, id);
                             call != nullptr) {
                             _open_viewer_for(*call);
                         }
-                    });
+                    },
+                    TERMINAL_THEME.green, TERMINAL_THEME.dim);
             });
         }
 
@@ -1420,7 +1425,7 @@ namespace {
                         }
                         animation::RequestAnimationFrame();
                     },
-                    PANEL_FG_DIM);
+                    TERMINAL_THEME.dim);
             _interaction_container->Add(entry.component);
             _reasoning_links.emplace(index, std::move(entry));
             return _reasoning_links.find(index)->second.component;

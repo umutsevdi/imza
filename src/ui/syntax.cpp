@@ -150,18 +150,18 @@ namespace {
         return SyntaxStyle::PLAIN;
     }
 
-    Color style_color(SyntaxStyle style)
+    Color style_color(SyntaxStyle style, const Theme& theme)
     {
         switch (style) {
-        case SyntaxStyle::KEYWORD: return HL_GREEN;
-        case SyntaxStyle::TYPE: return HL_CYAN;
-        case SyntaxStyle::STRING: return HL_YELLOW;
-        case SyntaxStyle::NUMBER: return HL_MAGENTA;
-        case SyntaxStyle::COMMENT: return PANEL_FG_DIM;
-        case SyntaxStyle::SPECIAL: return HL_BLUE;
-        case SyntaxStyle::PLAIN: return PANEL_FG;
+        case SyntaxStyle::KEYWORD: return theme.green;
+        case SyntaxStyle::TYPE: return theme.cyan;
+        case SyntaxStyle::STRING: return theme.yellow;
+        case SyntaxStyle::NUMBER: return theme.magenta;
+        case SyntaxStyle::COMMENT: return theme.dim;
+        case SyntaxStyle::SPECIAL: return theme.blue;
+        case SyntaxStyle::PLAIN: return theme.text;
         }
-        return PANEL_FG;
+        return theme.text;
     }
 
     LanguageDefinition::Runtime& language_runtime(
@@ -248,7 +248,7 @@ namespace {
 
     Element render_line(std::string_view code,
         const std::vector<SyntaxStyle>& styles, std::size_t begin,
-        std::size_t end)
+        std::size_t end, const Theme& theme)
     {
         Elements spans;
         std::size_t at = begin;
@@ -259,11 +259,11 @@ namespace {
                 ++next;
             }
             spans.push_back(text(std::string(code.substr(at, next - at)))
-                | color(style_color(style)));
+                | color(style_color(style, theme)));
             at = next;
         }
         if (spans.empty()) {
-            return text("") | color(PANEL_FG);
+            return text("") | color(theme.text);
         }
         return hbox(std::move(spans));
     }
@@ -282,7 +282,7 @@ std::string syntax_type_for_path(std::string_view path)
 }
 
 std::vector<std::vector<Element>> highlight_code_wrapped(
-    std::string_view code, std::string_view type, int width)
+    std::string_view code, std::string_view type, int width, const Theme& theme)
 {
     std::vector<SyntaxStyle> styles;
     if (const LanguageDefinition* language = language_for_type(type)) {
@@ -295,8 +295,8 @@ std::vector<std::vector<Element>> highlight_code_wrapped(
     for_each_line(code, [&](std::size_t begin, std::string_view line) {
         std::vector<Element> rows;
         for (const auto& [row_begin, row_end] : wrap_row_ranges(line, width)) {
-            rows.push_back(
-                render_line(code, styles, begin + row_begin, begin + row_end));
+            rows.push_back(render_line(
+                code, styles, begin + row_begin, begin + row_end, theme));
         }
         lines.push_back(std::move(rows));
     });

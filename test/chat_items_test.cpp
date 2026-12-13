@@ -2,6 +2,7 @@
 #include <functional>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include <doctest/doctest.h>
 
@@ -273,4 +274,52 @@ TEST_CASE("busy chat footer shows the phase hint without a progress sweep")
         seen_hint = true;
     }
     CHECK(seen_hint);
+}
+TEST_CASE("the agent turn follows the terminal palette")
+{
+    const imza::test::ScopedColorSupport color;
+    auto state = imza::test::make_test_state();
+    state->session->begin_send("hi");
+    state->session->append_item(imza::AssistantTurn {
+        .markdown = "# Plan\n\nDone.\n",
+    });
+    const imza::ToolCallRequest request { "read", R"json({"path":"a.cpp"})json",
+        "", "call-1" };
+    state->session->apply(imza::make_tool_call_start_event(request), { });
+    state->session->apply(imza::make_tool_call_event(request), { });
+    imza::ToolCall::Result result { imza::ToolCall::Result::Kind::ERROR,
+        "boom" };
+    state->session->fill_tool_result(request, std::move(result));
+    state->session->set_phase(imza::Session::Phase::IDLE);
+
+    auto chat
+        = imza::make_chat(state, [] { return imza::test::wide_layout(); });
+    const std::vector<std::string> lines
+        = imza::split_lines(to_text(chat->Render(), 100, 40));
+
+    // The user bubble is a panel card; the turn below it is not.
+    const std::string panel_bg = imza::PANEL_COLOR.Print(true);
+    std::size_t bubble         = lines.size();
+    std::size_t first          = lines.size();
+    std::size_t last           = 0;
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        const std::string plain = imza::test::without_ansi(lines[i]);
+        const bool has_fill     = lines[i].find(panel_bg) != std::string::npos;
+        if (bubble == lines.size() && plain.find("hi") != std::string::npos
+            && has_fill) {
+            bubble = i;
+        }
+        if (first == lines.size() && plain.find("Plan") != std::string::npos) {
+            first = i;
+        }
+        if (plain.find("Error: boom") != std::string::npos) {
+            last = i;
+        }
+    }
+    REQUIRE(bubble < first);
+    REQUIRE(first < last);
+    for (std::size_t i = first; i <= last; ++i) {
+        CHECK(lines[i].find("38;2;") == std::string::npos);
+        CHECK(lines[i].find("48;2;") == std::string::npos);
+    }
 }

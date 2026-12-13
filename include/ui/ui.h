@@ -67,7 +67,50 @@ inline const ftxui::Color HL_YELLOW         = ftxui::Color::RGB(242, 204, 96);
 inline const ftxui::Color HL_BLUE           = ftxui::Color::RGB(121, 192, 255);
 inline const ftxui::Color HL_MAGENTA        = ftxui::Color::RGB(210, 168, 255);
 inline const ftxui::Color HL_CYAN           = ftxui::Color::RGB(104, 216, 232);
-inline constexpr int MODAL_MAX_WIDTH        = 100;
+
+// Colours of one drawing surface: PANEL_THEME for Imza's own panels,
+// TERMINAL_THEME for text laid directly on the terminal background. An
+// empty background leaves the surface showing through.
+struct Theme {
+    ftxui::Color text;
+    ftxui::Color dim;
+    ftxui::Color red;
+    ftxui::Color green;
+    ftxui::Color yellow;
+    ftxui::Color blue;
+    ftxui::Color magenta;
+    ftxui::Color cyan;
+    std::optional<ftxui::Color> code_background;
+    std::optional<ftxui::Color> quote_background;
+};
+
+inline const Theme TERMINAL_THEME = {
+    .text             = ftxui::Color::Default,
+    .dim              = ftxui::Color::GrayDark,
+    .red              = ftxui::Color::Red,
+    .green            = ftxui::Color::Green,
+    .yellow           = ftxui::Color::Yellow,
+    .blue             = ftxui::Color::Blue,
+    .magenta          = ftxui::Color::Magenta,
+    .cyan             = ftxui::Color::Cyan,
+    .code_background  = std::nullopt,
+    .quote_background = std::nullopt,
+};
+
+inline const Theme PANEL_THEME = {
+    .text             = PANEL_FG,
+    .dim              = PANEL_FG_DIM,
+    .red              = HL_RED,
+    .green            = HL_GREEN,
+    .yellow           = HL_YELLOW,
+    .blue             = HL_BLUE,
+    .magenta          = HL_MAGENTA,
+    .cyan             = HL_CYAN,
+    .code_background  = PANEL_COLOR,
+    .quote_background = PANEL_COLOR_FOCUS,
+};
+
+inline constexpr int MODAL_MAX_WIDTH = 100;
 // The notification overlay sits at the bottom right, lifted this many rows
 // clear of the status line and input hints.
 inline constexpr int NOTIFICATION_BOTTOM_MARGIN = 7;
@@ -167,7 +210,8 @@ ftxui::Component hover_link(std::function<ftxui::Element()> render,
     const ftxui::Color& inactive_color = PANEL_FG_DIM, bool fill = false);
 ftxui::Component split_hover_link(std::string primary, std::string secondary,
     std::function<void()> on_click,
-    const ftxui::Color& primary_color = HL_GREEN);
+    const ftxui::Color& primary_color   = HL_GREEN,
+    const ftxui::Color& secondary_color = PANEL_FG_DIM);
 // Link text for markdown: paints the OSC 8 escape and records its cells, so
 // a left press opens the URL even where the terminal reports clicks to imza.
 ftxui::Decorator clickable_link(std::string url);
@@ -180,8 +224,8 @@ std::string elapsed_text(std::chrono::milliseconds elapsed);
 std::string compact_number(std::uint64_t n);
 std::string money_text(double cost);
 ftxui::Element hint_bar(std::string hint);
-// The shared busy spinner, dimmed to the panel palette.
-ftxui::Element dim_spinner(int frame);
+// The shared busy spinner in `color`.
+ftxui::Element dim_spinner(int frame, const ftxui::Color& color = PANEL_FG_DIM);
 ftxui::Element vertical_space(int height);
 ftxui::Element status_text(const std::string& text, bool ok);
 ftxui::Elements modal_header(std::string title, std::string subtitle = "");
@@ -393,7 +437,8 @@ struct RowCursor {
     Move move(int delta, int count, bool has_add_form = true);
 };
 
-ftxui::Element render_markdown_element(std::string_view md, int width);
+ftxui::Element render_markdown_element(
+    std::string_view md, int width, const Theme& theme = PANEL_THEME);
 
 // One rendered block of a markdown document: the pretty element, the
 // block's first source line (the edit anchor), and its 1-based start line.
@@ -408,17 +453,18 @@ struct MarkdownBlock {
 // come from cmark positions, so hash characters inside fenced code never
 // split a block.
 std::vector<MarkdownBlock> render_markdown_blocks(
-    std::string_view md, int width);
+    std::string_view md, int width, const Theme& theme = PANEL_THEME);
 
 bool syntax_type_supported(std::string_view type);
 std::string syntax_type_for_path(std::string_view path);
 // One vector of visual-row elements per logical line of `code`.
 std::vector<std::vector<ftxui::Element>> highlight_code_wrapped(
-    std::string_view code, std::string_view type, int width);
+    std::string_view code, std::string_view type, int width,
+    const Theme& theme = PANEL_THEME);
 // Flattened visual rows of `code`: highlighted when the language is
-// supported, else wrapped text in `fallback_fg`.
+// supported, else wrapped text in the theme's text colour.
 ftxui::Elements highlighted_rows(std::string_view code, std::string_view syntax,
-    int width, ftxui::Color fallback_fg);
+    int width, const Theme& theme = PANEL_THEME);
 
 inline constexpr std::string_view MULTILINE_KEY = "Shift+Enter";
 
@@ -606,10 +652,11 @@ ftxui::Element card(ftxui::Element body,
     std::optional<ftxui::Color> bg = std::nullopt, bool pad = true);
 ftxui::Element section_title(
     std::string_view title, ftxui::Color color = PANEL_FG_DIM);
-ftxui::Element code_block(
-    const std::string& code, const std::string& lang, int width);
+ftxui::Element code_block(const std::string& code, const std::string& lang,
+    int width, const Theme& theme = PANEL_THEME);
 ftxui::Element code_block_with_lines(const std::string& code,
-    const std::string& lang, std::size_t start_line, int width);
+    const std::string& lang, std::size_t start_line, int width,
+    const Theme& theme = PANEL_THEME);
 ftxui::Element diff_split(const DiffView& diff, int available_width = 120);
 bool diff_row_left_changed(const DiffRow& row);
 bool diff_row_right_changed(const DiffRow& row);
@@ -632,10 +679,12 @@ inline int review_side_content_width(int side_width)
     return std::max(1, side_width - 8);
 }
 int review_content_width(const LayoutCtx& ctx);
-ftxui::Element diffstat_chip(std::size_t additions, std::size_t deletions);
+ftxui::Element diffstat_chip(std::size_t additions, std::size_t deletions,
+    const Theme& theme = PANEL_THEME);
 // Draws a canvas module chart as an inline chat element at a fixed
 // size that shrinks only when the content is narrower.
-ftxui::Element canvas_chart(const CanvasView& view, int available_width);
+ftxui::Element canvas_chart(const CanvasView& view, int available_width,
+    const Theme& theme = PANEL_THEME);
 // App-wide notification overlay: one bordered card per live notice, the
 // most recent last, plus a synthetic row for the session's retry countdown.
 // A notice with a deadline carries a remaining-time bar. `row_boxes` receives

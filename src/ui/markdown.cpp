@@ -54,6 +54,20 @@ namespace {
         return doc;
     }
 
+    Color heading_color(int level, const Theme& theme)
+    {
+        static const Color Theme::* const TINTS[] = {
+            &Theme::text,
+            &Theme::cyan,
+            &Theme::magenta,
+            &Theme::yellow,
+            &Theme::green,
+            &Theme::blue,
+        };
+        const int idx = (level < 1 || level > 6) ? 0 : level - 1;
+        return theme.*(TINTS[idx]);
+    }
+
     class FtxuiSink;
 
     // Single cmark walk driving the sink. The sink receives block /
@@ -64,8 +78,9 @@ namespace {
 
     class FtxuiSink {
     public:
-        explicit FtxuiSink(int width)
+        FtxuiSink(int width, const Theme& theme)
             : _width(width)
+            , _theme(theme)
         {
         }
 
@@ -75,12 +90,15 @@ namespace {
                 ? std::string_view { }
                 : std::string_view(fence_info);
             const int content_width     = std::max(20, _width - 6);
-            Elements lines
-                = highlighted_rows(lit, type, content_width, PANEL_FG_DIM);
+            Elements lines = highlighted_rows(lit, type, content_width, _theme);
             if (lines.empty()) {
                 lines.push_back(ftxui::text(""));
             }
-            _add(vbox(std::move(lines)) | bgcolor(PANEL_COLOR) | borderLight);
+            Element block = vbox(std::move(lines)) | borderLight;
+            if (_theme.code_background) {
+                block = std::move(block) | bgcolor(*_theme.code_background);
+            }
+            _add(std::move(block));
         }
 
         void text(std::string_view body, const Style& fl)
@@ -137,20 +155,12 @@ namespace {
 
         void heading_end()
         {
-            const int lvl                    = _heading_level;
-            _heading_level                   = 0;
-            _in_paragraph                    = false;
-            static const Color HEAD_COLORS[] = {
-                PANEL_FG,
-                HL_CYAN,
-                HL_MAGENTA,
-                HL_YELLOW,
-                HL_GREEN,
-                HL_BLUE,
-            };
-            Decorator decorate = [lvl](Element e) {
-                const int idx = (lvl < 1 || lvl > 6) ? 0 : lvl - 1;
-                return std::move(e) | bold | color(HEAD_COLORS[idx]);
+            const int lvl      = _heading_level;
+            _heading_level     = 0;
+            _in_paragraph      = false;
+            const Color tint   = heading_color(lvl, _theme);
+            Decorator decorate = [tint](Element e) {
+                return std::move(e) | bold | color(tint);
             };
             _flush_words(std::move(decorate));
         }
@@ -168,11 +178,16 @@ namespace {
                                                   : vbox(_frames.back());
             _frames.pop_back();
             if (_quote_alert) {
-                body |= bold | color(HL_RED);
+                body |= bold | color(_theme.red);
                 _quote_alert = false;
             }
             --_quote_depth;
-            _add(std::move(body) | bgcolor(PANEL_COLOR_FOCUS));
+            if (_theme.quote_background) {
+                _add(std::move(body) | bgcolor(*_theme.quote_background));
+            } else {
+                _add(hbox({ ftxui::text("│") | color(_theme.dim),
+                    ftxui::text(" "), std::move(body) }));
+            }
         }
 
         void list_begin(bool) { _lists.emplace_back(); }
@@ -327,7 +342,7 @@ namespace {
             }
         }
 
-        static Element _styled(std::string_view body, const Style& fl)
+        Element _styled(std::string_view body, const Style& fl)
         {
             Element e = ftxui::text(std::string(body));
             if (fl.bold) {
@@ -338,11 +353,15 @@ namespace {
             }
             if (fl.code) {
                 e |= dim;
-                e |= bgcolor(PANEL_COLOR_FOCUS);
+                if (_theme.quote_background) {
+                    e |= bgcolor(*_theme.quote_background);
+                } else {
+                    e |= bold;
+                }
             }
             if (fl.link) {
                 e |= underlined;
-                e |= color(HL_CYAN);
+                e |= color(_theme.cyan);
                 if (!fl.url.empty()) {
                     e |= clickable_link(fl.url);
                 }
@@ -355,6 +374,7 @@ namespace {
         std::vector<Elements> _lists;
         Elements _root;
         int _width;
+        const Theme& _theme;
 
         bool _in_paragraph = false;
         // Open quote state: [!ERROR] on the first literal tints the whole
@@ -528,22 +548,23 @@ namespace {
         cmark_iter_free(iter);
     }
 
-    void render_markdown_node(cmark_node* doc, int width, Elements& out,
-        std::vector<int> list_stack = { }, int item_index = 0)
+    void render_markdown_node(cmark_node* doc, int width, const Theme& theme,
+        Elements& out, std::vector<int> list_stack = { }, int item_index = 0)
     {
-        FtxuiSink sink(width);
+        FtxuiSink sink(width, theme);
         walk_markdown(doc, sink, std::move(list_stack), item_index);
         out.push_back(sink.take());
     }
 
 } // namespace
 
-Element render_markdown_element(std::string_view md, int width)
+Element render_markdown_element(
+    std::string_view md, int width, const Theme& theme)
 {
     Elements out;
     cmark_node* doc = parse(md);
     if (doc) {
-        render_markdown_node(doc, width, out);
+        render_markdown_node(doc, width, theme, out);
     }
     cmark_node_free(doc);
     return out.empty() ? ftxui::text("") : vbox(std::move(out));
@@ -590,7 +611,7 @@ namespace {
 } // namespace
 
 std::vector<MarkdownBlock> render_markdown_blocks(
-    std::string_view md, int width)
+    std::string_view md, int width, const Theme& theme)
 {
     std::vector<MarkdownBlock> blocks;
     cmark_node* doc = parse(md);
@@ -610,7 +631,7 @@ std::vector<MarkdownBlock> render_markdown_blocks(
             cmark_node_get_start_line(node), cmark_node_get_start_line(node))));
         Elements out;
         render_markdown_node(
-            node, width, out, std::move(list_stack), item_index);
+            node, width, theme, out, std::move(list_stack), item_index);
         block.element = out.empty() ? ftxui::text("") : vbox(std::move(out));
         blocks.push_back(std::move(block));
     };

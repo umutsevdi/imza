@@ -74,7 +74,7 @@ namespace {
 std::string render_markdown_to_text(std::string_view md, int width)
 {
     using namespace ftxui;
-    Element document = render_markdown_element(md, width);
+    Element document = render_markdown_element(md, width, TERMINAL_THEME);
     auto screen
         = Screen::Create(Dimension::Fixed(width), Dimension::Fit(document));
     Render(screen, document);

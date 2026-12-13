@@ -8,9 +8,11 @@ ISSUES & SUPPORT: <https://github.com/umutsevdi/imza/issues>
 
 CHANGELOG
 -------------------------------------------------------------------------------
-0.8.3 - Unreleased
+0.8.3 - 2026-12-13
 -------------------------------------------------------------------------------
 - Various UI improvements.
+- Agent responses now follow the terminal's own colour scheme, so they stay
+readable on light themes.
 - Fixed certain cases that prevented providers from caching messages.
 - Reduced the bundle size.
 

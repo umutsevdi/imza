@@ -75,7 +75,7 @@ namespace {
                 rows.push_back(
                     paragraph("No plan yet - ask for one in the "
                               "chat, or send review comments to plan.")
-                    | color(PANEL_FG_DIM) | flex);
+                    | color(TERMINAL_THEME.dim) | flex);
                 return vbox(std::move(rows)) | xflex | yflex;
             }
             _build_rows(rows, width);
@@ -98,14 +98,14 @@ namespace {
             Element content = vbox(std::move(rows)) | focusPosition(0, focus_y)
                 | yframe | vscroll_indicator | flex | reflect(_content_box);
             Elements bottom;
-            bottom.push_back(
-                hbox({ _revise_button->Render() | reflect(_button_box),
-                    filler(), text(_hint_line()) | color(PANEL_FG_DIM) }));
+            bottom.push_back(hbox(
+                { _revise_button->Render() | reflect(_button_box), filler(),
+                    text(_hint_line()) | color(TERMINAL_THEME.dim) }));
             if (_editor.is_open()) {
                 bottom.push_back(
                     text("Enter save · " + std::string(MULTILINE_KEY)
                         + " new line · Esc cancel")
-                    | color(PANEL_FG_DIM));
+                    | color(TERMINAL_THEME.dim));
             }
             Element pane = vbox({ _header(), separatorLight(),
                                std::move(content), vbox(std::move(bottom)) })
@@ -193,15 +193,16 @@ namespace {
                 ? document_label(SessionDoc::Kind::PLAN, _revision - 1, 0, 0)
                 : "No plan";
             Elements parts {
-                text("Plan") | bold | color(PANEL_FG),
-                text(" · " + label) | color(PANEL_FG_DIM),
+                text("Plan") | bold | color(TERMINAL_THEME.text),
+                text(" · " + label) | color(TERMINAL_THEME.dim),
             };
             if (!_notes.empty()) {
                 parts.push_back(text(std::format(" · {} notes", _notes.size()))
-                    | color(HL_YELLOW));
+                    | color(TERMINAL_THEME.yellow));
             }
             if (!_status.empty()) {
-                parts.push_back(text(" · " + _status) | color(HL_YELLOW));
+                parts.push_back(
+                    text(" · " + _status) | color(TERMINAL_THEME.yellow));
             }
             return hbox(std::move(parts)) | xflex;
         }
@@ -247,7 +248,8 @@ namespace {
             _rows.clear();
             _boxes.clear();
             if (!_blocks_valid || _blocks_width != width) {
-                _blocks       = render_markdown_blocks(_current, width);
+                _blocks
+                    = render_markdown_blocks(_current, width, TERMINAL_THEME);
                 _blocks_width = width;
                 _blocks_valid = true;
             }
@@ -297,7 +299,8 @@ namespace {
                 }
                 _boxes.push_back(Box { });
                 if (*_focused && row_index == _selected && !_editor.is_open()) {
-                    row = std::move(row) | bgcolor(PANEL_COLOR_FOCUS);
+                    // Inversion follows the terminal scheme, not a panel fill.
+                    row = std::move(row) | inverted;
                 }
                 row = std::move(row)
                     | capture_content_height([this, row_index](
@@ -325,7 +328,7 @@ namespace {
                 if (heading) {
                     ++section;
                 }
-                push(heading ? hbox({ text("⌄ ") | color(PANEL_FG_DIM),
+                push(heading ? hbox({ text("⌄ ") | color(TERMINAL_THEME.dim),
                                    block.element | xflex })
                              : block.element,
                     Row { Row::Kind::BLOCK, b, 0, section, 0, height });

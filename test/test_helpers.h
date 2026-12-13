@@ -21,6 +21,7 @@
 #include <ftxui/component/mouse.hpp>
 #include <ftxui/dom/elements.hpp>
 #include <ftxui/screen/screen.hpp>
+#include <ftxui/screen/terminal.hpp>
 
 namespace imza::test {
 
@@ -80,6 +81,26 @@ inline std::string collapse_whitespace(std::string_view input)
     }
     return out;
 }
+
+// Pins colour support for a scope: FTXUI drops every colour to the
+// terminal default under NO_COLOR, which would make colour assertions vacuous.
+class ScopedColorSupport {
+public:
+    explicit ScopedColorSupport(
+        ftxui::Terminal::Color level = ftxui::Terminal::Color::TrueColor)
+        : _previous(ftxui::Terminal::ColorSupport())
+    {
+        ftxui::Terminal::SetColorSupport(level);
+    }
+
+    ~ScopedColorSupport() { ftxui::Terminal::SetColorSupport(_previous); }
+
+    ScopedColorSupport(const ScopedColorSupport&)            = delete;
+    ScopedColorSupport& operator=(const ScopedColorSupport&) = delete;
+
+private:
+    ftxui::Terminal::Color _previous;
+};
 
 inline ftxui::Screen to_screen(
     ftxui::Element element, int width = 60, int height = 30)

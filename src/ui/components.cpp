@@ -488,10 +488,10 @@ ftxui::Element hint_bar(std::string hint)
         { ftxui::filler(), ftxui::text(std::move(hint)) | ftxui::dim });
 }
 
-ftxui::Element dim_spinner(int frame)
+ftxui::Element dim_spinner(int frame, const ftxui::Color& color)
 {
     return ftxui::spinner(15, static_cast<std::size_t>(frame))
-        | ftxui::color(PANEL_FG_DIM);
+        | ftxui::color(color);
 }
 
 ftxui::Element vertical_space(int height)
@@ -808,42 +808,39 @@ namespace {
 } // namespace
 
 Elements highlighted_rows(std::string_view code, std::string_view syntax,
-    int width, Color fallback_fg)
+    int width, const Theme& theme)
 {
     Elements out;
     if (!syntax_type_supported(syntax)) {
         for (const std::string& segment : wrap_text(code, width)) {
-            out.push_back(text(segment) | color(fallback_fg));
+            out.push_back(text(segment) | color(theme.text));
         }
         return out;
     }
     for (std::vector<Element>& rows :
-        highlight_code_wrapped(code, syntax, width)) {
+        highlight_code_wrapped(code, syntax, width, theme)) {
         std::move(rows.begin(), rows.end(), std::back_inserter(out));
     }
     return out;
 }
 
-Element code_block(const std::string& code, const std::string& lang, int width)
+Element code_block(const std::string& code, const std::string& lang, int width,
+    const Theme& theme)
 {
     const Color bg = PANEL_COLOR;
-    const Color fg = PANEL_FG;
     Elements body;
     if (!lang.empty()) {
-        body.push_back(text(lang) | color(PANEL_FG_DIM));
+        body.push_back(text(lang) | color(theme.dim));
     }
     const int content_width = std::max(1, width - 4);
-    Elements rows           = highlighted_rows(code, lang, content_width, fg);
+    Elements rows = highlighted_rows(code, lang, content_width, theme);
     std::move(rows.begin(), rows.end(), std::back_inserter(body));
     return code_block_frame(std::move(body), bg, syntax_type_supported(lang));
 }
 
 Element code_block_with_lines(const std::string& code, const std::string& lang,
-    std::size_t start_line, int width)
+    std::size_t start_line, int width, const Theme& theme)
 {
-    const Color bg                       = PANEL_COLOR;
-    const Color fg                       = PANEL_FG;
-    const Color gutter                   = PANEL_FG_DIM;
     const std::vector<std::string> lines = split_lines(code);
 
     std::size_t footer = lines.size();
@@ -862,17 +859,17 @@ Element code_block_with_lines(const std::string& code, const std::string& lang,
         = std::max(1, width - static_cast<int>(number_size) - 5);
     std::vector<std::vector<Element>> highlighted;
     if (syntax_type_supported(lang)) {
-        highlighted = highlight_code_wrapped(code, lang, content_width);
+        highlighted = highlight_code_wrapped(code, lang, content_width, theme);
     }
 
     Elements body;
     if (!lang.empty()) {
-        body.push_back(text(lang) | color(PANEL_FG_DIM));
+        body.push_back(text(lang) | color(theme.dim));
     }
     static const Elements empty_rows;
     for (std::size_t i = 0; i < lines.size(); ++i) {
         if (i == footer) {
-            body.push_back(text(lines[i]) | color(PANEL_FG_DIM));
+            body.push_back(text(lines[i]) | color(theme.dim));
             continue;
         }
         if (i == footer - 1 && lines[i].empty()) {
@@ -888,13 +885,14 @@ Element code_block_with_lines(const std::string& code, const std::string& lang,
             = i < highlighted.size() ? highlighted[i] : empty_rows;
         for (std::size_t j = 0; j < segments.size(); ++j) {
             body.push_back(hbox({
-                j == 0 ? text(padded) | color(gutter) : text(blank_gutter),
+                j == 0 ? text(padded) | color(theme.dim) : text(blank_gutter),
                 text(" "),
                 j < line_rows.size() ? line_rows[j]
-                                     : text(segments[j]) | color(fg),
+                                     : text(segments[j]) | color(theme.text),
             }));
         }
     }
+    const Color bg = PANEL_COLOR;
     return code_block_frame(std::move(body), bg, syntax_type_supported(lang));
 }
 
@@ -1142,8 +1140,12 @@ namespace {
         {
             Element element = _render();
             if (_hovered) {
-                element
-                    = std::move(element) | bold | underlined | color(PANEL_FG);
+                element = std::move(element) | bold | underlined;
+                // Only a panel link brightens; PANEL_FG vanishes on a light
+                // terminal.
+                if (_inactive_color == PANEL_FG_DIM) {
+                    element = std::move(element) | color(PANEL_FG);
+                }
             } else {
                 element = std::move(element) | color(_inactive_color);
             }
@@ -1233,8 +1235,11 @@ namespace {
                     Cell& cell     = screen.CellAt(x, y);
                     cell.hyperlink = id;
                     if (hovered) {
-                        cell.bold             = true;
-                        cell.foreground_color = PANEL_FG;
+                        // Same rule as hover_link: only a panel link brightens.
+                        if (cell.foreground_color == HL_CYAN) {
+                            cell.foreground_color = PANEL_FG;
+                        }
+                        cell.bold = true;
                     }
                 }
             }
@@ -1284,19 +1289,20 @@ Component hover_link(std::function<Element()> render,
 }
 
 Component split_hover_link(std::string primary, std::string secondary,
-    std::function<void()> on_click, const Color& primary_color)
+    std::function<void()> on_click, const Color& primary_color,
+    const Color& secondary_color)
 {
     return hover_link(
         [primary = std::move(primary), secondary = std::move(secondary),
-            primary_color] {
+            primary_color, secondary_color] {
             Elements parts { text(primary) | bold | color(primary_color) };
             if (!secondary.empty()) {
                 parts.push_back(text(" "));
-                parts.push_back(text(secondary) | color(PANEL_FG_DIM));
+                parts.push_back(text(secondary) | color(secondary_color));
             }
             return hbox(std::move(parts));
         },
-        std::move(on_click));
+        std::move(on_click), secondary_color);
 }
 
 std::string elapsed_text(std::chrono::milliseconds elapsed)
@@ -1389,12 +1395,13 @@ int review_content_width(const LayoutCtx& ctx)
         : ctx.width;
 }
 
-Element diffstat_chip(std::size_t additions, std::size_t deletions)
+Element diffstat_chip(
+    std::size_t additions, std::size_t deletions, const Theme& theme)
 {
     return hbox({
-        text("+" + std::to_string(additions)) | color(HL_GREEN),
+        text("+" + std::to_string(additions)) | color(theme.green),
         text(" "),
-        text("−" + std::to_string(deletions)) | color(HL_RED),
+        text("−" + std::to_string(deletions)) | color(theme.red),
     });
 }
 
@@ -1412,10 +1419,10 @@ namespace {
     // is narrower.
     constexpr int FIXED_WIDTH_PX = 144;
 
-    const Color& series_color(std::size_t index)
+    Color series_color(std::size_t index, const Theme& theme)
     {
-        static const Color colors[]
-            = { HL_BLUE, HL_GREEN, HL_YELLOW, HL_MAGENTA, HL_CYAN, HL_RED };
+        const Color colors[] = { theme.blue, theme.green, theme.yellow,
+            theme.magenta, theme.cyan, theme.red };
         return colors[index % 6];
     }
 
@@ -1489,7 +1496,8 @@ namespace {
         }
     }
 
-    Element render_line(const CanvasView& view, int width_px)
+    Element render_line(
+        const CanvasView& view, int width_px, const Theme& theme)
     {
         double vmin = 0;
         double vmax = 0;
@@ -1498,13 +1506,13 @@ namespace {
         const int left   = AXIS_MARGIN;
         const int right  = width_px - 2;
         const int bottom = CHART_HEIGHT - 6;
-        c.DrawPointLine(left, PLOT_TOP, left, bottom, PANEL_FG_DIM);
-        c.DrawPointLine(left, bottom, right, bottom, PANEL_FG_DIM);
-        c.DrawText(0, PLOT_TOP, axis_label(vmax), PANEL_FG_DIM);
-        c.DrawText(0, bottom - CELL_Y, axis_label(vmin), PANEL_FG_DIM);
+        c.DrawPointLine(left, PLOT_TOP, left, bottom, theme.dim);
+        c.DrawPointLine(left, bottom, right, bottom, theme.dim);
+        c.DrawText(0, PLOT_TOP, axis_label(vmax), theme.dim);
+        c.DrawText(0, bottom - CELL_Y, axis_label(vmin), theme.dim);
         for (std::size_t s = 0; s < view.series.size(); ++s) {
             const std::vector<double>& values = view.series[s].values;
-            const Color tone                  = series_color(s);
+            const Color tone                  = series_color(s, theme);
             const auto x                      = [&](std::size_t i) {
                 const std::size_t n = values.size();
                 return n == 1 ? (left + right) / 2
@@ -1543,7 +1551,7 @@ namespace {
             : 0.0;
     }
 
-    Element render_bar(const CanvasView& view, int width_px)
+    Element render_bar(const CanvasView& view, int width_px, const Theme& theme)
     {
         Canvas c(width_px, CHART_HEIGHT);
         double vmin     = 0;
@@ -1565,10 +1573,10 @@ namespace {
             const double norm = (value - vmin) / (vmax - vmin);
             return (bottom - int(norm * double(bottom - top))) & ~1;
         };
-        c.DrawBlockLine(left, top, left, bottom, PANEL_FG_DIM);
-        c.DrawBlockLine(left, bottom, right, bottom, PANEL_FG_DIM);
-        c.DrawText(0, top, axis_label(vmax), PANEL_FG_DIM);
-        c.DrawText(0, bottom - CELL_Y, axis_label(vmin), PANEL_FG_DIM);
+        c.DrawBlockLine(left, top, left, bottom, theme.dim);
+        c.DrawBlockLine(left, bottom, right, bottom, theme.dim);
+        c.DrawText(0, top, axis_label(vmax), theme.dim);
+        c.DrawText(0, bottom - CELL_Y, axis_label(vmin), theme.dim);
 
         const int span  = right - left;
         const int slot  = std::max(1, span / std::max(1, slots));
@@ -1581,7 +1589,7 @@ namespace {
                 // One series per slot.
                 const int y0
                     = block_y(category_value(view.series[std::size_t(i)]));
-                const Color tone = series_color(std::size_t(i));
+                const Color tone = series_color(std::size_t(i), theme);
                 for (int x = x0; x <= x1; ++x) {
                     c.DrawBlockLine(x, y0, x, block_y(0), tone);
                 }
@@ -1600,7 +1608,7 @@ namespace {
                 }
                 const int y0     = block_y(running + value);
                 const int y1     = block_y(running);
-                const Color tone = series_color(s);
+                const Color tone = series_color(s, theme);
                 for (int x = x0; x <= x1; ++x) {
                     c.DrawBlockLine(x, y0, x, y1, tone);
                 }
@@ -1615,7 +1623,7 @@ namespace {
             const double value = slot_value(view, i);
             if (value > 0.0) {
                 c.DrawText((left + i * slot) & ~1, top - CELL_Y + 2,
-                    axis_label(value), PANEL_FG_DIM);
+                    axis_label(value), theme.dim);
             }
         }
         for (int i = 0; i < slots; i += step) {
@@ -1623,12 +1631,12 @@ namespace {
                 ? view.series[std::size_t(i)].label
                 : view.categories[std::size_t(i)];
             c.DrawText((left + i * slot) & ~1, bottom + CELL_Y,
-                label.substr(0, std::size_t(label_cells)), PANEL_FG_DIM);
+                label.substr(0, std::size_t(label_cells)), theme.dim);
         }
         return canvas(std::move(c));
     }
 
-    Element render_pie(const CanvasView& view, int width_px)
+    Element render_pie(const CanvasView& view, int width_px, const Theme& theme)
     {
         double total = 0;
         for (const CanvasSeries& point : view.series) {
@@ -1643,7 +1651,7 @@ namespace {
         for (std::size_t i = 0; i < view.series.size(); ++i) {
             const double span = std::numbers::pi * 2.0
                 * category_value(view.series[i]) / total;
-            const Color tone = series_color(i);
+            const Color tone = series_color(i, theme);
             const int steps = std::max(2, int(span * 360.0 / std::numbers::pi));
             for (int s = 0; s <= steps; ++s) {
                 const double a = angle + span * double(s) / double(steps);
@@ -1656,7 +1664,8 @@ namespace {
         return canvas(std::move(c));
     }
 
-    Element render_surface(const CanvasView& view, int width_px)
+    Element render_surface(
+        const CanvasView& view, int width_px, const Theme& theme)
     {
         const auto& grid = view.grid;
         if (grid.size() < 2 || grid[0].size() < 2) {
@@ -1711,11 +1720,11 @@ namespace {
         const auto draw = [&](std::size_t i, std::size_t j) {
             if (j + 1 < grid[i].size()) {
                 c.DrawPointLine(px(raw_x(i, j)), py(raw_y(i, j)),
-                    px(raw_x(i, j + 1)), py(raw_y(i, j + 1)), HL_CYAN);
+                    px(raw_x(i, j + 1)), py(raw_y(i, j + 1)), theme.cyan);
             }
             if (i + 1 < grid.size()) {
                 c.DrawPointLine(px(raw_x(i, j)), py(raw_y(i, j)),
-                    px(raw_x(i + 1, j)), py(raw_y(i + 1, j)), HL_CYAN);
+                    px(raw_x(i + 1, j)), py(raw_y(i + 1, j)), theme.cyan);
             }
         };
         for (std::size_t i = 0; i < grid.size(); ++i) {
@@ -1728,44 +1737,46 @@ namespace {
 
 } // namespace
 
-Element canvas_chart(const CanvasView& view, int available_width)
+Element canvas_chart(
+    const CanvasView& view, int available_width, const Theme& theme)
 {
     const int width_px = canvas_width(available_width);
     Elements rows;
     if (!view.title.empty()) {
-        rows.push_back(text(view.title) | bold | color(PANEL_FG));
+        rows.push_back(text(view.title) | bold | color(theme.text));
     }
     std::vector<std::pair<std::string, Color>> legend_items;
     switch (view.kind) {
     case CanvasView::Kind::LINE:
-        rows.push_back(render_line(view, width_px));
+        rows.push_back(render_line(view, width_px, theme));
         for (std::size_t s = 0; s < view.series.size(); ++s) {
             if (!view.series[s].label.empty()) {
                 legend_items.emplace_back(
-                    view.series[s].label, series_color(s));
+                    view.series[s].label, series_color(s, theme));
             }
         }
         break;
     case CanvasView::Kind::BAR:
-        rows.push_back(render_bar(view, width_px));
+        rows.push_back(render_bar(view, width_px, theme));
         // Stacked bars label series (models), not slots (days).
         if (!view.categories.empty()) {
             for (std::size_t s = 0; s < view.series.size(); ++s) {
                 if (!view.series[s].label.empty()) {
                     legend_items.emplace_back(
-                        view.series[s].label, series_color(s));
+                        view.series[s].label, series_color(s, theme));
                 }
             }
         }
         break;
     case CanvasView::Kind::PIE:
-        rows.push_back(render_pie(view, width_px));
+        rows.push_back(render_pie(view, width_px, theme));
         for (std::size_t s = 0; s < view.series.size(); ++s) {
-            legend_items.emplace_back(view.series[s].label, series_color(s));
+            legend_items.emplace_back(
+                view.series[s].label, series_color(s, theme));
         }
         break;
     case CanvasView::Kind::SURFACE:
-        rows.push_back(render_surface(view, width_px));
+        rows.push_back(render_surface(view, width_px, theme));
         break;
     }
     if (!legend_items.empty()) {
@@ -1807,8 +1818,7 @@ Element diff_split(const DiffView& diff, int available_width)
                                     std::optional<Color> background) {
                 Elements line_rows = diff_line_rows(
                     static_cast<int>(number_width), true, old_no, new_no,
-                    marker,
-                    highlighted_rows(content, syntax, content_width, PANEL_FG));
+                    marker, highlighted_rows(content, syntax, content_width));
                 for (Element& line : line_rows) {
                     rows.push_back(background
                             ? std::move(line) | bgcolor(*background)
@@ -1836,10 +1846,10 @@ Element diff_split(const DiffView& diff, int available_width)
     const auto side
         = [&](const std::optional<std::size_t>& number, std::string marker,
               const std::string& content, std::optional<Color> background) {
-              Element line = vbox(diff_line_rows(static_cast<int>(number_width),
-                                 false, number, std::nullopt, std::move(marker),
-                                 highlighted_rows(content, syntax,
-                                     side_content_width, PANEL_FG)))
+              Element line
+                  = vbox(diff_line_rows(static_cast<int>(number_width), false,
+                        number, std::nullopt, std::move(marker),
+                        highlighted_rows(content, syntax, side_content_width)))
                   | size(WIDTH, EQUAL, side_width);
               if (background) {
                   line = std::move(line) | bgcolor(*background);
