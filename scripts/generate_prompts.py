@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 from pathlib import Path
+
+from _codegen import _normalize, _raw_cpp_string, _write_if_changed
 
 PROMPT_NAMES: tuple[str, ...] = (
     "system",
@@ -18,17 +19,6 @@ PROMPT_NAMES: tuple[str, ...] = (
     "review_plan",
     "handoff",
 )
-
-
-def _raw_cpp_string(value: str) -> str:
-    delimiter = f"imza_{hashlib.sha256(value.encode('utf-8')).hexdigest()[:8]}"
-    if f'){delimiter}\"' in value:
-        raise ValueError("Unable to construct a safe raw C++ string delimiter")
-    return f'R"{delimiter}({value}){delimiter}"'
-
-
-def _normalize(text: str) -> str:
-    return text.rstrip("\n\r \t")
 
 
 def _render(prompts: dict[str, str]) -> str:
@@ -47,40 +37,21 @@ def _render(prompts: dict[str, str]) -> str:
     return "\n".join(lines)
 
 
-def _render_catalog(path: Path) -> str:
-    value = _normalize(path.read_text(encoding="utf-8"))
+def _render_embedded(
+    name: str, namespace: str, path: Path, *, inline: bool = False
+) -> str:
+    storage = "inline constexpr" if inline else "constexpr"
     return "\n".join([
         "#include <string_view>",
         "",
-        "namespace imza {",
+        f"namespace {namespace} {{",
         "",
-        f"inline constexpr std::string_view EMBEDDED_MCP_CATALOG "
-        f"= {_raw_cpp_string(value)};",
+        f"{storage} std::string_view {name} "
+        f"= {_raw_cpp_string(_normalize(path.read_text(encoding='utf-8')))};",
         "",
-        "} // namespace imza",
-        "",
-    ])
-
-
-def _render_banner(path: Path) -> str:
-    banner = _normalize(path.read_text(encoding="utf-8"))
-    return "\n".join([
-        "#include <string_view>",
-        "",
-        "namespace imza::ui_detail {",
-        "",
-        f"constexpr std::string_view BANNER = {_raw_cpp_string(banner)};",
-        "",
-        "} // namespace imza::ui_detail",
+        f"}} // namespace {namespace}",
         "",
     ])
-
-
-def _write_if_changed(path: Path, content: str) -> None:
-    if path.is_file() and path.read_text(encoding="utf-8") == content:
-        return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content, encoding="utf-8")
 
 
 def main() -> int:
@@ -99,9 +70,13 @@ def main() -> int:
         prompts[name] = path.read_text(encoding="utf-8")
     _write_if_changed(args.output / "prompt_defaults.inc", _render(prompts))
 
-    _write_if_changed(args.output / "banner.inc", _render_banner(args.banner))
     _write_if_changed(
-        args.output / "mcp_catalog.inc", _render_catalog(args.catalog))
+        args.output / "banner.inc",
+        _render_embedded("BANNER", "imza::ui_detail", args.banner))
+    _write_if_changed(
+        args.output / "mcp_catalog.inc",
+        _render_embedded(
+            "EMBEDDED_MCP_CATALOG", "imza", args.catalog, inline=True))
     return 0
 
 

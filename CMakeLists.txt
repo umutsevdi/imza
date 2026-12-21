@@ -16,14 +16,19 @@ endif()
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+# The build type must be settled before the flag branches below: CMake
+# applies CMAKE_CXX_FLAGS_<CONFIG> at generation time.
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE "Debug")
+endif()
 if(MSVC)
     add_compile_options(/W4 /utf-8)
 else()
     add_compile_options(-Wall -Wextra)
-    if (CMAKE_BUILD_TYPE STREQUAL "Debug")
-        add_compile_options(-g -Og -Wpedantic)
-    else()
-        add_compile_options(-O3)
+    if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+        # -g arrives via CMAKE_CXX_FLAGS_DEBUG; no optimization flag, so a
+        # debug build compiles fast and steps cleanly.
+        add_compile_options(-Wpedantic)
     endif()
 endif()
 # windows.h min/max macros and wingdi.h's ERROR collide with std:: and
@@ -31,21 +36,19 @@ endif()
 if(WIN32)
     add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN NOGDI)
 endif()
-if(NOT CMAKE_BUILD_TYPE)
-    set(CMAKE_BUILD_TYPE "Debug")
-endif()
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/$<IF:$<CONFIG:Debug>,debug,release>)
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/$<IF:$<CONFIG:Debug>,debug,release>)
 
 option(IMZA_BUILD_TESTS "Build and run tests" YES)
 option(IMZA_PACKAGE "Package the executable" YES)
 option(IMZA_STATIC_RUNTIME "Statically link the C++ runtime" OFF)
+option(IMZA_TREE_SITTER
+    "Build Tree-sitter grammars for syntax highlighting and ts_query" ON)
 message(STATUS "imza v${PROJECT_VERSION} (tests=${IMZA_BUILD_TESTS}"
     " package=${IMZA_PACKAGE} type=${CMAKE_BUILD_TYPE}"
-    " static-runtime=${IMZA_STATIC_RUNTIME})")
+    " static-runtime=${IMZA_STATIC_RUNTIME}"
+    " tree-sitter=${IMZA_TREE_SITTER})")
 
-# Vendored precompiled deps are not built with -fPIC.
-set(BUILD_SHARED_LIBS OFF)
 
 function(imza_target name)
     add_library(${name} ${ARGN})
@@ -77,167 +80,28 @@ set_source_files_properties(${IMZA_VERSIONED_SOURCES} PROPERTIES
 )
 
 include(FetchContent)
-if(WIN32)
-    set(BUILD_CURL_EXE OFF CACHE BOOL "" FORCE)
-    set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-    set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
-    set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
-    set(CURL_USE_SCHANNEL ON CACHE BOOL "" FORCE)
-    set(CURL_USE_OPENSSL OFF CACHE BOOL "" FORCE)
-    set(CURL_ZLIB OFF CACHE BOOL "" FORCE)
-    set(CURL_BROTLI OFF CACHE BOOL "" FORCE)
-    set(CURL_ZSTD OFF CACHE BOOL "" FORCE)
-    set(USE_LIBIDN2 OFF CACHE BOOL "" FORCE)
-    set(USE_NGHTTP2 OFF CACHE BOOL "" FORCE)
-    set(CURL_USE_LIBPSL OFF CACHE BOOL "" FORCE)
-    set(CURL_DISABLE_LDAP ON CACHE BOOL "" FORCE)
-    set(CURL_DISABLE_LDAPS ON CACHE BOOL "" FORCE)
-    FetchContent_Declare(curl
-        GIT_REPOSITORY https://github.com/curl/curl.git
-        GIT_TAG curl-8_22_0
-        GIT_SHALLOW TRUE
-        EXCLUDE_FROM_ALL
-    )
-    FetchContent_MakeAvailable(curl)
-else()
-    find_package(CURL REQUIRED)
-endif()
-
-# ---- Dependencies ----
-set(FTXUI_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(FTXUI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(FTXUI_BUILD_DOCS OFF CACHE BOOL "" FORCE)
-set(FTXUI_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(
-    ftxui
-    GIT_REPOSITORY https://github.com/ArthurSonzogni/ftxui
-    GIT_TAG v7.0.3
-    EXCLUDE_FROM_ALL
-)
-FetchContent_MakeAvailable(ftxui)
-
-set(CLI11_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(CLI11_BUILD_DOCS OFF CACHE BOOL "" FORCE)
-set(CLI11_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(CLI11_PRECOMPILED ON CACHE BOOL "" FORCE)
-FetchContent_Declare(
-    cli11
-    GIT_REPOSITORY https://github.com/CLIUtils/CLI11.git
-    GIT_TAG        v2.7.2
-    EXCLUDE_FROM_ALL
-)
-
-FetchContent_Declare(
-    glaze
-    GIT_REPOSITORY https://github.com/stephenberry/glaze.git
-    GIT_TAG        v5.7.1
-    EXCLUDE_FROM_ALL
-)
-
-FetchContent_Declare(
-    lua
-    GIT_REPOSITORY https://github.com/lua/lua.git
-    GIT_TAG        v5.4.9
-    EXCLUDE_FROM_ALL
-)
-
-FetchContent_Declare(
-    doctest
-    GIT_REPOSITORY https://github.com/doctest/doctest.git
-    GIT_TAG v2.4.12
-    EXCLUDE_FROM_ALL
-)
-
-set(CMARK_STATIC ON CACHE BOOL "" FORCE)
-set(CMARK_SHARED OFF CACHE BOOL "" FORCE)
-set(CMARK_TESTS OFF CACHE BOOL "Disable cmark-gfm tests" FORCE)
-FetchContent_Declare(
-    cmarkgfm
-    GIT_REPOSITORY https://github.com/github/cmark-gfm.git
-    GIT_TAG 0.29.0.gfm.13
-    EXCLUDE_FROM_ALL
-)
-FetchContent_MakeAvailable(glaze cmarkgfm cli11)
-FetchContent_MakeAvailable(lua)
-if(IMZA_BUILD_TESTS)
-    FetchContent_MakeAvailable(doctest)
-endif()
-
-# cmark-gfm static linkage requires these wherever markdown is touched.
-add_library(imza_cmark INTERFACE)
-target_include_directories(imza_cmark INTERFACE
-    ${cmarkgfm_SOURCE_DIR}/src
-    ${cmarkgfm_BINARY_DIR}/src
-    ${cmarkgfm_SOURCE_DIR}/extensions
-)
-target_compile_definitions(imza_cmark INTERFACE
-    CMARK_GFM_STATIC_DEFINE
-    CMARK_GFM_EXTENSIONS_STATIC_DEFINE
-)
-
-add_library(imza_lua STATIC ${lua_SOURCE_DIR}/onelua.c)
-target_compile_definitions(imza_lua PRIVATE MAKE_LIB)
-target_include_directories(imza_lua PUBLIC ${lua_SOURCE_DIR})
-imza_quiet(imza_lua)
-target_compile_options(imza_lua PRIVATE $<$<NOT:$<CONFIG:Debug>>:-O2>)
-
-find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
-set(TREE_SITTER_GENERATOR
-    "${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate_tree_sitter.py")
-set(TREE_SITTER_VENDOR_DIR
-    "${CMAKE_CURRENT_SOURCE_DIR}/vendor/tree-sitter")
-set(TREE_SITTER_GENERATED_DIR
-    "${CMAKE_CURRENT_BINARY_DIR}/generated")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${TREE_SITTER_GENERATOR}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/.gitmodules")
-execute_process(
-    COMMAND
-        "${Python3_EXECUTABLE}"
-        "${TREE_SITTER_GENERATOR}"
-        --root "${TREE_SITTER_VENDOR_DIR}"
-        --output "${TREE_SITTER_GENERATED_DIR}"
-    COMMAND_ERROR_IS_FATAL ANY
-)
-include("${TREE_SITTER_GENERATED_DIR}/tree_sitter_sources.cmake")
-
-set(PROMPTS_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
-file(GLOB IMZA_PROMPT_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/misc/prompts/*.md")
-set(IMZA_BANNER_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/misc/banner.txt")
-set(IMZA_MCP_CATALOG_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/misc/mcp_catalog.json")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate_prompts.py"
-    ${IMZA_PROMPT_SOURCES}
-    "${IMZA_BANNER_SOURCE}"
-    "${IMZA_MCP_CATALOG_SOURCE}")
-execute_process(
-    COMMAND
-        "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate_prompts.py"
-        --source "${CMAKE_CURRENT_SOURCE_DIR}/misc/prompts"
-        --banner "${IMZA_BANNER_SOURCE}"
-        --catalog "${IMZA_MCP_CATALOG_SOURCE}"
-        --output "${PROMPTS_GENERATED_DIR}"
-    COMMAND_ERROR_IS_FATAL ANY
-)
-
-add_subdirectory("${TREE_SITTER_VENDOR_DIR}/core"
-    "${CMAKE_CURRENT_BINARY_DIR}/tree-sitter-core" EXCLUDE_FROM_ALL)
-add_library(imza_tree_sitter_grammars STATIC
-    ${IMZA_TREE_SITTER_GRAMMAR_SOURCES})
-get_target_property(TREE_SITTER_GRAMMAR_SOURCES
-    imza_tree_sitter_grammars SOURCES)
-foreach(source IN LISTS TREE_SITTER_GRAMMAR_SOURCES)
-    get_filename_component(source_directory "${source}" DIRECTORY)
-    set_property(SOURCE "${source}" APPEND PROPERTY
-        INCLUDE_DIRECTORIES "${source_directory}")
-endforeach()
-imza_quiet(imza_tree_sitter_grammars)
-target_link_libraries(imza_tree_sitter_grammars PUBLIC tree-sitter)
+include(cmake/deps.cmake)
+include(cmake/generation.cmake)
 
 # New test files are picked up without a manual reconfigure.
 file(GLOB TEST_SOURCES CONFIGURE_DEPENDS "test/*.cpp")
 
+# ---- Library layout ----
+# The src/ tree maps onto static libraries by role, not one-per-folder:
+# ten of the thirteen src/ folders (acp, app, conversation, permissions,
+# platform, providers, runtime, tools, turn, workspace) are mutually
+# reachable through their headers, so finer boundaries would need source
+# changes. The layering below is what the include graph allows, and each
+# library links only the tiers beneath it:
+#   imza_network     src/network
+#   imza_protocols   src/protocols                 (on network)
+#   imza_foundation  src/platform, src/providers, src/workspace
+#                                                 (on network, protocols)
+#   imza_runtime     src/conversation, src/runtime (on foundation)
+#   imza_execution   src/acp, src/app, src/permissions, src/tools, src/turn
+#                                                 (on runtime, foundation)
+#   imza_ui          src/ui                        (on execution, ftxui)
+# Support libraries: imza_lua, imza_cmark, imza_tree_sitter_grammars.
 # Network transport (no ftxui, no cmark)
 imza_target(imza_network
     src/network/aws_sign.cpp
@@ -473,140 +337,4 @@ if (IMZA_BUILD_TESTS)
         target_link_libraries(imza_tests PRIVATE ws2_32)
     endif()
 endif()
-# The docs skill's wiki: fresh checkouts lack the website content tree,
-# so package builds fall back to a shallow imza.wiki clone.
-if(IMZA_PACKAGE)
-    set(IMZA_WIKI_DIR "${CMAKE_SOURCE_DIR}/www/src/content/wiki")
-    if(NOT EXISTS "${IMZA_WIKI_DIR}/Home.md")
-        set(IMZA_WIKI_DIR "${CMAKE_CURRENT_BINARY_DIR}/wiki-snapshot")
-        if(NOT EXISTS "${IMZA_WIKI_DIR}/Home.md")
-            message(STATUS
-                "Packaging: cloning imza.wiki for the imza-docs skill…")
-            execute_process(
-                COMMAND
-                    git clone --depth 1
-                    https://github.com/umutsevdi/imza.wiki.git
-                    "${IMZA_WIKI_DIR}"
-                COMMAND_ERROR_IS_FATAL ANY
-            )
-        endif()
-    endif()
-
-    set(IMZA_DOCS_SKILL_DIR "${CMAKE_CURRENT_BINARY_DIR}/docs-skill")
-    file(REMOVE_RECURSE "${IMZA_DOCS_SKILL_DIR}")
-    file(MAKE_DIRECTORY "${IMZA_DOCS_SKILL_DIR}")
-    file(COPY_FILE
-        "${CMAKE_SOURCE_DIR}/misc/docs-skill/SKILL.md"
-        "${IMZA_DOCS_SKILL_DIR}/SKILL.md")
-    file(COPY_FILE
-        "${CMAKE_SOURCE_DIR}/CHANGELOG.txt"
-        "${IMZA_DOCS_SKILL_DIR}/CHANGELOG.md")
-    file(COPY "${IMZA_WIKI_DIR}/" DESTINATION "${IMZA_DOCS_SKILL_DIR}/wiki"
-        PATTERN ".git" EXCLUDE
-        PATTERN "images" EXCLUDE)
-endif()
-
-# ---- Install tree: the single source of truth for packaging ----
-# CPack consumes these rules for deb/rpm/pkg; the Windows installer
-# stages the same tree with `cmake --install` and bundles it whole.
-# Multi-config Windows leaves CMAKE_BUILD_TYPE empty, so the Release
-# check applies only to single-config platforms.
-if(IMZA_PACKAGE AND (WIN32 OR CMAKE_BUILD_TYPE STREQUAL "Release"))
-    install(TARGETS imza
-        RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
-    )
-    install(DIRECTORY "${IMZA_DOCS_SKILL_DIR}/"
-        DESTINATION "${CMAKE_INSTALL_DOCDIR}/skills/imza-docs"
-    )
-    install(
-        FILES "${CMAKE_SOURCE_DIR}/README.md"
-        DESTINATION "${CMAKE_INSTALL_DOCDIR}"
-        RENAME README.txt
-    )
-    install(
-        FILES "${CMAKE_SOURCE_DIR}/LICENSE"
-        DESTINATION "${CMAKE_INSTALL_DOCDIR}"
-        RENAME LICENSE.txt
-    )
-    install(FILES "${CMAKE_SOURCE_DIR}/misc/LICENSE.thirdparty.txt"
-        DESTINATION "${CMAKE_INSTALL_DOCDIR}"
-    )
-    if(NOT WIN32)
-        set(CPACK_PACKAGE_NAME "${PROJECT_NAME}")
-        set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
-        set(CPACK_PACKAGE_VENDOR "Umut Sevdi")
-        set(CPACK_PACKAGE_CONTACT "Umut Sevdi <mail@umutsevdi.com>")
-        set(CPACK_PACKAGE_DESCRIPTION_SUMMARY
-            "A terminal coding agent that keeps you in the loop."
-        )
-        set(CPACK_PACKAGE_DESCRIPTION
-            "Imza is a batteries-included, model-agnostic coding agent with
-            native performance and a small runtime footprint."
-        )
-        set(CPACK_COMPONENTS_ALL Unspecified)
-        set(CPACK_PACKAGING_INSTALL_PREFIX "${CMAKE_INSTALL_PREFIX}")
-        set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
-        set(CPACK_RESOURCE_FILE_README "${CMAKE_CURRENT_SOURCE_DIR}/README.md")
-
-        if(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
-            set(IMZA_ARCH "x64")
-        elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
-            set(IMZA_ARCH "arm64")
-        else()
-            message(FATAL_ERROR
-                "Unsupported package architecture: ${CMAKE_SYSTEM_PROCESSOR}"
-            )
-        endif()
-        if(APPLE)
-            set(IMZA_OS "macos")
-            set(CPACK_PRODUCTBUILD_IDENTIFIER "com.umutsevdi.imza")
-            set(CPACK_GENERATOR "productbuild")
-            configure_file("${CMAKE_SOURCE_DIR}/LICENSE"
-                "${CMAKE_CURRENT_BINARY_DIR}/LICENSE.txt" COPYONLY)
-            configure_file("${CMAKE_SOURCE_DIR}/README.md"
-                "${CMAKE_CURRENT_BINARY_DIR}/README.txt" COPYONLY)
-            set(CPACK_RESOURCE_FILE_LICENSE
-                "${CMAKE_CURRENT_BINARY_DIR}/LICENSE.txt")
-            set(CPACK_RESOURCE_FILE_README
-                "${CMAKE_CURRENT_BINARY_DIR}/README.txt")
-        else()
-            set(IMZA_OS "linux")
-            set(CPACK_RPM_PACKAGE_REQUIRES "libcurl, libsecret")
-            set(CPACK_RPM_PACKAGE_LICENSE "GPL-3.0-or-later")
-            set(CPACK_RPM_PACKAGE_GROUP "Development/Tools")
-            set(CPACK_RPM_PACKAGE_DESCRIPTION
-                "${CPACK_PACKAGE_DESCRIPTION}"
-            )
-            set(CPACK_DEBIAN_PACKAGE_RELEASE "1")
-            set(CPACK_DEBIAN_PACKAGE_DEPENDS "libcurl4, libsecret-1-0")
-            if(IMZA_ARCH STREQUAL "x64")
-                set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE "amd64")
-            else()
-                set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE "arm64")
-            endif()
-            install(
-                FILES "${CMAKE_SOURCE_DIR}/LICENSE"
-                DESTINATION "${CMAKE_INSTALL_DOCDIR}"
-                RENAME copyright
-            )
-            install(
-                FILES "${CMAKE_SOURCE_DIR}/misc/imza.desktop"
-                DESTINATION "${CMAKE_INSTALL_DATADIR}/applications"
-            )
-            install(
-                FILES "${CMAKE_SOURCE_DIR}/misc/icon.png"
-                DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/128x128/apps"
-                RENAME imza.png
-            )
-            set(CPACK_GENERATOR "DEB;RPM")
-        endif()
-        set(CPACK_PACKAGE_FILE_NAME
-            "imza-${PROJECT_VERSION}-${IMZA_OS}-${IMZA_ARCH}")
-        include(CPack)
-    else()
-        # Windows resolves bundled skills against the exe directory.
-        install(FILES "${CMAKE_SOURCE_DIR}/misc/imza.ico"
-            DESTINATION "${CMAKE_INSTALL_BINDIR}"
-        )
-    endif()
-endif()
+include(cmake/packaging.cmake)

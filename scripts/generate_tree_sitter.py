@@ -24,10 +24,12 @@ and highlight query vendor/tree-sitter/<package>/queries/highlights.scm.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+
+from _codegen import _cpp_string, _raw_cpp_string, _write_if_changed
 
 
 @dataclass(frozen=True)
@@ -212,25 +214,6 @@ def _resolve_languages(root: Path) -> tuple[ResolvedLanguage, ...]:
     )
 
 
-def _cpp_string(value: str) -> str:
-    escaped = (
-        value.replace("\\", "\\\\")
-        .replace('"', '\\"')
-        .replace("\n", "\\n")
-        .replace("\r", "\\r")
-        .replace("\t", "\\t")
-    )
-    return f'"{escaped}"'
-
-
-def _raw_cpp_string(value: str) -> str:
-    digest = hashlib.sha256(value.encode("utf-8")).hexdigest()[:8]
-    delimiter = f"imza_{digest}"
-    if f"){delimiter}\"" in value:
-        raise ValueError("Unable to construct a safe raw C++ string delimiter")
-    return f'R"{delimiter}({value}){delimiter}"'
-
-
 def _render_string_array(name: str, values: tuple[str, ...]) -> str:
     identifier = name.upper()
     if not values:
@@ -241,9 +224,17 @@ def _render_string_array(name: str, values: tuple[str, ...]) -> str:
     return f"constexpr std::array {identifier} {{ {entries} }};"
 
 
-def _render_language_registry(languages: tuple[ResolvedLanguage, ...]) -> str:
-    """Render the highlight-free registry: language identity and grammar
-    entry points only, self-contained for TUs that never highlight."""
+def _compose_registry(
+    languages: tuple[ResolvedLanguage, ...],
+    struct: str,
+    array: str,
+    preamble: str = "",
+    extra_definition: Callable[[ResolvedLanguage, str], str] | None = None,
+    extra_field: Callable[[str], str] | None = None,
+) -> str:
+    """Declarations, per-language definitions, and entry rows shared by
+    both registries. `extra_definition`/`extra_field` append one more
+    definition and entry field per language (the highlight query)."""
     declarations = "\n".join(
         f'extern "C" const TSLanguage* {language.symbol}();'
         for language in languages
@@ -262,62 +253,55 @@ def _render_language_registry(languages: tuple[ResolvedLanguage, ...]) -> str:
                 ),
             )
         )
+        if extra_definition is not None:
+            definitions.append(extra_definition(language, identifier))
+        tail = ""
+        if extra_field is not None:
+            tail = f", {extra_field(identifier)}"
         entries.append(
-            "    LanguageEntry { "
+            f"    {struct} {{ "
             f'{_cpp_string(language.name)}, {identifier}_EXTENSIONS, '
-            f"{identifier}_FILENAMES, {language.symbol} }},"
+            f"{identifier}_FILENAMES, {language.symbol}{tail} }},"
         )
-
     return (
-        "struct LanguageEntry {\n"
-        "    std::string_view name;\n"
-        "    std::span<const std::string_view> extensions;\n"
-        "    std::span<const std::string_view> filenames;\n"
-        "    const TSLanguage* (*load_language)();\n"
-        "};\n\n"
+        preamble
         + declarations
         + "\n\n"
         + "\n\n".join(definitions)
-        + f"\n\nconstexpr std::array<LanguageEntry, {len(languages)}> LANGUAGE_ENTRIES {{ {{\n"
+        + f"\n\nconstexpr std::array<{struct}, {len(languages)}> {array} {{ {{\n"
         + "\n".join(entries)
         + "\n} };\n"
+    )
+
+
+def _render_language_registry(languages: tuple[ResolvedLanguage, ...]) -> str:
+    """Highlight-free registry: language identity and grammar entry points
+    only, self-contained for TUs that never highlight."""
+    return _compose_registry(
+        languages,
+        "LanguageEntry",
+        "LANGUAGE_ENTRIES",
+        preamble=(
+            "struct LanguageEntry {\n"
+            "    std::string_view name;\n"
+            "    std::span<const std::string_view> extensions;\n"
+            "    std::span<const std::string_view> filenames;\n"
+            "    const TSLanguage* (*load_language)();\n"
+            "};\n\n"
+        ),
     )
 
 
 def _render_registry(languages: tuple[ResolvedLanguage, ...]) -> str:
-    declarations = "\n".join(
-        f'extern "C" const TSLanguage* {language.symbol}();'
-        for language in languages
-    )
-    definitions: list[str] = []
-    entries: list[str] = []
-    for language in languages:
-        identifier = language.name.upper()
-        definitions.extend(
-            (
-                _render_string_array(
-                    f"{identifier}_EXTENSIONS", language.definition.extensions
-                ),
-                _render_string_array(
-                    f"{identifier}_FILENAMES", language.definition.filenames
-                ),
-                f"constexpr std::string_view {identifier}_HIGHLIGHTS = "
-                f"{_raw_cpp_string(language.query)};",
-            )
-        )
-        entries.append(
-            "    LanguageSpec { "
-            f'{_cpp_string(language.name)}, {identifier}_EXTENSIONS, '
-            f"{identifier}_FILENAMES, {language.symbol}, "
-            f"{identifier}_HIGHLIGHTS }},"
-        )
-
-    return (
-        f"{declarations}\n\n"
-        + "\n\n".join(definitions)
-        + f"\n\nconstexpr std::array<LanguageSpec, {len(languages)}> LANGUAGE_SPECS {{ {{\n"
-        + "\n".join(entries)
-        + "\n} };\n"
+    return _compose_registry(
+        languages,
+        "LanguageSpec",
+        "LANGUAGE_SPECS",
+        extra_definition=lambda language, identifier: (
+            f"constexpr std::string_view {identifier}_HIGHLIGHTS = "
+            f"{_raw_cpp_string(language.query)};"
+        ),
+        extra_field=lambda identifier: f"{identifier}_HIGHLIGHTS",
     )
 
 
@@ -334,30 +318,34 @@ def _render_sources(languages: tuple[ResolvedLanguage, ...]) -> str:
     return f"set(IMZA_TREE_SITTER_GRAMMAR_SOURCES\n{sources}\n)\n"
 
 
-def _write_if_changed(path: Path, content: str) -> None:
-    if path.is_file() and path.read_text(encoding="utf-8") == content:
-        return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content, encoding="utf-8")
-
-
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--disabled",
+        action="store_true",
+        help="emit empty registries without touching the vendor tree",
+    )
     args = parser.parse_args()
 
-    root = args.root.resolve()
-    core_cmake = root / "core" / "CMakeLists.txt"
-    if not core_cmake.is_file():
-        parser.error(
-            "Tree-sitter runtime is missing. "
-            "Run: git submodule update --init --recursive"
-        )
-    try:
-        languages = _resolve_languages(root)
-    except ValueError as error:
-        parser.error(str(error))
+    if args.disabled:
+        languages: tuple[ResolvedLanguage, ...] = ()
+    else:
+        root = args.root.resolve()
+        core_cmake = root / "core" / "CMakeLists.txt"
+        if not core_cmake.is_file():
+            parser.error(
+                "Tree-sitter runtime is missing. "
+                "Run: git submodule update --init --recursive"
+            )
+        try:
+            languages = _resolve_languages(root)
+        except ValueError as error:
+            parser.error(
+                f"{error} "
+                "(or configure with -DIMZA_TREE_SITTER=OFF to skip grammars)"
+            )
     _write_if_changed(
         args.output / "tree_sitter_sources.cmake", _render_sources(languages)
     )

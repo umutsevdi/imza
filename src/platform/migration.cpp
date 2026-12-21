@@ -858,15 +858,21 @@ MigrationBundle parse_opencode(
         connection.expires_at    = credential.expires;
         build.connection(id, std::move(connection));
     }
-    opencode_mcp(*config, build);
-    opencode_instructions(*config, build);
-    const std::string model = str(*config, "model");
-    const std::size_t slash = model.find('/');
-    if (slash != std::string::npos && slash + 1 < model.size() && slash > 0) {
-        std::string rest = model.substr(slash + 1);
-        rest.resize(
-            rest.find('#') != std::string::npos ? rest.find('#') : rest.size());
-        build.default_model({ model.substr(0, slash), rest });
+    // auth.json alone is a valid source: the config file may be absent, and
+    // these three read from it, so they must not run on a disengaged
+    // optional (the dereference is UB that -O3 happened to survive).
+    if (config) {
+        opencode_mcp(*config, build);
+        opencode_instructions(*config, build);
+        const std::string model = str(*config, "model");
+        const std::size_t slash = model.find('/');
+        if (slash != std::string::npos && slash + 1 < model.size()
+            && slash > 0) {
+            std::string rest = model.substr(slash + 1);
+            rest.resize(rest.find('#') != std::string::npos ? rest.find('#')
+                                                            : rest.size());
+            build.default_model({ model.substr(0, slash), rest });
+        }
     }
     return std::move(build.bundle);
 }
