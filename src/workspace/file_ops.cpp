@@ -1,65 +1,30 @@
 #include "workspace/file_ops.h"
 
-#include "platform/json_file.h"
+#include "platform/file_io.h"
 
 #include <filesystem>
-#include <fstream>
 #include <system_error>
 
 namespace imza {
 
 bool load_text(const std::string& path, std::string& out, std::string& err)
 {
-    std::error_code ec;
-    const std::filesystem::path file(path);
-    if (!std::filesystem::exists(file, ec)) {
-        err = "no such file: " + path;
+    std::string content;
+    if (!read_file_bytes(std::filesystem::path(path), 0, content, err)) {
         return false;
     }
-    if (!std::filesystem::is_regular_file(file, ec)) {
-        err = "not a file: " + path;
-        return false;
-    }
-    std::optional<std::string> content = read_text_file(file);
-    if (!content) {
-        err = "cannot open: " + path;
-        return false;
-    }
-    if (content->find('\0') != std::string::npos) {
+    if (is_binary_content(content)) {
         err = "binary file: " + path;
         return false;
     }
-    out = std::move(*content);
+    out = std::move(content);
     return true;
 }
 
 bool save_text(
     const std::string& path, const std::string& content, std::string& err)
 {
-    // Reached only after permission authorization; a whole-file write may
-    // target a not-yet-existing nested path.
-    const std::filesystem::path parent
-        = std::filesystem::path(path).parent_path();
-    if (!parent.empty()) {
-        std::error_code ec;
-        std::filesystem::create_directories(parent, ec);
-        if (ec) {
-            err = "cannot create directory: " + path;
-            return false;
-        }
-    }
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    if (!out) {
-        err = "cannot write: " + path;
-        return false;
-    }
-    out << content;
-    out.close();
-    if (!out) {
-        err = "cannot write: " + path;
-        return false;
-    }
-    return true;
+    return write_file_bytes(std::filesystem::path(path), content, true, err);
 }
 
 bool transfer_file(const std::string& source, const std::string& target,

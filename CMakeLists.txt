@@ -169,9 +169,11 @@ imza_target(imza_platform
     src/platform/config_store.cpp
     src/platform/console_mode.cpp
     src/platform/credential_subsystem.cpp
+    src/platform/file_io.cpp
     src/platform/file_lock.cpp
     src/platform/json_file.cpp
     src/platform/process.cpp
+    src/platform/subprocess.cpp
     src/platform/update.cpp
 )
 target_link_libraries(imza_platform PUBLIC

@@ -17,22 +17,19 @@
 
 #include "common/imza_signal.h"
 #include "common/types.h"
-#include "platform/config.h"
 
 namespace imza {
 
-// OS keychain access for provider secrets. Mode::OS probes the platform store
-// on a worker and degrades to plaintext (recording why) when it is unusable,
-// so a machine without a keyring still runs. The probe, the per-provider
-// resolve, and the legacy migration all run off the startup path: the first
-// frame never waits on D-Bus or `security`.
+// OS keychain store for provider secrets. Mode::OS probes the platform keyring
+// on a worker thread and degrades to plaintext when unusable.
 class CredentialSubsystem final : public Subsystem {
 public:
     enum class Mode { OS, PLAINTEXT };
+    using ReadyHook = std::function<void(CredentialSubsystem&)>;
 
-    explicit CredentialSubsystem(Mode mode  = Mode::OS,
-        std::vector<Connection> connections = { },
-        std::filesystem::path config_path   = { });
+    explicit CredentialSubsystem(Mode mode = Mode::OS,
+        std::vector<std::string> prefetch_keys = { },
+        ReadyHook on_ready                     = { });
     ~CredentialSubsystem() override;
 
     void stop() override;
@@ -84,7 +81,7 @@ public:
 
 private:
     void _probe();
-    void _resolve(const std::vector<Connection>& connections);
+    void _resolve(const std::vector<std::string>& keys);
     bool _await_probe() const;
 
     mutable std::mutex _mutex;

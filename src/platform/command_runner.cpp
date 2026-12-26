@@ -1,4 +1,5 @@
 #include "platform/command_runner.h"
+#include "platform/subprocess.h"
 #include "platform/utf8_convert.h"
 
 #include <algorithm>
@@ -311,55 +312,6 @@ namespace {
     // UTF-16 environment block in the CreateProcess double-NUL-terminated
 #else
 
-    // The parent's environment with `env` substituted in; empty `env`
-    // returns empty so the caller execs with `environ` itself (execle with
-    // an empty array would blank the child's environment).
-    std::vector<std::string> merged_environment(
-        const std::map<std::string, std::string>& env)
-    {
-        if (env.empty()) {
-            return { };
-        }
-        std::vector<std::string> merged;
-        for (char** entry = environ; *entry != nullptr; ++entry) {
-            const std::string_view line(*entry);
-            const std::size_t equals    = line.find('=');
-            const std::string_view name = line.substr(0, equals);
-            const auto found = std::lower_bound(env.begin(), env.end(), name,
-                [](const std::pair<const std::string, std::string>& candidate,
-                    std::string_view key) {
-                    return std::string_view(candidate.first) < key;
-                });
-            if (found == env.end() || std::string_view(found->first) != name) {
-                merged.emplace_back(line);
-            }
-        }
-        for (const auto& [name, value] : env) {
-            merged.push_back(name + "=" + value);
-        }
-        return merged;
-    }
-
-    struct PreparedEnv {
-        std::vector<std::string> storage;
-        std::vector<char*> ptrs;
-
-        static PreparedEnv build(const std::map<std::string, std::string>& env)
-        {
-            PreparedEnv out;
-            if (env.empty()) {
-                return out;
-            }
-            out.storage = merged_environment(env);
-            out.ptrs.reserve(out.storage.size() + 1);
-            for (std::string& entry : out.storage) {
-                out.ptrs.push_back(entry.data());
-            }
-            out.ptrs.push_back(nullptr);
-            return out;
-        }
-    };
-
     // In-child exec of /bin/sh using a pre-built environment (never allocates
     // after fork()); only returns when the exec itself failed.
     void exec_child(const char* program, const char* command,
@@ -385,10 +337,9 @@ namespace {
         }
         int stdin_pipefd[2];
         const bool has_stdin = !stdin_data.empty() && pipe(stdin_pipefd) == 0;
-        const PreparedEnv prepared_env = PreparedEnv::build(env);
-        char* const* envp
-            = prepared_env.ptrs.empty() ? nullptr : prepared_env.ptrs.data();
-        const pid_t pid = fork();
+        const PreparedPosixEnv prepared_env = PreparedPosixEnv::build(env);
+        char* const* envp                   = prepared_env.data();
+        const pid_t pid                     = fork();
         if (pid < 0) {
             close(pipefd[0]);
             close(pipefd[1]);
@@ -450,28 +401,8 @@ namespace {
         if (has_stdin) {
             close(stdin_pipefd[0]);
             stdin_write_end = stdin_pipefd[1];
-            // An early child exit makes the write raise SIGPIPE; blocking it
-            // here turns that into a returnable EPIPE so the caller keeps
-            // running. write() unblocks once the child is reaped and the
-            // descriptor closes.
             stdin_writer = std::thread([stdin_data, fd = stdin_write_end] {
-                sigset_t mask;
-                sigemptyset(&mask);
-                sigaddset(&mask, SIGPIPE);
-                pthread_sigmask(SIG_BLOCK, &mask, nullptr);
-                const char* cursor    = stdin_data.data();
-                std::size_t remaining = stdin_data.size();
-                while (remaining > 0) {
-                    const ssize_t written = write(fd, cursor, remaining);
-                    if (written < 0) {
-                        if (errno == EINTR) {
-                            continue;
-                        }
-                        break;
-                    }
-                    cursor += written;
-                    remaining -= static_cast<std::size_t>(written);
-                }
+                (void)write_all_nosigpipe(fd, stdin_data);
                 close(fd);
             });
         }
@@ -488,13 +419,7 @@ namespace {
         std::future<int> reaper = std::async(std::launch::async, [pid] {
             int status = 0;
             waitpid(pid, &status, 0);
-            if (WIFEXITED(status)) {
-                return WEXITSTATUS(status);
-            }
-            if (WIFSIGNALED(status)) {
-                return 128 + WTERMSIG(status);
-            }
-            return -1;
+            return decode_posix_wait_status(status);
         });
 
         if (reaper.wait_for(timeout) == std::future_status::timeout) {
@@ -543,10 +468,9 @@ namespace {
             log_fd
                 = open(output_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
         }
-        const PreparedEnv prepared_env = PreparedEnv::build(env);
-        char* const* envp
-            = prepared_env.ptrs.empty() ? nullptr : prepared_env.ptrs.data();
-        const pid_t pid = fork();
+        const PreparedPosixEnv prepared_env = PreparedPosixEnv::build(env);
+        char* const* envp                   = prepared_env.data();
+        const pid_t pid                     = fork();
         if (pid < 0) {
             if (log_fd >= 0) {
                 close(log_fd);
@@ -788,15 +712,7 @@ bool open_browser(std::string_view url)
         return false;
     }
     if (pid == 0) {
-        const int null_fd = open("/dev/null", O_RDWR);
-        if (null_fd >= 0) {
-            dup2(null_fd, STDIN_FILENO);
-            dup2(null_fd, STDOUT_FILENO);
-            dup2(null_fd, STDERR_FILENO);
-            if (null_fd > 2) {
-                close(null_fd);
-            }
-        }
+        redirect_stdio_to_devnull();
 #ifdef __APPLE__
         execlp("open", "open", target.c_str(), static_cast<char*>(nullptr));
 #else

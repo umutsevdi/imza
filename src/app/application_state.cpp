@@ -412,14 +412,18 @@ namespace {
         const int max_subagents               = config.capabilities.subagents;
         // Resolves the providers off the startup path; ConfigStore overlays
         // what it finds.
+        const std::filesystem::path cfg_path = config_path();
         state->credentials = std::make_shared<CredentialSubsystem>(
             config.preferences.credentials
                     == Preferences::Credentials::PLAINTEXT
                 ? CredentialSubsystem::Mode::PLAINTEXT
                 : CredentialSubsystem::Mode::OS,
-            config.providers, config_path());
+            credential_prefetch_keys(config.providers),
+            [cfg_path](CredentialSubsystem& store) {
+                adopt_config_credentials(cfg_path, store);
+            });
         state->config = std::make_shared<ConfigStore>(
-            std::move(config), config_path(), state->credentials.get());
+            std::move(config), cfg_path, state->credentials.get());
         // Published from the credential worker, once per distinct reason, so
         // a store that degrades after startup is still announced.
         auto last_notice               = std::make_shared<std::string>();

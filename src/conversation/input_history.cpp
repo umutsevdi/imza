@@ -1,46 +1,18 @@
 #include "conversation/input_history.h"
 
-#include "common/json.h"
 #include "platform/json_file.h"
 
 #include <utility>
 
 namespace imza {
 
+// Glaze-reflected: external linkage required on Clang/MSVC.
+struct StoredInputHistory {
+    int version = 1;
+    std::vector<std::string> entries;
+};
+
 namespace {
-
-    std::vector<std::string> parse_entries(const JsonValue& root)
-    {
-        const JsonValue* version = find_member(root, "version");
-        const JsonValue* entries = find_member(root, "entries");
-        if (version == nullptr || !version->is_number()
-            || version->as<int>() != 1 || entries == nullptr
-            || !entries->is_array()) {
-            return { };
-        }
-        std::vector<std::string> parsed;
-        for (const JsonValue& entry : entries->get<JsonValue::array_t>()) {
-            if (!entry.is_string()) {
-                return { };
-            }
-            parsed.push_back(entry.as<std::string>());
-        }
-        return parsed;
-    }
-
-    JsonValue encode_entries(const std::vector<std::string>& entries)
-    {
-        JsonValue root    = JsonValue::object_t { };
-        auto& object      = root.get<JsonValue::object_t>();
-        object["version"] = JsonValue(1.0);
-        JsonValue values  = JsonValue::array_t { };
-        auto& array       = values.get<JsonValue::array_t>();
-        for (const std::string& entry : entries) {
-            array.emplace_back(entry);
-        }
-        object["entries"] = std::move(values);
-        return root;
-    }
 
     void trim_to_limit(std::vector<std::string>& entries, std::size_t limit)
     {
@@ -57,8 +29,9 @@ InputHistoryStore::InputHistoryStore(
     : _path(std::move(path))
     , _limit(limit)
 {
-    if (auto root = read_json_file(_path)) {
-        _entries = parse_entries(*root);
+    StoredInputHistory stored;
+    if (read_json_doc(_path, stored) == Status::OK && stored.version == 1) {
+        _entries = std::move(stored.entries);
     }
     trim_to_limit(_entries, _limit);
 }
@@ -72,18 +45,22 @@ std::vector<std::string> InputHistoryStore::entries() const
 Status InputHistoryStore::record(std::string text)
 {
     std::lock_guard lock(_mutex);
-    std::vector<std::string> entries;
-    const Status status = mutate_json_file(_path, [&](JsonValue& root) {
-        entries = parse_entries(root);
-        if (entries.empty() || entries.back() != text) {
-            entries.push_back(std::move(text));
-        }
-        trim_to_limit(entries, _limit);
-        root = encode_entries(entries);
-        return true;
-    });
+    std::vector<std::string> updated;
+    const Status status
+        = mutate_json_doc<StoredInputHistory>(_path, [&](StoredInputHistory& doc) {
+              if (doc.version != 1) {
+                  doc.version = 1;
+                  doc.entries.clear();
+              }
+              if (doc.entries.empty() || doc.entries.back() != text) {
+                  doc.entries.push_back(std::move(text));
+              }
+              trim_to_limit(doc.entries, _limit);
+              updated = doc.entries;
+              return true;
+          });
     if (status == Status::OK) {
-        _entries = std::move(entries);
+        _entries = std::move(updated);
     }
     return status;
 }

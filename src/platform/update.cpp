@@ -90,12 +90,8 @@ namespace {
 
     UpdateCache load_update_cache(const std::filesystem::path& path)
     {
-        const std::optional<std::string> text = read_text_file(path);
-        if (!text) {
-            return { };
-        }
         UpdateCache cache;
-        if (json_parse_checked(*text, cache)) {
+        if (read_json_doc(path, cache) != Status::OK) {
             return { };
         }
         return cache;
@@ -104,11 +100,7 @@ namespace {
     Status save_update_cache(
         const std::filesystem::path& path, const UpdateCache& cache)
     {
-        auto serialized = json_dump_checked(cache);
-        if (!serialized) {
-            return Status::JSON_ERROR;
-        }
-        return write_json_file(path, *serialized);
+        return write_json_doc(path, cache);
     }
 
     std::optional<std::string> cached_version(

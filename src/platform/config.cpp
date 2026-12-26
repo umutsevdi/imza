@@ -658,6 +658,30 @@ bool Connection::decode_secret(std::string_view stored)
     return true;
 }
 
+std::vector<std::string> credential_prefetch_keys(
+    const std::vector<Connection>& connections)
+{
+    std::vector<std::string> keys;
+    keys.reserve(connections.size());
+    for (const Connection& connection : connections) {
+        keys.push_back(credential_key(connection));
+    }
+    return keys;
+}
+
+void adopt_config_credentials(
+    const std::filesystem::path& path, CredentialSubsystem& store)
+{
+    if (path.empty()) {
+        return;
+    }
+    Config document;
+    if (load_config(path, document) == Status::OK) {
+        resolve_credentials(document, store);
+        adopt_legacy_credentials(path, document, store);
+    }
+}
+
 void apply_skill_policies(Config& config, const SkillPolicyChanges& changes)
 {
     for (const auto& entry : changes.entries) {

@@ -1,4 +1,5 @@
 #include "platform/process.h"
+#include "platform/subprocess.h"
 #include "platform/utf8_convert.h"
 
 #include <algorithm>
@@ -168,40 +169,6 @@ Process::~Process()
 
 namespace {
 
-    // SIGPIPE is blocked for the duration of the write so an early child
-    // exit surfaces as EPIPE instead of killing the process.
-    class SigpipeBlock {
-    public:
-        SigpipeBlock()
-        {
-            sigset_t mask;
-            sigemptyset(&mask);
-            sigaddset(&mask, SIGPIPE);
-            pthread_sigmask(SIG_BLOCK, &mask, &_previous);
-        }
-        ~SigpipeBlock() { pthread_sigmask(SIG_SETMASK, &_previous, nullptr); }
-
-    private:
-        sigset_t _previous { };
-    };
-
-    bool write_all(int fd, const char* data, std::size_t size)
-    {
-        const SigpipeBlock blocked;
-        std::size_t written = 0;
-        while (written < size) {
-            const ssize_t n = ::write(fd, data + written, size - written);
-            if (n < 0) {
-                if (errno == EINTR) {
-                    continue;
-                }
-                return false;
-            }
-            written += static_cast<std::size_t>(n);
-        }
-        return true;
-    }
-
     void read_loop(int fd, Process::Impl& impl, bool is_stdout)
     {
         char buffer[4096];
@@ -273,32 +240,8 @@ std::unique_ptr<Process> Process::spawn(
     }
     argv.push_back(nullptr);
 
-    std::vector<std::string> env_storage;
-    std::vector<char*> envp;
-    if (!options.env.empty()) {
-        for (char** entry = environ; *entry != nullptr; ++entry) {
-            const std::string_view line(*entry);
-            const std::size_t eq        = line.find('=');
-            const std::string_view name = line.substr(0, eq);
-            const auto found            = std::lower_bound(options.env.begin(),
-                options.env.end(), name,
-                [](const std::pair<const std::string, std::string>& candidate,
-                    std::string_view key) {
-                    return std::string_view(candidate.first) < key;
-                });
-            if (found == options.env.end()
-                || std::string_view(found->first) != name) {
-                env_storage.emplace_back(line);
-            }
-        }
-        for (const auto& [name, value] : options.env) {
-            env_storage.push_back(name + "=" + value);
-        }
-        for (std::string& entry : env_storage) {
-            envp.push_back(entry.data());
-        }
-        envp.push_back(nullptr);
-    }
+    const PreparedPosixEnv prepared_env = PreparedPosixEnv::build(options.env);
+    char* const* envp                   = prepared_env.data();
 
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
@@ -324,7 +267,7 @@ std::unique_ptr<Process> Process::spawn(
 
     pid_t pid         = -1;
     const int spawned = posix_spawnp(&pid, options.argv[0].c_str(), &actions,
-        &attributes, argv.data(), options.env.empty() ? environ : envp.data());
+        &attributes, argv.data(), options.env.empty() ? environ : envp);
     posix_spawn_file_actions_destroy(&actions);
     posix_spawnattr_destroy(&attributes);
 
@@ -368,7 +311,7 @@ Status Process::write_line(std::string_view line)
     }
     std::string payload(line);
     payload += '\n';
-    if (!write_all(_impl->stdin_fd, payload.data(), payload.size())) {
+    if (!write_all_nosigpipe(_impl->stdin_fd, payload)) {
         return Status::NETWORK_ERROR;
     }
     return Status::OK;

@@ -262,6 +262,11 @@ inline std::filesystem::path unattended_dir()
 inline std::filesystem::path prompts_dir() { return data_dir() / "prompts"; }
 std::optional<std::string> read_changelog(void);
 
+std::vector<std::string> credential_prefetch_keys(
+    const std::vector<Connection>& connections);
+void adopt_config_credentials(
+    const std::filesystem::path& path, CredentialSubsystem& store);
+
 // Read-only resources shipped with the application: the bundled skills
 // tree (e.g. the imza-docs skill). Empty when the executable path cannot
 // be resolved.

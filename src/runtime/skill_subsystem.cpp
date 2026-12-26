@@ -3,6 +3,7 @@
 #include "common/util.h"
 #include "common/json.h"
 #include "network/network.h"
+#include "platform/file_io.h"
 
 #include <algorithm>
 #include <cctype>
@@ -52,12 +53,8 @@ namespace {
 
     bool write_file(const std::filesystem::path& path, std::string_view text)
     {
-        std::ofstream file(path, std::ios::binary | std::ios::trunc);
-        if (!file) {
-            return false;
-        }
-        file.write(text.data(), static_cast<std::streamsize>(text.size()));
-        return static_cast<bool>(file);
+        std::string err;
+        return write_file_bytes(path, text, false, err);
     }
 
     // Rejects absolute paths, drive letters, and any `..` component.

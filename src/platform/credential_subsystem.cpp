@@ -297,40 +297,31 @@ namespace {
 } // namespace
 
 CredentialSubsystem::CredentialSubsystem(Mode mode,
-    std::vector<Connection> connections, std::filesystem::path config_path)
+    std::vector<std::string> prefetch_keys, ReadyHook on_ready)
 {
-    // An explicit choice is not a degradation: no reason, no notice, and
-    // nothing to probe, so both latches settle here and no worker starts.
     if (mode == Mode::PLAINTEXT) {
         _probed.store(true);
         _ready.store(true);
         return;
     }
     _worker = std::jthread(
-        [this, connections = std::move(connections),
-            path = std::move(config_path)](std::stop_token stop) {
+        [this, keys = std::move(prefetch_keys),
+            on_ready = std::move(on_ready)](std::stop_token stop) {
             _probe();
             if (stop.stop_requested()) {
                 return;
             }
-            if (_keychain.load() && !connections.empty()) {
-                _resolve(connections);
-                if (!path.empty() && !stop.stop_requested()) {
-                    // The document is re-read here: the caller's copy may
-                    // already be stale by the time the worker runs.
-                    Config document;
-                    if (load_config(path, document) == Status::OK) {
-                        resolve_credentials(document, *this);
-                        adopt_legacy_credentials(path, document, *this);
-                    }
+            if (_keychain.load() && !keys.empty()) {
+                _resolve(keys);
+                if (on_ready && !stop.stop_requested()) {
+                    on_ready(*this);
                 }
             }
             if (stop.stop_requested()) {
                 return;
             }
-            // Announce before flipping the latch: a subscriber that sees
-            // ready() must already have received the startup announcement,
-            // or it would observe the publish as a later change.
+            // Publish before flipping _ready so callers waiting on ready()
+            // never mistake the startup announcement for a later change.
             _generation.fetch_add(1);
             _changed.publish();
             _ready.store(true);
@@ -367,14 +358,14 @@ void CredentialSubsystem::_probe()
     _probe_cv.notify_all();
 }
 
-void CredentialSubsystem::_resolve(const std::vector<Connection>& connections)
+void CredentialSubsystem::_resolve(const std::vector<std::string>& keys)
 {
     std::unordered_map<std::string, std::string> resolved;
-    for (const Connection& connection : connections) {
+    for (const std::string& key : keys) {
         Status status      = Status::OK;
-        std::string stored = read_backend(credential_key(connection), status);
+        std::string stored = read_backend(key, status);
         if (status == Status::OK) {
-            resolved.emplace(credential_key(connection), std::move(stored));
+            resolved.emplace(key, std::move(stored));
         }
     }
     std::lock_guard lock(_mutex);
