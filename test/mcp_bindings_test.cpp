@@ -74,7 +74,6 @@ TEST_CASE("imza.mcp.call returns the tool's text through the manager")
 
 TEST_CASE("imza.mcp.call surfaces tool execution errors as aborts")
 {
-    imza::test::allow_loopback_direct();
     McpFixture fx;
     fx.server.call_text     = "boom";
     fx.server.call_is_error = true;
@@ -159,7 +158,6 @@ TEST_CASE("the <mcps> block lists configured servers without state")
 TEST_CASE(
     "load_mcp connects an approved offline server and renders the reference")
 {
-    imza::test::allow_loopback_direct();
     imza::test::LoopbackMcpServer server;
     REQUIRE(server.start());
 
@@ -183,7 +181,7 @@ TEST_CASE(
 
 TEST_CASE("load_mcp reports a failed connect instead of the reference")
 {
-    imza::test::allow_loopback_direct();
+    const imza::test::ScopedLoopbackDirect direct;
     imza::McpServerConfig config;
     config.id  = "dead";
     config.url = "http://127.0.0.1:1/mcp";

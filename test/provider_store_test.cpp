@@ -208,32 +208,34 @@ namespace {
 
 using imza::test::CatalogDataHome;
 
-// Counters so a test can prove which path the store took.
-int models_calls = 0;
-int verify_calls = 0;
-std::string verified_model;
-std::string verify_message;
+// Per-test recorder so parallel or repeated runs never share mutable globals.
+struct VerifyRecorder {
+    int models_calls = 0;
+    int verify_calls = 0;
+    std::string verified_model;
+    std::string verify_message;
 
-imza::ModelsFn counting_models()
-{
-    return [](const imza::Route&, std::vector<imza::ModelInfo>&) {
-        ++models_calls;
-        return imza::Status::OK;
-    };
-}
+    imza::ModelsFn counting_models()
+    {
+        return [this](const imza::Route&, std::vector<imza::ModelInfo>&) {
+            ++models_calls;
+            return imza::Status::OK;
+        };
+    }
 
-imza::VerifyFn recording_verify(imza::Status result)
-{
-    return [result](const imza::Route&, std::string_view model,
-               std::string* message) {
-        ++verify_calls;
-        verified_model = std::string(model);
-        if (message != nullptr) {
-            *message = verify_message;
-        }
-        return result;
-    };
-}
+    imza::VerifyFn recording_verify(imza::Status result)
+    {
+        return [this, result](const imza::Route&, std::string_view model,
+                   std::string* message) {
+            ++verify_calls;
+            verified_model = std::string(model);
+            if (message != nullptr) {
+                *message = verify_message;
+            }
+            return result;
+        };
+    }
+};
 
 imza::ConnectOutcome connect_databricks(
     imza::ProviderStore& providers, std::string key = "key")
@@ -258,11 +260,10 @@ TEST_CASE("a derived-endpoint provider lists from the catalog but still "
     CatalogDataHome home("databricks");
     const imza::test::ScopedEnv host(
         "DATABRICKS_HOST", "dbc-123.cloud.databricks.com");
-    models_calls = 0;
-    verify_calls = 0;
+    VerifyRecorder recorder;
     imza::ProviderStore providers(imza::test::make_config_store(),
-        counting_models(), { }, { }, nullptr,
-        recording_verify(imza::Status::OK));
+        recorder.counting_models(), { }, { }, nullptr,
+        recorder.recording_verify(imza::Status::OK));
 
     const imza::ConnectOutcome outcome = connect_databricks(providers);
 
@@ -270,9 +271,9 @@ TEST_CASE("a derived-endpoint provider lists from the catalog but still "
     CHECK(outcome.persisted);
     // The model list is the catalog row; the credential is proven by a
     // separate one-token completion, since the endpoint serves no /models.
-    CHECK(models_calls == 0);
-    CHECK(verify_calls == 1);
-    CHECK(verified_model == "catalog-model");
+    CHECK(recorder.models_calls == 0);
+    CHECK(recorder.verify_calls == 1);
+    CHECK(recorder.verified_model == "catalog-model");
     CHECK(outcome.model_count == 1);
 }
 
@@ -281,12 +282,11 @@ TEST_CASE("a rejected or unroutable derived-endpoint connect fails closed")
     CatalogDataHome home("databricks");
     const imza::test::ScopedEnv host(
         "DATABRICKS_HOST", "dbc-123.cloud.databricks.com");
-    models_calls   = 0;
-    verify_calls   = 0;
-    verify_message = "invalid api key";
+    VerifyRecorder recorder;
+    recorder.verify_message = "invalid api key";
     imza::ProviderStore providers(imza::test::make_config_store(),
-        counting_models(), { }, { }, nullptr,
-        recording_verify(imza::Status::API_ERROR));
+        recorder.counting_models(), { }, { }, nullptr,
+        recorder.recording_verify(imza::Status::API_ERROR));
 
     // A random string must not be accepted just because the catalog has a
     // model list for the provider, and the provider's own words must reach
@@ -296,14 +296,14 @@ TEST_CASE("a rejected or unroutable derived-endpoint connect fails closed")
     CHECK(rejected.status == imza::Status::API_ERROR);
     CHECK_FALSE(rejected.persisted);
     CHECK(rejected.message == "invalid api key");
-    CHECK(verify_calls == 1);
+    CHECK(recorder.verify_calls == 1);
     CHECK(providers.connections().empty());
 
     // Without its variable the connection cannot route at all, so it never
     // reaches verification and must not report a model list.
     const imza::test::ScopedEnv no_databricks("DATABRICKS_HOST", "");
     imza::ProviderStore unroutable(
-        imza::test::make_config_store(), counting_models());
+        imza::test::make_config_store(), recorder.counting_models());
     const imza::ConnectOutcome refused = connect_databricks(unroutable);
     CHECK(refused.status == imza::Status::CONFIG_ERROR);
     CHECK(refused.message.find("DATABRICKS_HOST") != std::string::npos);
@@ -314,7 +314,7 @@ TEST_CASE("a rejected or unroutable derived-endpoint connect fails closed")
     connection.id = "databricks";
     config.providers.push_back(connection);
     imza::ProviderStore stored(
-        imza::test::make_config_store(config), counting_models());
+        imza::test::make_config_store(config), recorder.counting_models());
     stored.start_model_fetches();
     const auto models = stored.models_for("databricks");
     CHECK(models.state == imza::ModelList::State::FAILED);

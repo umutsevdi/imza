@@ -1,6 +1,7 @@
 #include "protocols/mcp.h"
 
 #include "common/util.h"
+#include "imza_version.h"
 #include "network/json_io.h"
 #include "network/json_rpc.h"
 

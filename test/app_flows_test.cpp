@@ -255,8 +255,8 @@ TEST_CASE("new session clears every conversation-scoped surface")
     state->session->queue.enqueue(
         imza::ViewerModal { .title = "t", .content = "c" },
         imza::ModalOrigin::USER);
-    REQUIRE(state->permissions->install(
-        { imza::ExternalGrant { scratch.path } }));
+    REQUIRE(
+        state->permissions->install({ imza::ExternalGrant { scratch.path } }));
 
     imza::run_slash(*state, "/new");
 
@@ -444,6 +444,7 @@ TEST_CASE("settings Preferences tab saves from the keyboard")
     CHECK(shown.find("Update checks") != std::string::npos);
     CHECK(shown.find("Keep sessions") != std::string::npos);
     CHECK(shown.find("Web access") != std::string::npos);
+    CHECK(shown.find("Sidebar") != std::string::npos);
     CHECK(shown.find("Instruction files") != std::string::npos);
 
     // Retention -> "Forever"; activating it writes config.json.
@@ -464,6 +465,17 @@ TEST_CASE("settings Preferences tab saves from the keyboard")
     REQUIRE(modal->OnEvent(ftxui::Event::ArrowRight));
     REQUIRE(modal->OnEvent(ftxui::Event::Return));
     CHECK_FALSE(env.state->config->snapshot()->capabilities.web);
+
+    // Sidebar -> Off; activating it writes config.json.
+    REQUIRE(modal->OnEvent(ftxui::Event::ArrowDown));
+    REQUIRE(modal->OnEvent(ftxui::Event::ArrowRight));
+    REQUIRE(modal->OnEvent(ftxui::Event::ArrowRight));
+    REQUIRE(modal->OnEvent(ftxui::Event::Return));
+    CHECK(env.state->config->snapshot()->preferences.sidebar
+        == imza::Preferences::Sidebar::OFF);
+    REQUIRE(
+        imza::load_config(imza::config_path(), persisted) == imza::Status::OK);
+    CHECK(persisted.preferences.sidebar == imza::Preferences::Sidebar::OFF);
 
     // Tab moves to the Permissions tab without disturbing the saved value.
     REQUIRE(modal->OnEvent(ftxui::Event::Tab));
@@ -604,8 +616,8 @@ TEST_CASE("settings Preferences tab adds and removes an instruction file")
     };
     auto listed = [&] { return env.state->config->snapshot()->instructions; };
 
-    // Down past the three preference rows lands in the add form.
-    for (int i = 0; i < 3; ++i) {
+    // Down past the four preference rows lands in the add form.
+    for (int i = 0; i < 4; ++i) {
         REQUIRE(modal->OnEvent(ftxui::Event::ArrowDown));
     }
     imza::test::type(modal, "style.md");

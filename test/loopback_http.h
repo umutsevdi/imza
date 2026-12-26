@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <functional>
 #include <initializer_list>
+#include <optional>
 #include <string>
 #include <thread>
 
@@ -202,6 +203,13 @@ struct LoopbackRequest {
     std::string body;
 };
 
+struct ScopedLoopbackDirect {
+    // Bypass any ambient proxy settings for the local fixture server and
+    // restore them when the scope exits.
+    ScopedEnv upper { "NO_PROXY", "127.0.0.1,localhost" };
+    ScopedEnv lower { "no_proxy", "127.0.0.1,localhost" };
+};
+
 class LoopbackHttpServer {
 public:
     using Handler = std::function<void(detail::Socket, const LoopbackRequest&)>;
@@ -240,6 +248,7 @@ public:
             return false;
         }
         base_ = "http://127.0.0.1:" + std::to_string(ntohs(bound.sin_port));
+        no_proxy_.emplace();
         stopping_.store(false);
         thread_ = std::thread([this] { serve(); });
         return true;
@@ -255,6 +264,7 @@ public:
             detail::close_socket(listen_fd_);
             listen_fd_ = detail::INVALID_SOCKET_VALUE;
         }
+        no_proxy_.reset();
     }
 
     const std::string& base_url() const { return base_; }
@@ -370,13 +380,7 @@ private:
     std::atomic<bool> stopping_ { false };
     std::thread thread_;
     std::string base_;
+    std::optional<ScopedLoopbackDirect> no_proxy_;
 };
-
-inline void allow_loopback_direct()
-{
-    // Bypass any ambient proxy settings for the local fixture server.
-    set_env("NO_PROXY", "127.0.0.1,localhost");
-    set_env("no_proxy", "127.0.0.1,localhost");
-}
 
 } // namespace imza::test

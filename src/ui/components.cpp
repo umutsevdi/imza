@@ -699,6 +699,32 @@ LayoutCtx layout_context(int width, int height)
         width, height };
 }
 
+bool sidebar_visible(Preferences::Sidebar mode, LayoutCtx ctx, bool has_content,
+    bool companion_open, std::optional<bool> session_override)
+{
+    if (session_override.has_value()) {
+        if (!*session_override) {
+            return false;
+        }
+        return ctx.kind == LayoutCtx::Kind::WIDE || has_content;
+    }
+    switch (mode) {
+    case Preferences::Sidebar::OFF: return false;
+    case Preferences::Sidebar::ALWAYS_ON:
+        return ctx.kind == LayoutCtx::Kind::WIDE || has_content;
+    case Preferences::Sidebar::ADAPTIVE:
+        if (!has_content) {
+            return false;
+        }
+        if (ctx.kind == LayoutCtx::Kind::WIDE && companion_open
+            && ctx.width < LayoutCtx::COMPANION_HIDE_SIDEBAR_THRESHOLD) {
+            return false;
+        }
+        return true;
+    }
+    return false;
+}
+
 using namespace ftxui;
 
 namespace {
@@ -889,7 +915,6 @@ Element code_block_with_lines(const std::string& code, const std::string& lang,
     if (!lang.empty()) {
         body.push_back(text(lang) | color(theme.dim));
     }
-    static const Elements empty_rows;
     for (std::size_t i = 0; i < lines.size(); ++i) {
         if (i == footer) {
             body.push_back(text(lines[i]) | color(theme.dim));
@@ -902,17 +927,27 @@ Element code_block_with_lines(const std::string& code, const std::string& lang,
         std::string padded(number_size - num.size(), ' ');
         padded += num;
         const std::string blank_gutter(number_size, ' ');
-        const std::vector<std::string> segments
-            = wrap_text(lines[i], content_width);
-        const std::vector<Element>& line_rows
-            = i < highlighted.size() ? highlighted[i] : empty_rows;
-        for (std::size_t j = 0; j < segments.size(); ++j) {
-            body.push_back(hbox({
-                j == 0 ? text(padded) | color(theme.dim) : text(blank_gutter),
-                text(" "),
-                j < line_rows.size() ? line_rows[j]
-                                     : text(segments[j]) | color(theme.text),
-            }));
+        if (i < highlighted.size() && !highlighted[i].empty()) {
+            const auto& line_rows = highlighted[i];
+            for (std::size_t j = 0; j < line_rows.size(); ++j) {
+                body.push_back(hbox({
+                    j == 0 ? text(padded) | color(theme.dim)
+                           : text(blank_gutter),
+                    text(" "),
+                    line_rows[j],
+                }));
+            }
+        } else {
+            const std::vector<std::string> segments
+                = wrap_text(lines[i], content_width);
+            for (std::size_t j = 0; j < segments.size(); ++j) {
+                body.push_back(hbox({
+                    j == 0 ? text(padded) | color(theme.dim)
+                           : text(blank_gutter),
+                    text(" "),
+                    text(segments[j]) | color(theme.text),
+                }));
+            }
         }
     }
     const Color bg = PANEL_COLOR;

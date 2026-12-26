@@ -67,7 +67,7 @@ namespace {
     // One column of focusable rows: the limit stepper, then the roles.
     // Left/Right step the limit or the focused role's variant; Enter on a
     // role opens the model picker.
-    class SubagentsTab : public ComponentBase {
+    class SubagentsTab : public SettingsTabComponent {
     public:
         explicit SubagentsTab(std::shared_ptr<ApplicationState> state)
             : _state(std::move(state))
@@ -105,7 +105,7 @@ namespace {
             for (const Component& role : _role_buttons) {
                 rows.push_back(role->Render());
             }
-            rows.push_back(hbox({ text("  "), _status(_error) }));
+            rows.push_back(hbox({ text("  "), error_line(_error) }));
             return vbox(std::move(rows)) | xflex;
         }
 
@@ -120,7 +120,7 @@ namespace {
             ComponentBase::OnAnimation(params);
         }
 
-        std::string hint() const
+        std::string hint() override
         {
             if (_picking) {
                 return "↑↓ pick · Enter select · Esc close";
@@ -128,7 +128,7 @@ namespace {
             return "↑↓ rows · ←→ limit or variant · Enter model";
         }
 
-        EscapeResult on_escape()
+        EscapeResult on_escape() override
         {
             if (_picking) {
                 _picking = false;
@@ -158,14 +158,6 @@ namespace {
         }
 
     private:
-        Element _status(const std::string& text_value)
-        {
-            if (text_value.empty()) {
-                return text("");
-            }
-            return status_text(text_value, false);
-        }
-
         std::string _subagent_variant(SubagentRole role) const
         {
             const Config config = _provider_store.config();
@@ -389,12 +381,9 @@ namespace {
 
 } // namespace
 
-SettingsTabBody make_subagents_tab(std::shared_ptr<ApplicationState> state)
+SettingsTabPtr make_subagents_tab(std::shared_ptr<ApplicationState> state)
 {
-    auto view         = ftxui::Make<SubagentsTab>(std::move(state));
-    SubagentsTab* raw = view.get();
-    return { view, [raw] { return raw->hint(); },
-        [raw] { return raw->on_escape(); } };
+    return ftxui::Make<SubagentsTab>(std::move(state));
 }
 
 } // namespace imza

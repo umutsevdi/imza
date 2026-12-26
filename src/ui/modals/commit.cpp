@@ -169,10 +169,6 @@ namespace {
 
         bool OnEvent(Event event) override
         {
-            if (event == Event::Escape) {
-                imza::close_modal(*_state);
-                return true;
-            }
             // The single-line title must swallow MULTILINE_KEY; the body's
             // input handles it itself.
             if (is_newline_key(event)) {

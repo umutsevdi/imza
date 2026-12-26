@@ -109,7 +109,6 @@ TEST_CASE("remove_skill_files deletes the skill directory only")
 
 TEST_CASE("skill registry searches and installs through the loopback server")
 {
-    imza::test::allow_loopback_direct();
     imza::test::LoopbackHttpServer server;
     std::string last_query;
     server.handle = [&last_query](imza::test::detail::Socket fd,
@@ -182,7 +181,6 @@ TEST_CASE("skill registry searches and installs through the loopback server")
 
 TEST_CASE("Settings Skills tab searches as you type and installs the choice")
 {
-    imza::test::allow_loopback_direct();
     imza::test::LoopbackHttpServer server;
     server.handle = [](imza::test::detail::Socket fd,
                         const imza::test::LoopbackRequest& req) {
@@ -267,7 +265,6 @@ TEST_CASE("Settings Skills tab searches as you type and installs the choice")
 
 TEST_CASE("skill registry reports search failures without throwing")
 {
-    imza::test::allow_loopback_direct();
     imza::test::LoopbackHttpServer server;
     server.handle = [](imza::test::detail::Socket fd,
                         const imza::test::LoopbackRequest&) {

@@ -77,7 +77,6 @@ TEST_CASE("documents widget interleaves build logs with plan revisions")
 
 TEST_CASE("runtime widget counts only reachable mcp servers")
 {
-    imza::test::allow_loopback_direct();
     imza::test::LoopbackMcpServer server;
     REQUIRE(server.start());
 
@@ -514,4 +513,41 @@ TEST_CASE("subagents widget lists live tasks and restored chats")
     const std::string restored
         = imza::test::to_text(restored_panel->Render(), 120, 40);
     CHECK(restored.find("Agent 2 (build)") != std::string::npos);
+}
+
+TEST_CASE("sidebar_visible resolves AlwaysOn, Adaptive, Off, and overrides")
+{
+    using Mode       = imza::Preferences::Sidebar;
+    const auto wide  = imza::layout_context(140, 40);
+    const auto tight = imza::layout_context(120, 40);
+    const auto small = imza::layout_context(80, 40);
+
+    // Adaptive: hides when empty or when a companion pane shares a <130 col
+    // terminal.
+    CHECK_FALSE(imza::sidebar_visible(Mode::ADAPTIVE, wide, false, false));
+    CHECK(imza::sidebar_visible(Mode::ADAPTIVE, wide, true, false));
+    CHECK(imza::sidebar_visible(Mode::ADAPTIVE, wide, true, true));
+    CHECK(imza::sidebar_visible(Mode::ADAPTIVE, tight, true, false));
+    CHECK_FALSE(imza::sidebar_visible(Mode::ADAPTIVE, tight, true, true));
+    CHECK(imza::sidebar_visible(Mode::ADAPTIVE, small, true, false));
+    CHECK_FALSE(imza::sidebar_visible(Mode::ADAPTIVE, small, false, false));
+
+    // AlwaysOn: pinned in wide mode even when empty or sharing with a
+    // companion pane; still hides empty bar in narrow mode.
+    CHECK(imza::sidebar_visible(Mode::ALWAYS_ON, wide, false, false));
+    CHECK(imza::sidebar_visible(Mode::ALWAYS_ON, tight, false, true));
+    CHECK(imza::sidebar_visible(Mode::ALWAYS_ON, small, true, false));
+    CHECK_FALSE(imza::sidebar_visible(Mode::ALWAYS_ON, small, false, false));
+
+    // Off: hidden across all layouts unless overridden.
+    CHECK_FALSE(imza::sidebar_visible(Mode::OFF, wide, true, false));
+    CHECK_FALSE(imza::sidebar_visible(Mode::OFF, small, true, false));
+
+    // Mid-session Ctrl+B override forces visibility on or off.
+    CHECK_FALSE(
+        imza::sidebar_visible(Mode::ALWAYS_ON, wide, true, false, false));
+    CHECK(imza::sidebar_visible(Mode::OFF, wide, false, false, true));
+    CHECK(imza::sidebar_visible(Mode::ADAPTIVE, tight, true, true, true));
+    CHECK_FALSE(imza::sidebar_visible(Mode::OFF, small, false, false, true));
+    CHECK(imza::sidebar_visible(Mode::OFF, small, true, false, true));
 }

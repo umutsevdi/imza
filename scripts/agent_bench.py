@@ -56,6 +56,7 @@ import os
 import pty
 import select
 import shutil
+import statistics
 import subprocess
 import sys
 import time
@@ -115,6 +116,19 @@ def process_table() -> dict:
     return procs
 
 
+def _tree_members(root: int) -> set[int]:
+    procs = process_table()
+    members = {root}
+    changed = True
+    while changed:
+        changed = False
+        for pid, (ppid, _) in procs.items():
+            if ppid in members and pid not in members:
+                members.add(pid)
+                changed = True
+    return members
+
+
 def tree_pss(root: int) -> int:
     """PSS summed over root and every descendant, in kB.
 
@@ -122,29 +136,12 @@ def tree_pss(root: int) -> int:
     init is the re-parent target), so a tree walk charges the tool for the
     work it delegated instead of only the process we launched.
     """
-    procs = process_table()
-    members = {root}
-    changed = True
-    while changed:
-        changed = False
-        for pid, (ppid, _) in procs.items():
-            if ppid in members and pid not in members:
-                members.add(pid)
-                changed = True
-    return sum(read_pss(pid) for pid in members)
+    return sum(read_pss(pid) for pid in _tree_members(root))
+
 
 def tree_rss(root: int) -> int:
     """RSS summed over root and every descendant, in kB."""
-    procs = process_table()
-    members = {root}
-    changed = True
-    while changed:
-        changed = False
-        for pid, (ppid, _) in procs.items():
-            if ppid in members and pid not in members:
-                members.add(pid)
-                changed = True
-    return sum(read_status(pid, "VmRSS:") for pid in members)
+    return sum(read_status(pid, "VmRSS:") for pid in _tree_members(root))
 
 
 def disk_footprint(command: str) -> int:
@@ -332,8 +329,7 @@ def run_once(command: str, workdir: str, settle: float, quiet: float,
 
 
 def median(values):
-    values = sorted(values)
-    return values[len(values) // 2]
+    return statistics.median(values)
 
 
 def measure(command: str, args) -> tuple[dict | None, str | None]:

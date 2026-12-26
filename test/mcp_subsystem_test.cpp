@@ -56,7 +56,6 @@ bool wait_state(imza::McpSubsystem& manager, const std::string& id,
 
 TEST_CASE("mcp manager connects, caches tools, and calls through the session")
 {
-    imza::test::allow_loopback_direct();
     imza::test::LoopbackMcpServer server;
     REQUIRE(server.start());
 
@@ -147,7 +146,6 @@ TEST_CASE("mcp manager reports connection failures and gates calls")
 
 TEST_CASE("mcp manager keeps inactive servers off")
 {
-    imza::test::allow_loopback_direct();
     imza::test::LoopbackMcpServer server;
     REQUIRE(server.start());
 
@@ -175,7 +173,6 @@ TEST_CASE("mcp manager keeps inactive servers off")
 
 TEST_CASE("mcp manager serializes concurrent calls on one session")
 {
-    imza::test::allow_loopback_direct();
     imza::test::LoopbackMcpServer server;
     REQUIRE(server.start());
 
@@ -228,7 +225,6 @@ TEST_CASE("expand_env_vars resolves references with defaults")
 
 TEST_CASE("mcp manager retries failed handshakes with backoff")
 {
-    imza::test::allow_loopback_direct();
     imza::test::LoopbackMcpServer server;
     server.fail_handshakes = 1;
     REQUIRE(server.start());
@@ -248,7 +244,6 @@ TEST_CASE("mcp manager retries failed handshakes with backoff")
 
 TEST_CASE("mcp manager refreshes tools on notifications/tools/list_changed")
 {
-    imza::test::allow_loopback_direct();
     imza::test::LoopbackMcpServer server;
     server.push_list_changed = true;
     REQUIRE(server.start());
@@ -272,7 +267,6 @@ TEST_CASE("mcp manager refreshes tools on notifications/tools/list_changed")
 
 TEST_CASE("mcp listener exits quietly when the server has no stream")
 {
-    imza::test::allow_loopback_direct();
     imza::test::LoopbackMcpServer server;
     server.get_returns_405 = true;
     REQUIRE(server.start());
@@ -293,7 +287,6 @@ TEST_CASE("mcp listener exits quietly when the server has no stream")
 
 TEST_CASE("mcp listener rebuilds the session after a stream 404")
 {
-    imza::test::allow_loopback_direct();
     imza::test::LoopbackMcpServer server;
     server.get_returns_404 = true;
     REQUIRE(server.start());
@@ -317,7 +310,6 @@ TEST_CASE("mcp listener rebuilds the session after a stream 404")
 
 TEST_CASE("mcp manager reload drops removed servers and applies toggles")
 {
-    imza::test::allow_loopback_direct();
     imza::test::LoopbackMcpServer server;
     REQUIRE(server.start());
 
@@ -345,7 +337,6 @@ TEST_CASE("mcp manager reload drops removed servers and applies toggles")
 
 TEST_CASE("mcp manager autoloads only servers flagged for autoload")
 {
-    imza::test::allow_loopback_direct();
     imza::test::LoopbackMcpServer server;
     REQUIRE(server.start());
 
@@ -535,14 +526,14 @@ imza::McpServerConfig oauth_config(
 
 TEST_CASE("mcp manager sign-in connects through the browser flow")
 {
-    imza::test::allow_loopback_direct();
     imza::test::LoopbackOauthServer server;
     REQUIRE(server.start());
 
     RecordedConfig recorded;
+    imza::test::OauthFakeBrowser browser;
     imza::McpSubsystemHooks hooks;
-    hooks.open_browser = [](const std::string& url) {
-        return imza::test::oauth_fake_browser(url);
+    hooks.open_browser = [&browser](const std::string& url) {
+        return browser.open(url);
     };
     hooks.persist_server = [&recorded](const imza::McpServerConfig& server) {
         recorded.record(server);
@@ -582,7 +573,6 @@ TEST_CASE("mcp manager sign-in connects through the browser flow")
 
 TEST_CASE("mcp manager sign-in can be cancelled and leaves the row intact")
 {
-    imza::test::allow_loopback_direct();
     imza::test::LoopbackOauthServer server;
     REQUIRE(server.start());
 
@@ -617,16 +607,16 @@ TEST_CASE("mcp manager sign-in can be cancelled and leaves the row intact")
 
 TEST_CASE("a server removed mid-sign-in is not resurrected in config")
 {
-    imza::test::allow_loopback_direct();
     imza::test::LoopbackOauthServer server;
     REQUIRE(server.start());
 
     std::atomic<bool> release { false };
     RecordedConfig recorded;
+    imza::test::OauthFakeBrowser browser;
     imza::McpSubsystemHooks hooks;
-    hooks.open_browser = [&release](const std::string& url) {
+    hooks.open_browser = [&release, &browser](const std::string& url) {
         wait_for([&] { return release.load(); });
-        return imza::test::oauth_fake_browser(url);
+        return browser.open(url);
     };
     hooks.persist_server = [&recorded](const imza::McpServerConfig& server) {
         recorded.record(server);
@@ -654,7 +644,6 @@ TEST_CASE("a server removed mid-sign-in is not resurrected in config")
 
 TEST_CASE("handshakes refresh an expiring oauth token before connecting")
 {
-    imza::test::allow_loopback_direct();
     imza::test::LoopbackOauthServer server;
     REQUIRE(server.start());
 
@@ -691,7 +680,6 @@ TEST_CASE("handshakes refresh an expiring oauth token before connecting")
 
 TEST_CASE("a rejected access token is refreshed and the call retried")
 {
-    imza::test::allow_loopback_direct();
     imza::test::LoopbackOauthServer server;
     server.revoke_access_token(); // tok-1 is the accepted token
     REQUIRE(server.start());
@@ -726,7 +714,6 @@ TEST_CASE("a rejected access token is refreshed and the call retried")
 
 TEST_CASE("a failing refresh marks the server failed without retry storms")
 {
-    imza::test::allow_loopback_direct();
     imza::test::LoopbackOauthServer server;
     REQUIRE(server.start());
 

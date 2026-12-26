@@ -142,7 +142,7 @@ namespace {
         return sanitize_id(host);
     }
 
-    class McpTab : public ComponentBase {
+    class McpTab : public SettingsTabComponent {
     public:
         explicit McpTab(std::shared_ptr<ApplicationState> state)
             : _state(std::move(state))
@@ -204,8 +204,8 @@ namespace {
             return _container ? _container->OnEvent(event) : false;
         }
 
-        std::string hint() { return _chrome().hint(); }
-        EscapeResult on_escape() { return _chrome().on_escape(); }
+        std::string hint() override { return _chrome().hint(); }
+        EscapeResult on_escape() override { return _chrome().on_escape(); }
 
     private:
         RowTabChrome _chrome()
@@ -862,12 +862,9 @@ namespace {
 
 } // namespace
 
-SettingsTabBody make_mcp_tab(std::shared_ptr<ApplicationState> state)
+SettingsTabPtr make_mcp_tab(std::shared_ptr<ApplicationState> state)
 {
-    auto view   = ftxui::Make<McpTab>(std::move(state));
-    McpTab* raw = view.get();
-    return { view, [raw] { return raw->hint(); },
-        [raw] { return raw->on_escape(); } };
+    return ftxui::Make<McpTab>(std::move(state));
 }
 
 } // namespace imza

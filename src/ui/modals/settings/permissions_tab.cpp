@@ -37,7 +37,7 @@ namespace {
                                               : "whole program";
     }
 
-    class PermissionsTab : public ComponentBase {
+    class PermissionsTab : public SettingsTabComponent {
     public:
         explicit PermissionsTab(std::shared_ptr<ApplicationState> state)
             : _state(std::move(state))
@@ -81,7 +81,7 @@ namespace {
             return vbox(std::move(rows));
         }
 
-        std::string hint() const
+        std::string hint() override
         {
             if (_dir_rows.confirming() || _cmd_rows.confirming()) {
                 return "y confirm · n cancel";
@@ -89,7 +89,7 @@ namespace {
             return "↑↓ rows/add form · DEL remove · Enter add";
         }
 
-        EscapeResult on_escape()
+        EscapeResult on_escape() override
         {
             const bool dir_armed = _dir_rows.clear_confirms();
             const bool cmd_armed = _cmd_rows.clear_confirms();
@@ -311,17 +311,9 @@ namespace {
                 text(std::string(FORM_LABEL + 2, ' ')),
                 button->Render(),
                 text("  "),
-                _status(error),
+                error_line(error),
             }));
             return vbox(std::move(rows));
-        }
-
-        Element _status(const std::string& text_value)
-        {
-            if (text_value.empty()) {
-                return text("");
-            }
-            return status_text(text_value, false);
         }
 
         void _add_directory()
@@ -385,12 +377,9 @@ namespace {
 
 } // namespace
 
-SettingsTabBody make_permissions_tab(std::shared_ptr<ApplicationState> state)
+SettingsTabPtr make_permissions_tab(std::shared_ptr<ApplicationState> state)
 {
-    auto view           = ftxui::Make<PermissionsTab>(std::move(state));
-    PermissionsTab* raw = view.get();
-    return { view, [raw] { return raw->hint(); },
-        [raw] { return raw->on_escape(); } };
+    return ftxui::Make<PermissionsTab>(std::move(state));
 }
 
 } // namespace imza

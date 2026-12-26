@@ -1,5 +1,6 @@
 #include "acp/protocol.h"
 
+#include "imza_version.h"
 #include "platform/config.h"
 
 namespace imza::acp {

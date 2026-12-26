@@ -13,8 +13,10 @@
 
 #include <atomic>
 #include <map>
+#include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace imza::test {
 
@@ -263,46 +265,48 @@ private:
 };
 
 // Acts as the user's browser for OAuth flows: opens the authorize URL,
-// then follows the redirect into the client's loopback callback listener.
-//
-// The redirect is delivered on a detached thread. The sign-in call invokes
-// open_browser synchronously, before it starts waiting on the listener, so
-// a blocking GET here would sit in the accept backlog until its own timeout
-// expired — the flow still succeeded, but every sign-in test paid five
-// seconds for it.
-inline bool oauth_fake_browser(const std::string& url)
-{
-    std::vector<std::string> response_headers;
-    std::string body;
-    long code = 0;
-    imza::HttpPostOptions post_opts { };
-    post_opts.max_redirs       = 0;
-    post_opts.response_headers = &response_headers;
-    if (imza::http_post(url, { }, "", 5, body, &code, post_opts)
-            != imza::Status::OK
-        || code != 302) {
-        return false;
-    }
-    std::string location;
-    for (const std::string& line : response_headers) {
-        if (line.rfind("Location: ", 0) == 0) {
-            location = imza::trim(std::string_view(line).substr(10));
-            break;
+// then follows the redirect into the client's loopback callback listener on a
+// tracked jthread joined on destruction so early test failures cannot race
+// libcurl teardown.
+class OauthFakeBrowser {
+public:
+    bool open(const std::string& url)
+    {
+        std::vector<std::string> response_headers;
+        std::string body;
+        long code = 0;
+        imza::HttpPostOptions post_opts { };
+        post_opts.max_redirs       = 0;
+        post_opts.response_headers = &response_headers;
+        if (imza::http_post(url, { }, "", 5, body, &code, post_opts)
+                != imza::Status::OK
+            || code != 302) {
+            return false;
         }
+        std::string location;
+        for (const std::string& line : response_headers) {
+            if (line.rfind("Location: ", 0) == 0) {
+                location = imza::trim(std::string_view(line).substr(10));
+                break;
+            }
+        }
+        if (location.empty()) {
+            return false;
+        }
+        std::lock_guard<std::mutex> lock(mutex_);
+        threads_.emplace_back([location = std::move(location)] {
+            std::string page;
+            long get_code = 0;
+            imza::HttpGetOptions get_opts { };
+            get_opts.max_redirs = 0;
+            (void)imza::http_get(location, { }, 5, page, &get_code, get_opts);
+        });
+        return true;
     }
-    if (location.empty()) {
-        return false;
-    }
-    // Fire and forget: the client answers the redirect whenever its
-    // listener gets to it, and nothing in the flow depends on the page.
-    std::thread([location = std::move(location)] {
-        std::string page;
-        long get_code = 0;
-        imza::HttpGetOptions get_opts { };
-        get_opts.max_redirs = 0;
-        (void)imza::http_get(location, { }, 5, page, &get_code, get_opts);
-    }).detach();
-    return true;
-}
+
+private:
+    std::mutex mutex_;
+    std::vector<std::jthread> threads_;
+};
 
 } // namespace imza::test

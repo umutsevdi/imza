@@ -1,5 +1,6 @@
 #include "app/flows.h"
 #include "common/util.h"
+#include "imza_version.h"
 #include "conversation/persistence.h"
 #include "permissions/shell_analysis.h"
 #include "platform/command_runner.h"

@@ -671,12 +671,15 @@ namespace {
 
         Element _header_line(std::string_view title)
         {
-            const size_t remaining = _state->session->queue.size();
+            const size_t queued    = _state->session->queue.size();
+            const size_t remaining = queued > 1 ? queued - 1 : 0;
             return hbox({
                 text(std::string(title)) | bold,
                 filler(),
-                text(std::to_string(remaining) + " remaining") | dim
-                    | color(PANEL_FG_DIM),
+                remaining > 0
+                    ? text(std::to_string(remaining) + " remaining") | dim
+                        | color(PANEL_FG_DIM)
+                    : text(""),
             });
         }
 

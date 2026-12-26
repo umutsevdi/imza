@@ -15,11 +15,11 @@ using namespace imza::test;
 
 namespace {
 
-McpSignInHooks browser_hooks()
+McpSignInHooks browser_hooks(OauthFakeBrowser& browser)
 {
     McpSignInHooks hooks;
     hooks.open_browser
-        = [](const std::string& url) { return oauth_fake_browser(url); };
+        = [&browser](const std::string& url) { return browser.open(url); };
     hooks.browser_timeout_secs = 10;
     return hooks;
 }
@@ -189,7 +189,7 @@ TEST_CASE("exchange and refresh post the RFC 6749 form shape")
 
 TEST_CASE("loopback listener accepts, skips, and gives up")
 {
-    allow_loopback_direct();
+    const ScopedLoopbackDirect direct;
     McpLoopbackListener listener;
     REQUIRE(listener.start());
     CHECK(listener.redirect_uri().rfind("http://127.0.0.1:", 0) == 0);
@@ -229,11 +229,11 @@ TEST_CASE("loopback listener accepts, skips, and gives up")
 
 TEST_CASE("sign-in completes against a loopback authorization server")
 {
-    allow_loopback_direct();
     LoopbackOauthServer server;
     REQUIRE(server.start());
 
-    McpSignInHooks hooks = browser_hooks();
+    OauthFakeBrowser browser;
+    McpSignInHooks hooks = browser_hooks(browser);
     std::vector<std::string> phases;
     hooks.progress
         = [&phases](std::string_view phase) { phases.emplace_back(phase); };
@@ -259,11 +259,11 @@ TEST_CASE("sign-in completes against a loopback authorization server")
 
 TEST_CASE("sign-in discovers metadata without the WWW-Authenticate header")
 {
-    allow_loopback_direct();
     LoopbackOauthServer server;
     server.no_metadata_header = true;
     REQUIRE(server.start());
-    McpSignInHooks hooks = browser_hooks();
+    OauthFakeBrowser browser;
+    McpSignInHooks hooks = browser_hooks(browser);
     std::atomic_bool cancel { false };
     CHECK(mcp_oauth_sign_in(server.mcp_url(), nullptr, hooks, cancel).status
         == Status::OK);
@@ -272,11 +272,11 @@ TEST_CASE("sign-in discovers metadata without the WWW-Authenticate header")
 
 TEST_CASE("sign-in fails cleanly when the server needs no authorization")
 {
-    allow_loopback_direct();
     LoopbackOauthServer server;
     server.require_bearer = false;
     REQUIRE(server.start());
-    McpSignInHooks hooks = browser_hooks();
+    OauthFakeBrowser browser;
+    McpSignInHooks hooks = browser_hooks(browser);
     std::atomic_bool cancel { false };
     const McpSignInOutcome outcome
         = mcp_oauth_sign_in(server.mcp_url(), nullptr, hooks, cancel);
@@ -286,11 +286,11 @@ TEST_CASE("sign-in fails cleanly when the server needs no authorization")
 
 TEST_CASE("sign-in needs registration or a stored client")
 {
-    allow_loopback_direct();
     LoopbackOauthServer server;
     server.no_registration = true;
     REQUIRE(server.start());
-    McpSignInHooks hooks = browser_hooks();
+    OauthFakeBrowser browser;
+    McpSignInHooks hooks = browser_hooks(browser);
     std::atomic_bool cancel { false };
     const McpSignInOutcome outcome
         = mcp_oauth_sign_in(server.mcp_url(), nullptr, hooks, cancel);
@@ -312,9 +312,9 @@ TEST_CASE("sign-in needs registration or a stored client")
 
 TEST_CASE("sign-in surfaces registration, consent, and grant failures")
 {
-    allow_loopback_direct();
     std::atomic_bool cancel { false };
-    McpSignInHooks hooks = browser_hooks();
+    OauthFakeBrowser browser;
+    McpSignInHooks hooks = browser_hooks(browser);
 
     LoopbackOauthServer registration_down;
     registration_down.registration_fails = true;
@@ -346,10 +346,10 @@ TEST_CASE("sign-in surfaces registration, consent, and grant failures")
 
 TEST_CASE("sign-in is cancellable while waiting for the browser")
 {
-    allow_loopback_direct();
     LoopbackOauthServer server;
     REQUIRE(server.start());
-    McpSignInHooks hooks = browser_hooks();
+    OauthFakeBrowser browser;
+    McpSignInHooks hooks = browser_hooks(browser);
     // No browser opens; cancel as soon as the wait starts.
     hooks.open_browser = [](const std::string&) { return false; };
     std::atomic_bool cancel { false };

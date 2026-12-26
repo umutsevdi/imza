@@ -139,6 +139,13 @@ namespace {
             { "monthly", Preferences::TrimFrequency::MONTHLY },
         } };
 
+    constexpr std::array<std::pair<const char*, Preferences::Sidebar>, 3>
+        SIDEBAR_NAMES = { {
+            { "always_on", Preferences::Sidebar::ALWAYS_ON },
+            { "adaptive", Preferences::Sidebar::ADAPTIVE },
+            { "off", Preferences::Sidebar::OFF },
+        } };
+
     template <typename Container>
     void set_if_nonempty(std::optional<Container>& dst, const Container& src)
     {
@@ -252,6 +259,7 @@ struct StoredPreferences {
     std::optional<std::string> credentials;
     std::optional<std::string> update_checks;
     std::optional<std::string> trim_frequency;
+    std::optional<std::string> sidebar;
 };
 
 struct StoredCapabilities {
@@ -320,6 +328,12 @@ Status load_config(
             return fail(Status::CONFIG_ERROR,
                 "unknown 'preferences.trim_frequency' value '"
                     + *prefs.trim_frequency + "'");
+        }
+        if (prefs.sidebar
+            && !parse_enum(
+                SIDEBAR_NAMES, *prefs.sidebar, out.preferences.sidebar)) {
+            return fail(Status::CONFIG_ERROR,
+                "unknown 'preferences.sidebar' value '" + *prefs.sidebar + "'");
         }
     }
 
@@ -697,16 +711,20 @@ namespace {
         StoredPreferences preferences;
         // Echoed verbatim: a degraded run keeps "os", so the keychain is
         // probed again on the next start.
-        preferences.credentials = enum_str(
-            CREDENTIALS_NAMES, cfg.preferences.credentials, "os");
+        preferences.credentials
+            = enum_str(CREDENTIALS_NAMES, cfg.preferences.credentials, "os");
         if (cfg.preferences.update_checks != Preferences::UpdateChecks::DAILY) {
             preferences.update_checks = enum_str(
                 UPDATE_CHECKS_NAMES, cfg.preferences.update_checks, "daily");
         }
         if (cfg.preferences.trim_frequency
             != Preferences::TrimFrequency::MONTHLY) {
-            preferences.trim_frequency = enum_str(
-                TRIM_FREQUENCY_NAMES, cfg.preferences.trim_frequency, "monthly");
+            preferences.trim_frequency = enum_str(TRIM_FREQUENCY_NAMES,
+                cfg.preferences.trim_frequency, "monthly");
+        }
+        if (cfg.preferences.sidebar != Preferences::Sidebar::ADAPTIVE) {
+            preferences.sidebar
+                = enum_str(SIDEBAR_NAMES, cfg.preferences.sidebar, "adaptive");
         }
         stored.preferences = std::move(preferences);
         {

@@ -113,7 +113,6 @@ struct LoopbackSession {
 
     bool start_initialized()
     {
-        imza::test::allow_loopback_direct();
         if (!server.start()) {
             return false;
         }
@@ -239,7 +238,6 @@ TEST_CASE("mcp initialize accepts a server counter-offered version")
 
 TEST_CASE("mcp initialize fails closed on an unsupported version")
 {
-    imza::test::allow_loopback_direct();
     imza::test::LoopbackMcpServer server;
     server.init_version = "1.0.0";
     REQUIRE(server.start());

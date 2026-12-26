@@ -8,9 +8,13 @@ set(TREE_SITTER_VENDOR_DIR
     "${CMAKE_CURRENT_SOURCE_DIR}/vendor/tree-sitter")
 set(TREE_SITTER_GENERATED_DIR
     "${CMAKE_CURRENT_BINARY_DIR}/generated")
+file(GLOB IMZA_TS_QUERY_SOURCES CONFIGURE_DEPENDS
+    "${TREE_SITTER_VENDOR_DIR}/*/queries/highlights.scm")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${TREE_SITTER_GENERATOR}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/.gitmodules")
+    "${CMAKE_CURRENT_SOURCE_DIR}/scripts/_codegen.py"
+    "${CMAKE_CURRENT_SOURCE_DIR}/.gitmodules"
+    ${IMZA_TS_QUERY_SOURCES})
 # One invocation for both modes: --disabled drops vendor validation and
 # emits empty registries, so no grammar lookup ever matches.
 set(IMZA_TS_GENERATOR_ARGS
@@ -30,11 +34,13 @@ execute_process(
 include("${TREE_SITTER_GENERATED_DIR}/tree_sitter_sources.cmake")
 
 set(PROMPTS_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
-file(GLOB IMZA_PROMPT_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/misc/prompts/*.md")
+file(GLOB IMZA_PROMPT_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/misc/prompts/*.md")
 set(IMZA_BANNER_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/misc/banner.txt")
 set(IMZA_MCP_CATALOG_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/misc/mcp_catalog.json")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate_prompts.py"
+    "${CMAKE_CURRENT_SOURCE_DIR}/scripts/_codegen.py"
     ${IMZA_PROMPT_SOURCES}
     "${IMZA_BANNER_SOURCE}"
     "${IMZA_MCP_CATALOG_SOURCE}")

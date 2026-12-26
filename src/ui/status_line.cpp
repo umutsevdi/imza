@@ -1,5 +1,6 @@
 #include "app/application_state.h"
 #include "common/util.h"
+#include "imza_version.h"
 #include "platform/credential_subsystem.h"
 #include "providers/pricing.h"
 #include "providers/provider_store.h"
@@ -12,9 +13,7 @@
 #include <ftxui/component/component.hpp>
 #include <ftxui/component/event.hpp>
 #include <ftxui/dom/elements.hpp>
-#include <iomanip>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <vector>
 
@@ -171,20 +170,7 @@ namespace {
 
         void OnAnimation(animation::Params&) override
         {
-            const auto now = std::chrono::steady_clock::now();
-            // FTXUI's animation-request hysteresis rewrites its timing
-            // reference whenever a request lands more than 33ms after the
-            // previous animation, which the throttled wake loop always
-            // does — callback durations are clipped, so steps accumulate
-            // wall time instead. While nothing is shown, the reference
-            // rebases without accumulating: the step freezes across the
-            // gap rather than jumping by the hidden span.
-            if (append_background_tasks(nullptr, false)) {
-                _animation_ms
-                    += std::chrono::duration_cast<std::chrono::milliseconds>(
-                        now - _last_animation);
-            }
-            _last_animation = now;
+            _spinner.tick(append_background_tasks(nullptr, false));
         }
 
     private:
@@ -222,7 +208,7 @@ namespace {
                 return any;
             }
             bar->push_back(dim_spinner(
-                static_cast<int>(_animation_ms.count() / SPINNER_FRAME_MS)));
+                _spinner.frame()));
             if (wide) {
                 bar->push_back(text(" " + label) | color(PANEL_FG_DIM));
             }
@@ -233,13 +219,10 @@ namespace {
         std::shared_ptr<ApplicationState> _state;
         LayoutFn _layout;
         WorkflowFn _workflow;
-        std::chrono::steady_clock::time_point _last_animation
-            = std::chrono::steady_clock::now();
-        std::chrono::milliseconds _animation_ms { };
-        std::string _last_model;
-        ModelPricing _cached;
+        SpinnerClock _spinner;
         std::optional<Capabilities> _capabilities;
-        bool _capabilities_valid = false;
+        std::uint64_t _context_limit = 0;
+        bool _provider_cache_valid   = false;
         std::atomic<bool> _provider_dirty { false };
         std::atomic<bool> _cwd_dirty { true };
         std::string _cwd_text;
@@ -255,44 +238,27 @@ namespace {
         void _sync_provider_caches()
         {
             if (_provider_dirty.exchange(false)) {
-                _last_model.clear();
-                _capabilities_valid = false;
+                _provider_cache_valid = false;
             }
-            if (!_capabilities_valid) {
-                _capabilities       = _compute_active_capabilities();
-                _capabilities_valid = true;
-            }
-        }
-
-        std::uint64_t _active_context_limit(const std::string& model)
-        {
-            const auto selection = _state->providers->active_selection();
-            return selection ? _state->providers->context_limit_for(
-                                   model, selection->connection_id)
-                             : 0;
-        }
-
-        ModelPricing _cached_pricing(const std::string& model)
-        {
-            if (_last_model != model) {
-                _last_model          = model;
+            if (!_provider_cache_valid) {
                 const auto selection = _state->providers->active_selection();
-                _cached = selection ? _state->providers->pricing_for(
-                                          model, selection->connection_id)
-                                    : ModelPricing { };
+                if (selection) {
+                    const ModelMetadata meta
+                        = _state->providers->model_metadata_for(
+                            selection->model, selection->connection_id);
+                    _capabilities  = meta.capabilities;
+                    _context_limit = meta.context_limit;
+                } else {
+                    _capabilities.reset();
+                    _context_limit = 0;
+                }
+                _provider_cache_valid = true;
             }
-            return _cached;
         }
 
-        std::optional<Capabilities> _compute_active_capabilities()
+        std::uint64_t _active_context_limit(const std::string&) const
         {
-            const auto selection = _state->providers->active_selection();
-            if (!selection) {
-                return std::nullopt;
-            }
-            return _state->providers
-                ->model_metadata_for(selection->model, selection->connection_id)
-                .capabilities;
+            return _context_limit;
         }
 
         std::string _abbreviate_home(const std::string& path)

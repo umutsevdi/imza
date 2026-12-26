@@ -3,7 +3,7 @@
 
 # The docs skill's wiki: fresh checkouts lack the website content tree,
 # so package builds fall back to a shallow imza.wiki clone.
-if(IMZA_PACKAGE)
+if(IMZA_PACKAGE AND (WIN32 OR CMAKE_BUILD_TYPE STREQUAL "Release"))
     set(IMZA_WIKI_DIR "${CMAKE_SOURCE_DIR}/www/src/content/wiki")
     if(NOT EXISTS "${IMZA_WIKI_DIR}/Home.md")
         set(IMZA_WIKI_DIR "${CMAKE_CURRENT_BINARY_DIR}/wiki-snapshot")

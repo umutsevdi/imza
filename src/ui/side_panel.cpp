@@ -29,15 +29,33 @@ using namespace ftxui;
 
 namespace {
 
-    Element titled_section(std::string_view title, Element body)
+    Element section_header(std::string_view title, Element trailing = nullptr)
     {
-        return vbox({ section_title(std::string(title)), std::move(body) });
+        Elements row {
+            text(" " + std::string(title) + " ") | bold | color(PANEL_FG_DIM),
+            separatorLight() | color(PANEL_BORDER) | xflex,
+        };
+        if (trailing) {
+            row.push_back(text(" "));
+            row.push_back(std::move(trailing));
+        }
+        row.push_back(text(" "));
+        return hbox(std::move(row));
+    }
+
+    Element titled_section(
+        std::string_view title, Element body, Element trailing = nullptr)
+    {
+        return vbox({
+            section_header(title, std::move(trailing)),
+            hbox({ text(" "), std::move(body) | xflex, text(" ") }),
+            separatorEmpty(),
+        });
     }
 
     Element titled_box(std::string_view title, Elements rows)
     {
-        return titled_section(
-            title, vbox(std::move(rows)) | borderStyled(ROUNDED, PANEL_BORDER));
+        return titled_section(title, vbox(std::move(rows)));
     }
 
     Element changed_file_item(const ChangedFile& file);
@@ -45,11 +63,8 @@ namespace {
 
     Element changed_files_panel(Elements rows, const ChangeSummary& changes)
     {
-        Element body
-            = vbox(std::move(rows)) | borderStyled(ROUNDED, PANEL_BORDER);
-        Element title = hbox({ section_title("Changed files"), filler(),
-            diffstat_chip(changes.additions, changes.deletions) });
-        return vbox({ std::move(title), std::move(body) });
+        return titled_section("Changed files", vbox(std::move(rows)),
+            diffstat_chip(changes.additions, changes.deletions));
     }
 
     std::string changed_file_target(const ChangedFile& file)
@@ -489,6 +504,7 @@ private:
         for (Element& row : unstaged) {
             rows.push_back(std::move(row));
         }
+        rows.push_back(separatorEmpty());
         rows.push_back(_commit_row(repository));
         return changed_files_panel(std::move(rows), repository.changes);
     }
@@ -871,11 +887,10 @@ namespace {
         });
     }
 
-    // The trailing cell keeps the rule from drawing over the box border.
     Element unstaged_divider()
     {
-        return hbox(
-                   { text("── Unstaged "), separatorLight() | flex, text(" ") })
+        return hbox({ text("Unstaged "),
+                   separatorLight() | color(PANEL_BORDER) | xflex })
             | color(PANEL_FG_DIM);
     }
 
@@ -915,9 +930,7 @@ Element render_todo(const TodoList& todo, const LayoutCtx&)
     for (const auto& it : todo.items) {
         parts.push_back(todo_item(it));
     }
-    Element body = parts.empty()
-        ? dim(text("none"))
-        : vbox(std::move(parts)) | borderStyled(ROUNDED, PANEL_BORDER);
+    Element body = parts.empty() ? dim(text("none")) : vbox(std::move(parts));
     return titled_section("Tasks", std::move(body));
 }
 
@@ -1077,8 +1090,7 @@ ftxui::Element render_runtime_box(const RuntimeView& view,
             permission_summary(view.permissions), { });
     }
 
-    Element body = vbox(std::move(rows)) | borderStyled(ROUNDED, PANEL_BORDER);
-    return titled_section("Runtime", std::move(body));
+    return titled_section("Runtime", vbox(std::move(rows)));
 }
 
 PermissionView make_permission_view(RuntimeFlag flags, bool approvals_skipped,

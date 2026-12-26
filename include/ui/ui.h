@@ -44,12 +44,13 @@ struct RepositoryState;
 
 struct LayoutCtx {
     enum class Kind { WIDE, NARROW };
-    static constexpr int WIDE_THRESHOLD = 100;
-    static constexpr int LEFT_WIDTH     = 40;
-    static constexpr int RIGHT_WIDTH    = 50;
-    Kind kind                           = Kind::NARROW;
-    int width                           = 0;
-    int height                          = 0;
+    static constexpr int WIDE_THRESHOLD                   = 100;
+    static constexpr int COMPANION_HIDE_SIDEBAR_THRESHOLD = 130;
+    static constexpr int LEFT_WIDTH                       = 34;
+    static constexpr int RIGHT_WIDTH                      = 50;
+    Kind kind                                             = Kind::NARROW;
+    int width                                             = 0;
+    int height                                            = 0;
 };
 
 using LayoutFn = std::function<LayoutCtx()>;
@@ -107,10 +108,10 @@ inline const Theme PANEL_THEME = {
     .quote_background = PANEL_COLOR_FOCUS,
 };
 
-inline constexpr int MODAL_MAX_WIDTH             = 100;
-inline constexpr int NOTIFICATION_BOTTOM_MARGIN  = 7;
-inline constexpr int NOTIFICATION_WIDTH          = 36;
-inline constexpr int EXIT_CONFIRM_WIDTH          = 52;
+inline constexpr int MODAL_MAX_WIDTH            = 100;
+inline constexpr int NOTIFICATION_BOTTOM_MARGIN = 7;
+inline constexpr int NOTIFICATION_WIDTH         = 36;
+inline constexpr int EXIT_CONFIRM_WIDTH         = 52;
 // Backlogs beyond this snap immediately instead of playout-animating.
 inline constexpr std::size_t PLAYOUT_HARD_CAP = 4000;
 // Matched to StreamUpdateBuffer's batch cadence; tests sleep across it.
@@ -119,6 +120,29 @@ inline constexpr auto TRAILING_MARKDOWN_INTERVAL
 inline constexpr int DIFF_VIEWER_MODAL_MAX_WIDTH = 160;
 inline constexpr int SIDEBAR_MIN_ROWS            = 3;
 inline constexpr int SPINNER_FRAME_MS            = 45;
+
+// Wall-clock spinner accumulator resilient to FTXUI's 33ms animation
+// hysteresis.
+struct SpinnerClock {
+    std::chrono::steady_clock::time_point last
+        = std::chrono::steady_clock::now();
+    std::chrono::milliseconds elapsed { 0 };
+
+    void tick(bool active = true)
+    {
+        const auto now = std::chrono::steady_clock::now();
+        if (active) {
+            elapsed += std::chrono::duration_cast<std::chrono::milliseconds>(
+                now - last);
+        }
+        last = now;
+    }
+
+    int frame() const
+    {
+        return static_cast<int>(elapsed.count()) / SPINNER_FRAME_MS;
+    }
+};
 
 int modal_max_width(const ModalPayload& modal);
 
@@ -139,6 +163,8 @@ std::function<void()> redraw_on_change(
     const std::shared_ptr<ApplicationState>& state);
 
 LayoutCtx layout_context(int width, int height = 0);
+bool sidebar_visible(Preferences::Sidebar mode, LayoutCtx ctx, bool has_content,
+    bool companion_open, std::optional<bool> session_override = std::nullopt);
 
 ftxui::Component space_activates(
     ftxui::Component child, std::function<void()> on_space);
@@ -182,6 +208,10 @@ ftxui::Element hint_bar(std::string hint);
 ftxui::Element dim_spinner(int frame, const ftxui::Color& color = PANEL_FG_DIM);
 ftxui::Element vertical_space(int height);
 ftxui::Element status_text(const std::string& text, bool ok);
+inline ftxui::Element error_line(const std::string& error)
+{
+    return error.empty() ? ftxui::text("") : status_text(error, false);
+}
 ftxui::Elements modal_header(std::string title, std::string subtitle = "");
 std::string document_label(SessionDoc::Kind kind, std::size_t plan_index,
     std::size_t build_index, std::size_t handoff_index);

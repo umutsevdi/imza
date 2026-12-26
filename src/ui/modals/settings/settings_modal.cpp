@@ -20,27 +20,22 @@ namespace {
 
     using namespace ftxui;
 
-    // The Settings modal: one tab per configuration area. The tab bodies
-    // are built once and kept for the modal's lifetime, so a half-typed
-    // search or an open confirm survives a tab switch.
     class SettingsView : public ComponentBase {
     public:
         explicit SettingsView(std::shared_ptr<ApplicationState> state)
             : _state(std::move(state))
             , _session(_state->session)
         {
-            for (const SettingsTab& tab : settings_tabs()) {
+            const auto tabs = settings_tabs();
+            _tab_names.reserve(tabs.size());
+            for (const SettingsTab& tab : tabs) {
                 _tab_names.emplace_back(tab.spec.title);
-                _bodies.push_back(tab.make(_state));
             }
-            // The tab bar is mouse-only: it switches tabs without taking
-            // keyboard focus from the active body.
+            _bodies.resize(tabs.size());
             _tabs   = make_tab_bar(&_tab_names, &_tab,
                 [this] { _switch_to(static_cast<std::size_t>(_tab)); });
             _active = _initial_tab();
             _tab    = static_cast<int>(_active);
-            // The body is the only focusable child, so the tab strip can
-            // never hold the cursor away from the form.
             Add(_body = Container::Vertical({ }));
             Add(_tabs);
             _attach();
@@ -54,7 +49,7 @@ namespace {
             rows.push_back(separatorEmpty());
             rows.push_back(_body->Render() | yflex);
             rows.push_back(separatorEmpty());
-            rows.push_back(hint_bar(_bodies[_active].hint()));
+            rows.push_back(hint_bar(_ensure_tab(_active)->hint()));
             return vbox(std::move(rows)) | xflex;
         }
 
@@ -67,14 +62,14 @@ namespace {
                 return true;
             }
             if (event == Event::Escape) {
-                if (_bodies[_active].on_escape() == EscapeResult::HANDLED) {
+                if (_ensure_tab(_active)->on_escape()
+                    == EscapeResult::HANDLED) {
                     return true;
                 }
                 imza::close_modal(*_state);
                 return true;
             }
-            // The tab bar gets first refusal on mouse events, so a click on
-            // a tab label reaches it before the body swallows the press.
+            // Tab bar takes first refusal on mouse clicks before body swallows them.
             if (event.is_mouse() && _tabs->OnEvent(event)) {
                 return true;
             }
@@ -82,6 +77,14 @@ namespace {
         }
 
     private:
+        SettingsTabPtr& _ensure_tab(std::size_t index)
+        {
+            if (_bodies[index] == nullptr) {
+                _bodies[index] = settings_tabs()[index].make(_state);
+            }
+            return _bodies[index];
+        }
+
         std::size_t _initial_tab() const
         {
             if (const auto* modal
@@ -91,8 +94,6 @@ namespace {
             return 0;
         }
 
-        // Another section may re-open Settings on a different tab while it
-        // is up (set_modal with a new SettingsModal); follow it.
         void _sync_from_payload()
         {
             const auto* modal
@@ -120,12 +121,12 @@ namespace {
 
         void _attach()
         {
+            auto& tab = _ensure_tab(_active);
             _body->DetachAllChildren();
-            _body->Add(_bodies[_active].component);
-            _bodies[_active].component->TakeFocus();
+            _body->Add(tab);
+            tab->TakeFocus();
         }
 
-        // The payload stays the source of truth for which tab is showing.
         void _write_back()
         {
             SettingsModal modal
@@ -141,7 +142,7 @@ namespace {
         Component _tabs;
         int _tab            = 0;
         std::size_t _active = 0;
-        std::vector<SettingsTabBody> _bodies;
+        std::vector<SettingsTabPtr> _bodies;
         Component _body;
     };
 
@@ -156,7 +157,7 @@ std::span<const SettingsTab> settings_tabs()
 {
     static const std::array<SettingsTab, SETTINGS_TAB_COUNT> tabs = [] {
         using Factory
-            = std::function<SettingsTabBody(std::shared_ptr<ApplicationState>)>;
+            = std::function<SettingsTabPtr(std::shared_ptr<ApplicationState>)>;
         const auto factory_for = [](SettingsTabId id) -> Factory {
             switch (id) {
             case SettingsTabId::PREFERENCES: return make_preferences_tab;

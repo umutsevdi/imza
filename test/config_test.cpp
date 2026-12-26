@@ -179,6 +179,38 @@ TEST_CASE("trim frequency preference round-trips and rejects unknown values")
     CHECK(error.find("trim_frequency") != std::string::npos);
 }
 
+TEST_CASE("sidebar preference round-trips and rejects unknown values")
+{
+    const auto path = temp_file("preferences-sidebar.json");
+    imza::Config cfg;
+    cfg.preferences.sidebar = imza::Preferences::Sidebar::ALWAYS_ON;
+    REQUIRE(imza::save_config(path, cfg) == imza::Status::OK);
+
+    imza::Config loaded;
+    REQUIRE(imza::load_config(path, loaded) == imza::Status::OK);
+    CHECK(loaded.preferences.sidebar == imza::Preferences::Sidebar::ALWAYS_ON);
+
+    imza::Config defaults;
+    REQUIRE(imza::save_config(path, defaults) == imza::Status::OK);
+    REQUIRE(imza::load_config(path, loaded) == imza::Status::OK);
+    CHECK(loaded.preferences.sidebar == imza::Preferences::Sidebar::ADAPTIVE);
+
+    cfg.preferences.sidebar = imza::Preferences::Sidebar::OFF;
+    REQUIRE(imza::save_config(path, cfg) == imza::Status::OK);
+    REQUIRE(imza::load_config(path, loaded) == imza::Status::OK);
+    CHECK(loaded.preferences.sidebar == imza::Preferences::Sidebar::OFF);
+
+    {
+        std::ofstream out(path);
+        out << R"({"preferences": {"sidebar": "floating"}})";
+    }
+    imza::Config invalid;
+    std::string error;
+    CHECK(
+        imza::load_config(path, invalid, &error) == imza::Status::CONFIG_ERROR);
+    CHECK(error.find("sidebar") != std::string::npos);
+}
+
 TEST_CASE("a config save survives a refused keychain write")
 {
     using imza::Status;

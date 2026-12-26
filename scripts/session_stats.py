@@ -46,7 +46,7 @@ DIFF_ADD, DIFF_REMOVE = 2, 1
 RESULT_KINDS = {0: "output", 1: "error", 2: "reject", 3: "cancel"}
 
 # Mirrors shell_builtin_allowed() and shell_readonly_allowed() in
-# src/tools/shell.cpp: builtins pass wholesale, catalog programs only with
+# src/permissions/shell_analysis.cpp: builtins pass wholesale, catalog programs only with
 # allowed flags. Keys are "program" or "program subcommand"; the bare
 # program never matches a catalog entry that expects a subcommand.
 # Approximate on purpose -- what matters here is whether a command has the

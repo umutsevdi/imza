@@ -2,6 +2,7 @@
 
 #include "app/flows.h"
 #include "common/util.h"
+#include "imza_version.h"
 #include "ui/modals/settings/row_list.h"
 #include "ui/ui.h"
 
@@ -26,7 +27,7 @@ namespace {
 
     // The preference rows, then the extra instruction files from
     // `config.instructions`. Saved to config.json, applied at next start.
-    class PreferencesTab : public ComponentBase {
+    class PreferencesTab : public SettingsTabComponent {
     public:
         explicit PreferencesTab(std::shared_ptr<ApplicationState> state)
             : _state(std::move(state))
@@ -65,19 +66,19 @@ namespace {
             rows.push_back(
                 hbox({ text("  Path "), _instr_input->Render() | xflex }));
             rows.push_back(hbox({ text("        "), _add_button->Render(),
-                text("  "), _status(_instr_error) }));
-            rows.push_back(hbox({ text("  "), _status(_pref_error) }));
+                text("  "), error_line(_instr_error) }));
+            rows.push_back(hbox({ text("  "), error_line(_pref_error) }));
             return vbox(std::move(rows));
         }
 
-        std::string hint() const
+        std::string hint() override
         {
             return _instr_rows.confirming() ? "y confirm · n cancel"
                                             : "arrows move · Enter select · "
                                               "DEL remove file";
         }
 
-        EscapeResult on_escape()
+        EscapeResult on_escape() override
         {
             if (!_instr_rows.clear_confirms()) {
                 return EscapeResult::DECLINED;
@@ -123,14 +124,6 @@ namespace {
         }
 
     private:
-        Element _status(const std::string& text_value)
-        {
-            if (text_value.empty()) {
-                return text("");
-            }
-            return status_text(text_value, false);
-        }
-
         // `is_selected` reads live config state, so a value changed
         // elsewhere (another imza process, or this row's own write) shows
         // on the next frame.
@@ -196,9 +189,12 @@ namespace {
             };
             const auto web
                 = [config] { return config->snapshot()->capabilities.web; };
-            using Checks = Preferences::UpdateChecks;
-            using Trim   = Preferences::TrimFrequency;
-            auto set     = [](auto Config::* section, auto member, auto value) {
+            const auto sidebar
+                = [config] { return config->snapshot()->preferences.sidebar; };
+            using Checks  = Preferences::UpdateChecks;
+            using Trim    = Preferences::TrimFrequency;
+            using Sidebar = Preferences::Sidebar;
+            auto set = [](auto Config::* section, auto member, auto value) {
                 return [section, member, value](Config& c) {
                     (c.*section).*member = value;
                     return true;
@@ -261,6 +257,24 @@ namespace {
                             &CapabilitiesConfig::web, false))),
                 },
                 "agent web tools; applies at next start"));
+            rows.push_back(row("Sidebar",
+                {
+                    choice(
+                        "Always on",
+                        [sidebar] { return sidebar() == Sidebar::ALWAYS_ON; },
+                        save(set(&Config::preferences, &Preferences::sidebar,
+                            Sidebar::ALWAYS_ON))),
+                    choice(
+                        "Adaptive",
+                        [sidebar] { return sidebar() == Sidebar::ADAPTIVE; },
+                        save(set(&Config::preferences, &Preferences::sidebar,
+                            Sidebar::ADAPTIVE))),
+                    choice(
+                        "Off", [sidebar] { return sidebar() == Sidebar::OFF; },
+                        save(set(&Config::preferences, &Preferences::sidebar,
+                            Sidebar::OFF))),
+                },
+                "left panel visibility; Ctrl+B toggles mid-session"));
             return Container::Vertical(std::move(rows));
         }
 
@@ -368,12 +382,9 @@ namespace {
 
 } // namespace
 
-SettingsTabBody make_preferences_tab(std::shared_ptr<ApplicationState> state)
+SettingsTabPtr make_preferences_tab(std::shared_ptr<ApplicationState> state)
 {
-    auto view           = ftxui::Make<PreferencesTab>(std::move(state));
-    PreferencesTab* raw = view.get();
-    return { view, [raw] { return raw->hint(); },
-        [raw] { return raw->on_escape(); } };
+    return ftxui::Make<PreferencesTab>(std::move(state));
 }
 
 } // namespace imza

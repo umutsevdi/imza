@@ -47,19 +47,25 @@ namespace {
 
     Element empty_state_banner()
     {
-        Elements lines;
-        std::size_t start = 0;
-        while (start <= ui_detail::BANNER.size()) {
-            const std::size_t end = ui_detail::BANNER.find('\n', start);
-            lines.push_back(
-                text(std::string(ui_detail::BANNER.substr(start,
+        static const std::vector<std::string> banner_lines = [] {
+            std::vector<std::string> out;
+            std::size_t start = 0;
+            while (start <= ui_detail::BANNER.size()) {
+                const std::size_t end = ui_detail::BANNER.find('\n', start);
+                out.emplace_back(ui_detail::BANNER.substr(start,
                     end == std::string_view::npos ? std::string_view::npos
-                                                  : end - start)))
-                | dim);
-            if (end == std::string_view::npos) {
-                break;
+                                                  : end - start));
+                if (end == std::string_view::npos) {
+                    break;
+                }
+                start = end + 1;
             }
-            start = end + 1;
+            return out;
+        }();
+        Elements lines;
+        lines.reserve(banner_lines.size() + 2);
+        for (const std::string& line : banner_lines) {
+            lines.push_back(text(line) | dim);
         }
         lines.push_back(text(""));
         lines.push_back(
@@ -754,20 +760,8 @@ namespace {
 
         void OnAnimation(animation::Params&) override
         {
-            // FTXUI's animation-request hysteresis rewrites its timing
-            // reference whenever a request lands more than 33ms after the
-            // previous animation, which the throttled wake loop always
-            // does — callback durations are clipped, so steps accumulate
-            // wall time instead.
-            const auto now = std::chrono::steady_clock::now();
-            _animation_ms
-                += std::chrono::duration_cast<std::chrono::milliseconds>(
-                    now - _last_animation);
-            _last_animation = now;
-            // The playout drain outlives the turn and the pulse's wake
-            // conditions: keep the loop alive until the queued tail has
-            // fully released, or the response freezes a few characters
-            // short.
+            _spinner.tick();
+            // Keep animation loop alive until playout drains past turn end.
             const auto items = _session->items();
             if (_playout_index != ~std::size_t { 0 }
                 && !_session->interrupt_requested()
@@ -780,10 +774,7 @@ namespace {
             }
         }
 
-        int _spinner_step() const
-        {
-            return static_cast<int>(_animation_ms.count()) / SPINNER_FRAME_MS;
-        }
+        int _spinner_step() const { return _spinner.frame(); }
 
     private:
         int _viewport_lines() const { return _viewport.viewport_lines(); }
@@ -1450,9 +1441,7 @@ namespace {
         // Wall clock of the last hover-initiated frame request: a burst of
         // mouse packets must not schedule one repaint per packet.
         std::chrono::steady_clock::time_point _hover_at { };
-        std::chrono::steady_clock::time_point _last_animation
-            = std::chrono::steady_clock::now();
-        std::chrono::milliseconds _animation_ms { };
+        SpinnerClock _spinner;
         std::uint64_t _content_serial = 0;
         ScrollView _viewport { };
     };

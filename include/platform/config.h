@@ -129,6 +129,8 @@ struct Preferences {
     UpdateChecks update_checks = UpdateChecks::DAILY;
     enum class TrimFrequency { NEVER, WEEKLY, MONTHLY };
     TrimFrequency trim_frequency = TrimFrequency::MONTHLY;
+    enum class Sidebar { ALWAYS_ON, ADAPTIVE, OFF };
+    Sidebar sidebar = Sidebar::ADAPTIVE;
 };
 
 inline std::chrono::days trim_age_days(Preferences::TrimFrequency frequency)

@@ -136,9 +136,10 @@ namespace {
                            paragraph(snapshot.error) | color(PANEL_FG_DIM) }))
                     | flex;
             }
-            std::map<std::string, std::size_t> comment_counts;
+            std::map<std::string, std::vector<const ReviewComment*>>
+                comments_by_file;
             for (const ReviewComment& comment : snapshot.comments) {
-                ++comment_counts[comment.anchor.file];
+                comments_by_file[comment.anchor.file].push_back(&comment);
             }
             _rendered_review = snapshot.review;
             if (snapshot.review->files.empty()) {
@@ -156,7 +157,7 @@ namespace {
             for (std::size_t file_index = 0;
                 file_index < snapshot.review->files.size(); ++file_index) {
                 const ReviewFile& file = snapshot.review->files[file_index];
-                _push_file(rows, snapshot, comment_counts, file, file_index,
+                _push_file(rows, snapshot, comments_by_file, file, file_index,
                     review_width, side_by_side);
                 if (file_index + 1 < snapshot.review->files.size()) {
                     _flush_spacer(rows);
@@ -481,7 +482,8 @@ namespace {
 
         void _push_file(Elements& rows,
             const ReviewSubsystem::Snapshot& snapshot,
-            const std::map<std::string, std::size_t>& comment_counts,
+            const std::map<std::string, std::vector<const ReviewComment*>>&
+                comments_by_file,
             const ReviewFile& file, std::size_t file_index, int review_width,
             bool side_by_side)
         {
@@ -489,8 +491,11 @@ namespace {
             const std::string& path
                 = file.new_path.empty() ? file.old_path : file.new_path;
             const bool collapsed = _collapsed.contains(path);
+            const auto found     = comments_by_file.find(path);
+            _file_comments
+                = found != comments_by_file.end() ? &found->second : nullptr;
             const std::size_t comments
-                = comment_counts.contains(path) ? comment_counts.at(path) : 0;
+                = _file_comments != nullptr ? _file_comments->size() : 0;
             Elements header_parts {
                 text(collapsed ? "› " : "⌄ ") | color(PANEL_FG_DIM),
                 text(path) | bold | color(PANEL_FG),
@@ -554,6 +559,7 @@ namespace {
                     }
                 }
             }
+            _file_comments = nullptr;
             _flush_spacer(file_rows);
             rows.push_back(panel(vbox(std::move(file_rows))));
         }
@@ -573,21 +579,25 @@ namespace {
         }
 
         void _push_comments(Elements& rows,
-            const ReviewSubsystem::Snapshot& snapshot, std::size_t file_index,
-            const std::string& path, const ReviewLine& line, int review_width)
+            const ReviewSubsystem::Snapshot& /*snapshot*/,
+            std::size_t file_index, const std::string& path,
+            const ReviewLine& line, int review_width)
         {
-            for (const ReviewComment& comment : snapshot.comments) {
-                if (!_matches(comment.anchor, path, line)) {
+            if (_file_comments == nullptr) {
+                return;
+            }
+            for (const ReviewComment* comment : *_file_comments) {
+                if (!_matches(comment->anchor, path, line)) {
                     continue;
                 }
                 const int content_width = std::max(1, review_width - 15);
                 int height              = 0;
                 Element card            = annotation_note_card(
-                    comment.body, content_width, &height);
+                    comment->body, content_width, &height);
                 _push(
                     rows, [card = std::move(card)] { return card; },
                     VisibleRow { VisibleRow::Kind::COMMENT, file_index, nullptr,
-                        comment.id, 0 },
+                        comment->id, 0 },
                     _selected == static_cast<int>(_visible.size()), height);
             }
         }
@@ -1023,6 +1033,7 @@ namespace {
             std::pair<int, std::vector<std::string>>>
             _wraps;
         const RepositoryReview* _highlighted_review = nullptr;
+        const std::vector<const ReviewComment*>* _file_comments = nullptr;
         std::deque<Box> _boxes;
         std::vector<int> _box_rows;
         Box _plan_box;

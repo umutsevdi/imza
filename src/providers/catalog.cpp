@@ -1,5 +1,6 @@
 #include "providers/catalog.h"
 #include "common/json.h"
+#include "imza_version.h"
 #include "platform/json_file.h"
 
 #include <algorithm>

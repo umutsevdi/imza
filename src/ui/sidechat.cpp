@@ -1,5 +1,4 @@
 #include "app/flows.h"
-#include "ui/frame_pulse.h"
 #include "ui/ui.h"
 
 #include <ftxui/component/animation.hpp>
@@ -142,21 +141,10 @@ private:
             _status.modal = _modal;
             _host->Add(_modal);
             _host->Add(_pane);
-            // The child session animates independently of the root phase;
-            // its pulse wakes the shared screen while it works. Built here
-            // on the render thread, after the child state exists.
-            _pulse = std::make_unique<FramePulse>(
-                std::chrono::milliseconds(SPINNER_FRAME_MS),
-                [child = _state->sidechat] {
-                    return child->session->phase() != Session::Phase::IDLE
-                        || child->session->compaction_running();
-                },
-                [] { animation::RequestAnimationFrame(); });
             return;
         }
         _pane.reset();
         _modal.reset();
-        _pulse.reset();
         _status.modal.reset();
         _host->DetachAllChildren();
         _unfocus();
@@ -183,7 +171,6 @@ private:
     Component _host;
     Component _pane;
     Component _modal;
-    std::unique_ptr<FramePulse> _pulse;
     bool _focused     = false;
     LayoutCtx _layout = layout_context(0);
     ftxui::Box _pane_box { };

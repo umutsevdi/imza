@@ -1,0 +1,3 @@
+#pragma once
+
+#define IMZA_VERSION "@PROJECT_VERSION@"

@@ -67,7 +67,7 @@ namespace {
     // The provider list and add form. Test reports in place; Save
     // resolves the modal with a ConnectResult, which the migration wizard
     // awaits when it hands over here.
-    class ConnectionsTab : public ComponentBase {
+    class ConnectionsTab : public SettingsTabComponent {
     public:
         ConnectionsTab(
             std::shared_ptr<ApplicationState> state, ProviderStore& providers)
@@ -121,8 +121,8 @@ namespace {
             return _container ? _container->OnEvent(event) : false;
         }
 
-        std::string hint() { return _chrome().hint(); }
-        EscapeResult on_escape() { return _chrome().on_escape(); }
+        std::string hint() override { return _chrome().hint(); }
+        EscapeResult on_escape() override { return _chrome().on_escape(); }
 
     private:
         RowTabChrome _chrome()
@@ -539,13 +539,9 @@ namespace {
 
 } // namespace
 
-SettingsTabBody make_connections_tab(std::shared_ptr<ApplicationState> state)
+SettingsTabPtr make_connections_tab(std::shared_ptr<ApplicationState> state)
 {
-    auto view
-        = ftxui::Make<ConnectionsTab>(std::move(state), *state->providers);
-    ConnectionsTab* raw = view.get();
-    return { view, [raw] { return raw->hint(); },
-        [raw] { return raw->on_escape(); } };
+    return ftxui::Make<ConnectionsTab>(std::move(state), *state->providers);
 }
 
 } // namespace imza

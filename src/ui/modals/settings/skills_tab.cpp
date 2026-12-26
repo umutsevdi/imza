@@ -59,7 +59,7 @@ namespace {
     // Installed skills with their policy and remove controls; typing in
     // the search box runs a live skills.sh search whose results take over
     // the list until the query is cleared.
-    class SkillsTab : public ComponentBase {
+    class SkillsTab : public SettingsTabComponent {
     public:
         SkillsTab(std::shared_ptr<ApplicationState> state,
             std::vector<SkillsEntry> entries)
@@ -116,7 +116,7 @@ namespace {
             }
         }
 
-        std::string hint() const
+        std::string hint() override
         {
             if (_policy_open_row >= 0) {
                 return "↑↓ policy · Enter set · Esc close list";
@@ -132,7 +132,7 @@ namespace {
 
         // Escape backs out of the open policy list, then a pending
         // confirm; DECLINED lets the host close the modal.
-        EscapeResult on_escape()
+        EscapeResult on_escape() override
         {
             if (_policy_open_row >= 0) {
                 _policy_open_row = -1;
@@ -549,16 +549,13 @@ namespace {
 
 } // namespace
 
-SettingsTabBody make_skills_tab(std::shared_ptr<ApplicationState> state)
+SettingsTabPtr make_skills_tab(std::shared_ptr<ApplicationState> state)
 {
     auto modal
         = std::get_if<SettingsModal>(state->session->modal_handle().get());
     std::vector<SkillsEntry> entries
         = modal ? modal->skills : std::vector<SkillsEntry> { };
-    auto view = ftxui::Make<SkillsTab>(std::move(state), std::move(entries));
-    SkillsTab* raw = view.get();
-    return { view, [raw] { return raw->hint(); },
-        [raw] { return raw->on_escape(); } };
+    return ftxui::Make<SkillsTab>(std::move(state), std::move(entries));
 }
 
 } // namespace imza

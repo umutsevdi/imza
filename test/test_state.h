@@ -1,6 +1,7 @@
 #pragma once
 
 #include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <deque>
 #include <functional>
@@ -47,24 +48,36 @@ public:
 
     template <typename Pred> bool wait_for(Pred pred)
     {
-        for (int i = 0; i < 20000; ++i) {
+        const auto deadline
+            = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+        for (;;) {
             pump();
             if (pred()) {
                 return true;
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= deadline) {
+                return false;
+            }
+            std::unique_lock<std::mutex> lock(_mutex);
+            _cv.wait_until(lock,
+                std::min(deadline, now + std::chrono::milliseconds(5)),
+                [&] { return !_queue.empty(); });
         }
-        return false;
     }
 
 private:
     void push(std::function<void()> task)
     {
-        std::lock_guard<std::mutex> lock(_mutex);
-        _queue.push_back(std::move(task));
+        {
+            std::lock_guard<std::mutex> lock(_mutex);
+            _queue.push_back(std::move(task));
+        }
+        _cv.notify_one();
     }
 
     std::mutex _mutex;
+    std::condition_variable _cv;
     std::deque<std::function<void()>> _queue;
 };
 

@@ -107,5 +107,6 @@ add_library(imza_lua STATIC ${lua_SOURCE_DIR}/onelua.c)
 target_compile_definitions(imza_lua PRIVATE MAKE_LIB)
 target_include_directories(imza_lua PUBLIC ${lua_SOURCE_DIR})
 imza_quiet(imza_lua)
-target_compile_options(imza_lua PRIVATE $<$<NOT:$<CONFIG:Debug>>:-O2>)
+target_compile_options(imza_lua PRIVATE
+    $<$<NOT:$<CONFIG:Debug>>:$<IF:$<CXX_COMPILER_ID:MSVC>,/O2,-O2>>)
 

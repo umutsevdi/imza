@@ -24,12 +24,7 @@ endif()
 if(MSVC)
     add_compile_options(/W4 /utf-8)
 else()
-    add_compile_options(-Wall -Wextra)
-    if(CMAKE_BUILD_TYPE STREQUAL "Debug")
-        # -g arrives via CMAKE_CXX_FLAGS_DEBUG; no optimization flag, so a
-        # debug build compiles fast and steps cleanly.
-        add_compile_options(-Wpedantic)
-    endif()
+    add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
 # windows.h min/max macros and wingdi.h's ERROR collide with std:: and
 # enum names unless suppressed.
@@ -44,16 +39,38 @@ option(IMZA_PACKAGE "Package the executable" YES)
 option(IMZA_STATIC_RUNTIME "Statically link the C++ runtime" OFF)
 option(IMZA_TREE_SITTER
     "Build Tree-sitter grammars for syntax highlighting and ts_query" ON)
+set(IMZA_SANITIZER "" CACHE STRING
+    "Optional sanitizer preset for non-MSVC builds: \"\", \"asan\", or \"tsan\"")
+if(IMZA_SANITIZER AND NOT MSVC)
+    if(IMZA_SANITIZER STREQUAL "asan")
+        add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+        add_link_options(-fsanitize=address,undefined)
+    elseif(IMZA_SANITIZER STREQUAL "tsan")
+        add_compile_options(-fsanitize=thread -fno-omit-frame-pointer)
+        add_link_options(-fsanitize=thread)
+    else()
+        message(FATAL_ERROR
+            "Unsupported IMZA_SANITIZER='${IMZA_SANITIZER}' (expected asan or tsan)")
+    endif()
+endif()
 message(STATUS "imza v${PROJECT_VERSION} (tests=${IMZA_BUILD_TESTS}"
     " package=${IMZA_PACKAGE} type=${CMAKE_BUILD_TYPE}"
     " static-runtime=${IMZA_STATIC_RUNTIME}"
-    " tree-sitter=${IMZA_TREE_SITTER})")
+    " tree-sitter=${IMZA_TREE_SITTER}"
+    " sanitizer=${IMZA_SANITIZER})")
 
+
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/imza_version.h.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/imza_version.h"
+    @ONLY
+)
 
 function(imza_target name)
     add_library(${name} ${ARGN})
     target_include_directories(${name} PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${CMAKE_CURRENT_BINARY_DIR}/generated
     )
 endfunction()
 
@@ -65,20 +82,6 @@ function(imza_quiet name)
         target_compile_options(${name} PRIVATE -w)
     endif()
 endfunction()
-
-# Sources printing the version banner read it at compile time.
-set(IMZA_VERSIONED_SOURCES
-    src/protocols/mcp.cpp
-    src/providers/catalog.cpp
-    src/ui/status_line.cpp
-    src/ui/app.cpp
-    src/app/cli.cpp
-    src/acp/protocol.cpp
-    src/ui/modals/settings/preferences_tab.cpp
-)
-set_source_files_properties(${IMZA_VERSIONED_SOURCES} PROPERTIES
-    COMPILE_DEFINITIONS IMZA_VERSION="${PROJECT_VERSION}"
-)
 
 include(FetchContent)
 include(cmake/deps.cmake)
@@ -233,9 +236,6 @@ imza_target(imza_runtime
     src/runtime/skill_subsystem.cpp
     src/runtime/subagent_subsystem.cpp
 )
-target_include_directories(imza_runtime PRIVATE
-    ${PROMPTS_GENERATED_DIR}
-)
 target_link_libraries(imza_runtime PUBLIC
     imza_platform
     imza_protocols
@@ -288,9 +288,6 @@ imza_target(imza_tools
     src/tools/tool.cpp
     src/tools/web.cpp
 )
-target_include_directories(imza_tools PRIVATE
-    ${TREE_SITTER_GENERATED_DIR}
-)
 target_link_libraries(imza_tools PUBLIC
     imza_permissions
     imza_lua
@@ -303,9 +300,6 @@ imza_target(imza_turn
     src/turn/prompt_store.cpp
     src/turn/stream_updates.cpp
     src/turn/turn_runner.cpp
-)
-target_include_directories(imza_turn PRIVATE
-    ${PROMPTS_GENERATED_DIR}
 )
 target_link_libraries(imza_turn PUBLIC
     imza_tools
@@ -372,9 +366,6 @@ imza_target(imza_ui
     src/ui/plan_doc.cpp
     src/ui/tab_plan.cpp
     src/ui/tab_review.cpp
-)
-target_include_directories(imza_ui PRIVATE
-    ${CMAKE_CURRENT_BINARY_DIR}/generated
 )
 target_link_libraries(imza_ui PUBLIC
     imza_app

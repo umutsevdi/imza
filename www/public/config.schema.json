@@ -28,6 +28,12 @@
           "enum": ["never", "weekly", "monthly"],
           "default": "monthly",
           "description": "How long saved sessions are kept. At every startup imza deletes, in the background, every regular session and one-shot (`--ask` / `--exec`) transcript older than this period: `weekly` keeps 7 days, `monthly` keeps 30, `never` keeps everything. The newest 30 regular sessions are never deleted whatever their age, so a long absence never empties the history. A session open in another imza process, and the session being opened, are never deleted."
+        },
+        "sidebar": {
+          "type": "string",
+          "enum": ["always_on", "adaptive", "off"],
+          "default": "adaptive",
+          "description": "Visibility of the left side panel. `adaptive` (the default) shows it when it has content and hides it while a right companion pane is open on terminals narrower than 130 columns. `always_on` pins the panel open in wide terminals even when empty. `off` hides it. `Ctrl+B` toggles the panel for the current session."
         }
       }
     },

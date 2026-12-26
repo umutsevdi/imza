@@ -161,7 +161,14 @@ namespace {
         return paragraph(body.str()) | dim;
     }
 
-    Element render_session_tab(Session& session, int width)
+    struct SessionUsageCache {
+        std::size_t count = 0;
+        GlobalUsageSummary summary;
+        std::vector<UsageBreakdownRow> by_model;
+    };
+
+    Element render_session_tab(
+        Session& session, SessionUsageCache& cache, int width)
     {
         Elements out;
         const std::vector<UsageEntry> log = session.usage_log();
@@ -169,22 +176,26 @@ namespace {
             out.push_back(text("No usage recorded yet") | dim);
             return vbox(std::move(out));
         }
-        const GlobalUsageSummary summary
-            = summarize_usage(log, format_local_time("%Y-%m-%d"));
-        std::vector<UsageBreakdownRow> by_model = summary.by_model;
-        std::sort(by_model.begin(), by_model.end(),
-            [](const UsageBreakdownRow& a, const UsageBreakdownRow& b) {
-                return a.cost > b.cost;
-            });
+        if (cache.count != log.size()) {
+            cache.summary
+                = summarize_usage(log, format_local_time("%Y-%m-%d"));
+            cache.by_model = cache.summary.by_model;
+            std::sort(cache.by_model.begin(), cache.by_model.end(),
+                [](const UsageBreakdownRow& a, const UsageBreakdownRow& b) {
+                    return a.cost > b.cost;
+                });
+            cache.count = log.size();
+        }
 
-        out.push_back(canvas_chart(day_chart(summary.by_day), width));
+        out.push_back(canvas_chart(day_chart(cache.summary.by_day), width));
         out.push_back(separatorEmpty());
         out.push_back(text("By model") | bold);
         out.push_back(separatorEmpty());
-        out.push_back(model_table(by_model, summary.total, false, 0.0));
+        out.push_back(
+            model_table(cache.by_model, cache.summary.total, false, 0.0));
         out.push_back(separatorEmpty());
-        out.push_back(spend_summary("This session", summary.total,
-            summary.total_cost, summary.by_day.size()));
+        out.push_back(spend_summary("This session", cache.summary.total,
+            cache.summary.total_cost, cache.summary.by_day.size()));
         return vbox(std::move(out));
     }
 
@@ -259,8 +270,9 @@ namespace {
             if (_tab == 1 && !_summary) {
                 _summary = summarize_saved_usage(_state->sessions->sessions());
             }
-            Element body = _tab == 0 ? render_session_tab(*_session, width)
-                                     : render_total_tab(*_summary, width);
+            Element body = _tab == 0
+                ? render_session_tab(*_session, _session_cache, width)
+                : render_total_tab(*_summary, width);
             rows.push_back(scroll_viewport(std::move(body), _scroll));
             rows.push_back(separatorEmpty());
             rows.push_back(hint_bar("Tab switch · ↑↓ scroll · Esc close"));
@@ -269,10 +281,6 @@ namespace {
 
         bool OnEvent(Event event) override
         {
-            if (event == Event::Escape) {
-                imza::close_modal(*_state);
-                return true;
-            }
             if (event == Event::Tab || event == Event::TabReverse) {
                 _tab    = _tab == 0 ? 1 : 0;
                 _scroll = { };
@@ -299,6 +307,7 @@ namespace {
         int _tab = 0;
         // Loaded once when the Total tab first opens.
         std::optional<GlobalUsageSummary> _summary;
+        SessionUsageCache _session_cache;
         ScrollView _scroll;
     };
 

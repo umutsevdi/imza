@@ -215,7 +215,6 @@ TEST_CASE("resolve_aws_credentials fails closed with no ambient source")
 
 TEST_CASE("IRSA exchange resolves credentials and caches until expiry")
 {
-    imza::test::allow_loopback_direct();
     imza::test::LoopbackHttpServer sts;
     REQUIRE(sts.start());
     int exchanges = 0;
@@ -268,7 +267,6 @@ TEST_CASE("IRSA exchange resolves credentials and caches until expiry")
 
 TEST_CASE("expired STS credentials trigger a re-exchange")
 {
-    imza::test::allow_loopback_direct();
     imza::test::LoopbackHttpServer sts;
     REQUIRE(sts.start());
     int exchanges = 0;

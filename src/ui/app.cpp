@@ -1,12 +1,13 @@
 #include "app/flows.h"
 #include "conversation/persistence.h"
+#include "imza_version.h"
 #include "platform/clipboard.h"
 #include "platform/command_runner.h"
 #include "providers/migration.h"
 #include "runtime/main_thread_queue.h"
-#include "workspace/skills.h"
 #include "ui/frame_pulse.h"
 #include "ui/ui.h"
+#include "workspace/skills.h"
 
 #include <ftxui/component/animation.hpp>
 #include <ftxui/component/component.hpp>
@@ -263,6 +264,26 @@ namespace {
         bool _release = false;
     };
 
+    Element empty_sidebar_panel()
+    {
+        return panel(vbox({
+                   hbox({
+                       text(" Sidebar ") | bold | color(PANEL_FG_DIM),
+                       separatorLight() | color(PANEL_BORDER) | xflex,
+                       text(" "),
+                   }),
+                   hbox({
+                       text(" "),
+                       paragraph("No active tasks, documents, or file changes "
+                                 "yet.")
+                           | color(PANEL_FG_DIM) | xflex,
+                       text(" "),
+                   }),
+                   filler(),
+               }))
+            | size(WIDTH, EQUAL, LayoutCtx::LEFT_WIDTH);
+    }
+
     class Repl : public ComponentBase {
     public:
         Repl(std::shared_ptr<ApplicationState> state,
@@ -283,12 +304,13 @@ namespace {
             _chat_hints.phase_line_fn = [this] {
                 if (_phase != WorkflowPhase::PLAN) {
                     return std::string(
-                        "Tab/Shift+Tab switch mode · Ctrl+E Sidechat");
+                        "Tab/Shift+Tab switch mode · Ctrl+E Sidechat · Ctrl+B "
+                        "sidebar");
                 }
                 return _state->session->has_plan()
                     ? std::string("Tab/Shift+Tab switch mode · Ctrl+E "
-                                  "plan/chat focus")
-                    : std::string("Tab/Shift+Tab switch mode");
+                                  "plan/chat focus · Ctrl+B sidebar")
+                    : std::string("Tab/Shift+Tab switch mode · Ctrl+B sidebar");
             };
             // The plan tab splits 50/50 once a document exists in wide/medium
             // layout; narrow mode and plan-less chats use the full width.
@@ -318,6 +340,10 @@ namespace {
                     [] { animation::RequestAnimationFrame(); });
             _title_subscription = _state->session->subscribe_to_title_change(
                 [] { animation::RequestAnimationFrame(); });
+            _last_sidebar_pref
+                = _state->config->snapshot()->preferences.sidebar;
+            _config_subscription
+                = _state->config->subscribe_to_change(redraw_on_change(_state));
             // Notifications publish from arbitrary workers, so marshal
             // the redraw request onto the main thread.
             _notification_subscription
@@ -386,6 +412,19 @@ namespace {
 
             const bool side_empty
                 = _side_panel_status.is_empty && _side_panel_status.is_empty();
+            const Preferences::Sidebar sidebar_pref
+                = _state->config->snapshot()->preferences.sidebar;
+            if (sidebar_pref != _last_sidebar_pref) {
+                _last_sidebar_pref = sidebar_pref;
+                _sidebar_override.reset();
+            }
+            const bool companion_open = _phase == WorkflowPhase::PLAN
+                ? _state->session->has_plan()
+                : _state->sidechat_open;
+            const bool show_sidebar   = sidebar_visible(sidebar_pref, _layout,
+                !side_empty, companion_open, _sidebar_override);
+            _sidebar_shown            = show_sidebar;
+            _sidebar_interactive      = show_sidebar && !side_empty;
 
             Element root;
             if (narrow && _sidechat_status.focused
@@ -405,17 +444,19 @@ namespace {
                     = vbox({ hbox({ text(" "), tab, title_p | xflex }),
                           std::move(content) })
                     | xflex | yflex;
-                Element body = side_empty
+                Element body = !show_sidebar
                     ? std::move(main_panel)
-                    : hbox({ side | yflex, text(" "),
-                          std::move(main_panel) | xflex | yflex });
+                    : hbox({ (side_empty ? empty_sidebar_panel()
+                                         : std::move(side))
+                              | yflex,
+                          text(" "), std::move(main_panel) | xflex | yflex });
                 root
                     = vbox({ std::move(body) | flex, separatorEmpty(), status })
                     | flex;
             } else {
                 Element content = std::move(right_col) | xflex | yflex;
                 Elements rows { hbox({ tab, title_p | xflex }) };
-                if (!side_empty) {
+                if (show_sidebar) {
                     rows.push_back(std::move(side));
                 }
                 rows.push_back(separatorEmpty());
@@ -518,6 +559,10 @@ namespace {
             if (_sidechat_status.has_modal && _sidechat_status.has_modal()) {
                 return _sidechat->OnEvent(event);
             }
+            if (event == Event::CtrlB) {
+                _sidebar_override = !_sidebar_shown;
+                return true;
+            }
             // The sidechat receives all events while visible; hidden, only
             // the toggle shortcut (stale clicks on its last-rendered box
             // must not reach it).
@@ -557,7 +602,7 @@ namespace {
                 if (_tabs->OnEvent(event)) {
                     return true;
                 }
-                if (_side->OnEvent(event)) {
+                if (_sidebar_interactive && _side->OnEvent(event)) {
                     return true;
                 }
             }
@@ -724,11 +769,17 @@ namespace {
         ftxui::Box _main_pane_box { };
         ftxui::Box _modal_box { };
         bool _modal_was_open = false;
+        Preferences::Sidebar _last_sidebar_pref
+            = Preferences::Sidebar::ADAPTIVE;
+        std::optional<bool> _sidebar_override;
+        bool _sidebar_shown       = false;
+        bool _sidebar_interactive = false;
         // Declared last so subscriptions disconnect before any state they
         // touch is destroyed.
         Signal<>::Subscription _workspace_subscription;
         Signal<>::Subscription _system_subscription;
         Signal<>::Subscription _title_subscription;
+        Signal<>::Subscription _config_subscription;
         Signal<>::Subscription _mode_subscription;
         Signal<>::Subscription _notification_subscription;
     };
@@ -808,8 +859,12 @@ int run_repl(std::shared_ptr<ApplicationState> state)
     imza::FramePulse frame_pulse(
         std::chrono::milliseconds(SPINNER_FRAME_MS),
         [state] {
+            const bool sidechat_busy = state->sidechat_open
+                && state->sidechat != nullptr
+                && (state->sidechat->session->phase() != Session::Phase::IDLE
+                    || state->sidechat->session->compaction_running());
             return state->session->phase() != Session::Phase::IDLE
-                || state->session->compaction_running()
+                || state->session->compaction_running() || sidechat_busy
                 || !state->credentials->ready() || !state->environment->ready()
                 || state->subagents->running_count(false) > 0
                 || !state->notifications->notifications()->empty();
