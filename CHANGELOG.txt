@@ -8,7 +8,7 @@ ISSUES & SUPPORT: <https://github.com/umutsevdi/imza/issues>
 
 CHANGELOG
 -------------------------------------------------------------------------------
-Unreleased
+1.0.0 - Unreleased
 -------------------------------------------------------------------------------
 - Redesigned all Settings panels. Configuration now lives in one Settings modal
 with six tabs: Preferences, Permissions, Connections, MCP, Skills and Subagents.
