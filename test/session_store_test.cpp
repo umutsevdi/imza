@@ -16,7 +16,7 @@
 #include "conversation/persistence.h"
 #include "conversation/session.h"
 #include "conversation/session_store.h"
-#include "network/json.h"
+#include "common/json.h"
 #include "network/json_io.h"
 #include "platform/config.h"
 #include "platform/file_lock.h"

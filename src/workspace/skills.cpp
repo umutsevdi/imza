@@ -1,10 +1,11 @@
-#include "tools/skills.h"
+#include "workspace/skills.h"
 
 #include <algorithm>
 #include <cctype>
+#include <set>
 
 #include "common/util.h"
-#include "network/json.h"
+#include "common/json.h"
 #include "platform/config.h"
 #include "platform/json_file.h"
 

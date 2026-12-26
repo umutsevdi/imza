@@ -5,7 +5,7 @@
 #include "common/util.h"
 #include "conversation/format.h"
 #include "providers/pricing.h"
-#include "tools/skills.h"
+#include "workspace/skills.h"
 
 #include <algorithm>
 #include <cassert>
@@ -476,15 +476,9 @@ void Session::set_mode(Mode next_mode)
 
 void Session::set_error(std::string msg)
 {
-    ErrorSink sink;
     {
         std::lock_guard lock(_mutex);
         _error = msg;
-        sink   = _error_sink;
-    }
-    // Published outside the lock; the sink may re-enter accessors.
-    if (sink && !msg.empty()) {
-        sink(msg);
     }
     if (!msg.empty()) {
         _error_published.publish(msg);
@@ -495,12 +489,6 @@ void Session::clear_error()
 {
     std::lock_guard lock(_mutex);
     _error.clear();
-}
-
-void Session::set_error_sink(ErrorSink sink)
-{
-    std::lock_guard lock(_mutex);
-    _error_sink = std::move(sink);
 }
 
 void Session::set_connect_status(std::string status)

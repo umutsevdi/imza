@@ -4,7 +4,7 @@
 #include "common/text_edit.h"
 #include "common/ts_query.h"
 #include "common/util.h"
-#include "tools/file_ops.h"
+#include "workspace/file_ops.h"
 #include "workspace/attachments.h"
 #include "workspace/files.h"
 
@@ -676,15 +676,18 @@ namespace {
     // effect lands.
     int transfer_binding(lua_State* L, bool move)
     {
-        const std::string source = luaL_checkstring(L, 1);
-        const std::string path   = luaL_checkstring(L, 2);
-        const std::string label  = move ? "fs.move" : "fs.copy";
+        const std::string raw_source = luaL_checkstring(L, 1);
+        const std::string path       = luaL_checkstring(L, 2);
+        const std::string label      = move ? "fs.move" : "fs.copy";
 
-        const CopyFileRequest request { source, path };
-        std::string target;
-        if (const int denied = authorize_target(L, request, path, target)) {
-            return denied;
+        const CopyFileRequest request { raw_source, path };
+        const GateOutcome authorized = authorize_filesystem(L, request);
+        if (!authorized.filesystem) {
+            return binding_error(L, authorized.denial, true);
         }
+        const auto& canonical = std::get<CopyFileRequest>(*authorized.filesystem);
+        const std::string source = canonical.source.string();
+        const std::string target = canonical.target.string();
 
         // The destination is a creation; a move also removes the source,
         // so both sides show in the run's diff.
@@ -707,8 +710,17 @@ namespace {
         if (have_source) {
             const FileChange::Kind kind = existed ? FileChange::Kind::MODIFIED
                                                   : FileChange::Kind::ADDED;
-            run->mutations.push_back({ target, readable ? overwritten : "",
-                content, kind, existed });
+            if (FileMutation* existing = find_mutation(run, target)) {
+                existing->latest = content;
+                if (existing->kind == FileChange::Kind::REMOVED) {
+                    existing->kind = existing->existed
+                        ? FileChange::Kind::MODIFIED
+                        : FileChange::Kind::ADDED;
+                }
+            } else {
+                run->mutations.push_back({ target, readable ? overwritten : "",
+                    content, kind, existed });
+            }
             // An unreadable overwrite cannot be inverted; the diff still
             // shows the write.
             if (!existed || readable) {
@@ -717,8 +729,13 @@ namespace {
             if (move) {
                 run->changes.push_back(
                     { source, content, "", FileChange::Kind::REMOVED });
-                run->mutations.push_back(
-                    { source, content, "", FileChange::Kind::REMOVED });
+                if (FileMutation* existing = find_mutation(run, source)) {
+                    existing->latest.clear();
+                    existing->kind = FileChange::Kind::REMOVED;
+                } else {
+                    run->mutations.push_back(
+                        { source, content, "", FileChange::Kind::REMOVED });
+                }
                 record_call(L, "fs.move", source, true);
             }
         }
@@ -754,8 +771,13 @@ namespace {
         if (is_file) {
             run->changes.push_back(
                 { target, original, "", FileChange::Kind::REMOVED });
-            run->mutations.push_back(
-                { target, original, "", FileChange::Kind::REMOVED });
+            if (FileMutation* existing = find_mutation(run, target)) {
+                existing->latest.clear();
+                existing->kind = FileChange::Kind::REMOVED;
+            } else {
+                run->mutations.push_back(
+                    { target, original, "", FileChange::Kind::REMOVED });
+            }
         } else if (is_directory) {
             FileChange change { target, "", "", FileChange::Kind::REMOVED };
             change.directory = true;
@@ -854,9 +876,9 @@ namespace {
         return "ts_query: " + std::string(kind) + " at byte "
             + std::to_string(offset) + " near \""
             + std::string(tail.substr(
-                tail.find_first_not_of(" \\t\\n") == std::string::npos
+                tail.find_first_not_of(" \t\n") == std::string::npos
                     ? 0
-                    : tail.find_first_not_of(" \\t\\n")))
+                    : tail.find_first_not_of(" \t\n")))
             + "\"";
     }
 

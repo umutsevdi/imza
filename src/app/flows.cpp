@@ -10,8 +10,8 @@
 #include "platform/config.h"
 #include "platform/credential_subsystem.h"
 #include "runtime/mcp_subsystem.h"
-#include "tools/file_ops.h"
-#include "tools/skills.h"
+#include "workspace/file_ops.h"
+#include "workspace/skills.h"
 #include "turn/delegation.h"
 #include "turn/prompt_store.h"
 #include "turn/turn_runner.h"
@@ -33,6 +33,12 @@ namespace {
     // from. Only the root attended session alerts: children and the
     // sidechat share the store, and headless installs no terminal
     // subscriber, so the alert is a no-op there.
+    enum class AgentNotification {
+        TURN_FINISHED,
+        INPUT_REQUIRED,
+        REVIEW_PASS_FINISHED
+    };
+
     void notify_user(ApplicationState& state, AgentNotification notification,
         std::optional<std::string> message = std::nullopt)
     {
@@ -1285,11 +1291,15 @@ std::optional<std::size_t> run_review_pass(
     auto transcript = std::make_shared<Session>();
     // Kept for the one-shot retry below; the pass itself consumes a copy.
     std::string retry_prompt = request.prompt;
-    // Extraction, not open reasoning: hidden thinking tokens buy nothing
-    // and can consume the whole deadline before any output appears.
-    const std::string effort    = "off";
+    // Honor the Basic role's configured effort on the initial pass (default
+    // "off"); on a retry after truncation or shape failure, force "off" so
+    // hidden thinking tokens cannot starve the output budget.
+    ProviderSelection pass_selection = *selection;
+    if (!request.retry || pass_selection.reasoning_effort.empty()) {
+        pass_selection.reasoning_effort = "off";
+    }
     const SubagentHandle handle = state.delegation->run_subagent(
-        std::move(request.prompt), selection->model, effort,
+        std::move(request.prompt), std::move(pass_selection),
         SubagentOptions { .visible = false,
             .bare_system           = true,
             .timeout               = REVIEW_PASS_TIMEOUT,

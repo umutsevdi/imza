@@ -86,7 +86,7 @@ public:
         if (_pane == nullptr) {
             return false;
         }
-        if (event == Event::CtrlR) {
+        if (_focused && event == Event::CtrlR) {
             imza::refresh_sidechat(*_state);
             return true;
         }

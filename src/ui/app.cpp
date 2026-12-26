@@ -2,9 +2,9 @@
 #include "conversation/persistence.h"
 #include "platform/clipboard.h"
 #include "platform/command_runner.h"
-#include "platform/migration.h"
+#include "providers/migration.h"
 #include "runtime/main_thread_queue.h"
-#include "tools/skills.h"
+#include "workspace/skills.h"
 #include "ui/frame_pulse.h"
 #include "ui/ui.h"
 
@@ -290,10 +290,12 @@ namespace {
                                   "plan/chat focus")
                     : std::string("Tab/Shift+Tab switch mode");
             };
-            // The plan tab splits 50/50 once a document exists; the chat
-            // renders its left half and must budget for those columns.
+            // The plan tab splits 50/50 once a document exists in wide/medium
+            // layout; narrow mode and plan-less chats use the full width.
             _chat_hints.content_width = [this](const LayoutCtx& ctx) {
-                return _phase == WorkflowPhase::PLAN && ctx.width > 0
+                return _phase == WorkflowPhase::PLAN
+                        && ctx.kind != LayoutCtx::Kind::NARROW
+                        && _state->session->has_plan() && ctx.width > 0
                     ? ctx.width / 2
                     : review_content_width(ctx);
             };

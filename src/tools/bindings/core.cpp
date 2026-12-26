@@ -2,7 +2,7 @@
 
 #include "common/modal.h"
 #include "common/util.h"
-#include "network/json.h"
+#include "common/json.h"
 #include "network/json_io.h"
 #include "platform/command_runner.h"
 

@@ -9,7 +9,7 @@
 #include <thread>
 
 #include "common/util.h"
-#include "network/json.h"
+#include "common/json.h"
 #include "runtime/bg_process_subsystem.h"
 #include "test_fs.h"
 #include "test_helpers.h"

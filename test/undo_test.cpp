@@ -13,7 +13,7 @@
 #include "app/slash_commands.h"
 #include "common/tool_call.h"
 #include "conversation/session.h"
-#include "network/json.h"
+#include "common/json.h"
 #include "test_fs.h"
 #include "test_helpers.h"
 #include "test_state.h"

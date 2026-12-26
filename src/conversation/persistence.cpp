@@ -2,7 +2,7 @@
 
 #include "common/util.h"
 #include "conversation/session.h"
-#include "network/json.h"
+#include "common/json.h"
 #include "platform/config.h"
 #include "platform/file_lock.h"
 #include "platform/json_file.h"
@@ -73,6 +73,7 @@ struct StoredSeries {
 struct StoredCanvas {
     int kind = -1;
     std::string title;
+    std::vector<std::string> categories;
     std::vector<StoredSeries> series;
     std::vector<std::vector<double>> grid;
 };
@@ -353,8 +354,9 @@ namespace {
     std::optional<StoredCanvas> to_stored(const CanvasView& canvas)
     {
         StoredCanvas stored;
-        stored.kind  = static_cast<int>(canvas.kind);
-        stored.title = canvas.title;
+        stored.kind       = static_cast<int>(canvas.kind);
+        stored.title      = canvas.title;
+        stored.categories = canvas.categories;
         for (const auto& entry : canvas.series) {
             stored.series.push_back({ entry.label, entry.values });
         }
@@ -371,8 +373,9 @@ namespace {
             return std::nullopt;
         }
         CanvasView canvas;
-        canvas.kind  = static_cast<CanvasView::Kind>(stored.kind);
-        canvas.title = stored.title;
+        canvas.kind       = static_cast<CanvasView::Kind>(stored.kind);
+        canvas.title      = stored.title;
+        canvas.categories = stored.categories;
         for (const auto& entry : stored.series) {
             CanvasSeries series;
             series.label  = entry.label;
@@ -1117,19 +1120,6 @@ std::vector<SavedSession> saved_sessions_of(std::string_view client)
     return sessions;
 }
 
-// Sorts accumulated rows by provider then model, merging duplicates.
-template <typename Row> void merge_rollup_rows(std::vector<Row>& rows)
-{
-    std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
-        return std::tie(a.provider, a.model) < std::tie(b.provider, b.model);
-    });
-    rows.erase(std::unique(rows.begin(), rows.end(),
-                   [](const Row& a, const Row& b) {
-                       return a.provider == b.provider && a.model == b.model;
-                   }),
-        rows.end());
-}
-
 std::vector<UsageBreakdownRow> rollup_usage_by_model(
     const std::vector<UsageEntry>& entries)
 {
@@ -1214,19 +1204,20 @@ GlobalUsageSummary summarize_saved_usage(const std::vector<SavedSession>& saved)
     std::map<std::string,
         std::map<std::pair<std::string, std::string>, UsageModelRow>>
         day_models;
+    std::map<std::pair<std::string, std::string>, UsageBreakdownRow> by_model;
     for (const SavedSession& saved : saved) {
         out.prompt += saved.usage.prompt;
         out.completion += saved.usage.completion;
         out.total += saved.usage.total;
         out.total_cost += saved.usage.cost;
         for (const UsageModelRow& row : saved.usage.by_model) {
-            auto& agg      = out.by_model.emplace_back();
-            agg.provider   = row.provider;
-            agg.model      = row.model;
-            agg.prompt     = row.prompt;
-            agg.completion = row.completion;
-            agg.total      = row.total;
-            agg.cost       = row.cost;
+            auto& agg    = by_model[{ row.provider, row.model }];
+            agg.provider = row.provider;
+            agg.model    = row.model;
+            agg.prompt += row.prompt;
+            agg.completion += row.completion;
+            agg.total += row.total;
+            agg.cost += row.cost;
         }
         // Index entries written before per-day buckets existed: fall back
         // to the save day so the chart still sees their usage. saved_at
@@ -1277,7 +1268,10 @@ GlobalUsageSummary summarize_saved_usage(const std::vector<SavedSession>& saved)
             }
         }
     }
-    merge_rollup_rows(out.by_model);
+    out.by_model.reserve(by_model.size());
+    for (auto& [key, row] : by_model) {
+        out.by_model.push_back(std::move(row));
+    }
     for (auto& [day, row] : by_day) {
         auto& rows = day_models[day];
         row.by_model.reserve(rows.size());

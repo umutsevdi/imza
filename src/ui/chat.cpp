@@ -2,8 +2,7 @@
 #include "common/util.h"
 #include "conversation/format.h"
 #include "conversation/tool_format.h"
-#include "tools/tool_args.h"
-#include "turn/delegation.h"
+#include "common/tool_args.h"
 #include "ui/autocomplete.h"
 #include "ui/greeting.h"
 #include "ui/ui.h"
@@ -510,6 +509,9 @@ namespace {
                             = _render_assistant(std::get<AssistantTurn>(it),
                                 item_index, ctx, active, final_segment,
                                 markdown_element, markdown_cached);
+                    } else if (std::holds_alternative<UserTurn>(it)) {
+                        _item_cache[item_index] = user_item(
+                            std::get<UserTurn>(it), _content_width());
                     } else {
                         _item_cache[item_index] = render_item(it, ctx);
                     }
@@ -1111,7 +1113,7 @@ namespace {
             Component button        = _make_lua_viewer_button(tc, failed,
                 failed ? std::string() : lua_dispatch_breakdown(tc));
             Elements rows { button->Render() };
-            const LayoutCtx ctx = _layout();
+            const int content_w = _content_width();
             for (const ToolReportSection& section : report.sections) {
                 const auto* report_diff = std::get_if<ToolReportDiff>(&section);
                 if (report_diff == nullptr || report_diff->view == nullptr) {
@@ -1119,8 +1121,8 @@ namespace {
                         = std::get_if<ToolReportCanvas>(&section);
                     if (report_canvas != nullptr
                         && report_canvas->view != nullptr) {
-                        rows.push_back(canvas_chart(*report_canvas->view,
-                            review_content_width(ctx), TERMINAL_THEME));
+                        rows.push_back(canvas_chart(
+                            *report_canvas->view, content_w, TERMINAL_THEME));
                     }
                     continue;
                 }
@@ -1144,7 +1146,7 @@ namespace {
                 rows.push_back(hbox({ text(diff.file) | bold | color(PANEL_FG),
                     filler(), diffstat_chip(additions, deletions) }));
                 if (diff.rows.size() <= INLINE_DIFF_ROWS) {
-                    rows.push_back(diff_split(diff, review_content_width(ctx)));
+                    rows.push_back(diff_split(diff, content_w));
                     continue;
                 }
                 DiffView head;
@@ -1152,7 +1154,7 @@ namespace {
                 head.rows.assign(diff.rows.begin(),
                     std::next(diff.rows.begin(),
                         static_cast<std::ptrdiff_t>(INLINE_DIFF_ROWS)));
-                rows.push_back(diff_split(head, review_content_width(ctx)));
+                rows.push_back(diff_split(head, content_w));
                 const std::string label = "‹ View full diff ("
                     + std::to_string(diff.rows.size()) + " lines) ›";
                 rows.push_back(

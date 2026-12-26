@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "common/imza_signal.h"
+#include "common/subsystem.h"
 #include "common/types.h"
 #include "network/network.h"
 #include "platform/config.h"
@@ -184,11 +185,9 @@ private:
     std::map<std::string, ModelPricing> _pricing;
     ModelsFn _models_fn;
     TermsFn _terms_fn;
-    VerifyFn _verify_fn;
     RefreshFn _refresh_fn;
-    // Fetch workers park on its wait_ready first so a startup fetch never
-    // sends the pre-resolve snapshot's empty keys; null skips the wait.
     CredentialSubsystem* _credentials = nullptr;
+    VerifyFn _verify_fn;
 
     std::map<std::string, CatalogEntry> _model_catalog;
     std::map<std::string, int> _generations;
@@ -200,7 +199,7 @@ private:
     mutable std::mutex _mutex;
     std::condition_variable _refresh_changed;
     std::set<std::string> _refreshing;
-    std::vector<std::jthread> _workers;
+    WorkerPool _workers;
     std::optional<std::jthread> _catalog_worker;
     Signal<> _changed;
 };

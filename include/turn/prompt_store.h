@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 
+#include "common/subsystem.h"
 #include "common/types.h"
 #include "conversation/session.h"
 #include "platform/config.h"

@@ -18,10 +18,11 @@
 #include "common/imza_signal.h"
 #include "common/modal.h"
 #include "common/tool_call.h"
+#include "common/subsystem.h"
 #include "common/types.h"
 #include "common/util.h"
 #include "network/chat.h"
-#include "network/json.h"
+#include "common/json.h"
 #include "network/network.h"
 #include "providers/pricing.h"
 #include "runtime/modal_queue.h"
@@ -286,10 +287,6 @@ public:
     void set_error(std::string msg);
     void clear_error();
     // Optional sink invoked (outside the lock) whenever set_error publishes a
-    // message; the composition root wires it to the notification store so the
-    // error surfaces app-wide. Empty means no sink.
-    using ErrorSink = std::function<void(std::string)>;
-    void set_error_sink(ErrorSink sink);
     void set_connect_status(std::string status);
     bool claim_title_generation();
     void set_title(std::string title);
@@ -484,7 +481,6 @@ private:
     Mode _mode                    = Mode::PLAN;
     std::string _client;
     std::string _error;
-    ErrorSink _error_sink;
     std::string _connect_status;
     std::string _title;
     bool _title_generation_claimed = false;

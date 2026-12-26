@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "common/imza_signal.h"
+#include "common/subsystem.h"
 #include "common/types.h"
 #include "conversation/session.h"
 #include "network/network.h"
@@ -22,9 +23,26 @@
 
 namespace imza {
 
-struct ApplicationState;
+class Environment;
+class McpSubsystem;
+class NotificationStore;
+class PermissionStore;
+class PromptStore;
 class ProviderStore;
 struct PermissionEvaluation;
+
+struct TurnDeps {
+    std::shared_ptr<Session> session;
+    std::shared_ptr<ProviderStore> providers;
+    std::shared_ptr<PromptStore> prompts;
+    std::shared_ptr<Environment> environment;
+    std::shared_ptr<PermissionStore> permissions;
+    std::shared_ptr<NotificationStore> notifications;
+    std::shared_ptr<McpSubsystem> mcp;
+    RuntimeFlag runtime_flags = RuntimeFlag::NONE;
+    bool is_sidechat          = false;
+    int max_subagents         = 0;
+};
 
 struct TurnSettings {
     std::string model;
@@ -42,7 +60,7 @@ TurnSettings make_turn_settings(
 
 class TurnRunner final : public Subsystem {
 public:
-    TurnRunner(ApplicationState& state, PostFn post, std::vector<Tool> tools,
+    TurnRunner(TurnDeps deps, PostFn post, std::vector<Tool> tools,
         StreamFn stream_fn, ModalRequestFn modal_request,
         std::function<void(std::string)> on_finish);
     ~TurnRunner();
@@ -98,11 +116,13 @@ private:
         std::string history_text, std::vector<Message>& tool_msgs);
     void _run_tool(const PermissionEvaluation& evaluation, Session::Mode mode,
         std::vector<Message>& tool_msgs);
+    PermissionEvaluation _evaluate_permission(
+        const ToolCallRequest& request, Session::Mode mode) const;
     // Ends the current run with no error text.
     void _finish_idle();
     void _post(std::function<void()> f);
 
-    ApplicationState* _state;
+    TurnDeps _deps;
     PostFn _post_fn;
     ModalRequestFn _modal_request;
     std::function<void(std::string)> _on_finish;

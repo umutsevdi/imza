@@ -1,5 +1,7 @@
 #pragma once
 
+#include "common/subsystem.h"
+
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -22,7 +24,7 @@
 #include "runtime/notification_store.h"
 #include "runtime/subagent_subsystem.h"
 #include "tools/lua.h"
-#include "tools/skill_subsystem.h"
+#include "runtime/skill_subsystem.h"
 #include "tools/tool.h"
 #include "workspace/environment.h"
 
@@ -92,6 +94,7 @@ struct ApplicationState {
     Signal<>::Subscription provider_subscription;
     Signal<>::Subscription update_subscription;
     Signal<>::Subscription credential_subscription;
+    Signal<const std::string&>::Subscription error_subscription;
 
     // Components with teardown work, registered by the factories in the
     // order they must stop. The destructor marks each dead and stops it in

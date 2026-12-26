@@ -14,6 +14,8 @@
 #include <vector>
 
 #include "common/imza_signal.h"
+#include "common/observable.h"
+#include "common/subsystem.h"
 #include "common/types.h"
 #include "workspace/git.h"
 
@@ -66,8 +68,8 @@ class ReviewSubsystem final : public Subsystem {
 public:
     enum class LoadStatus { IDLE, LOADING, LOADED, ERROR };
 
-    ReviewSubsystem() = default;
-    ~ReviewSubsystem();
+    ReviewSubsystem();
+    ~ReviewSubsystem() override;
 
     struct Snapshot {
         Snapshot();
@@ -115,16 +117,13 @@ public:
 
 private:
     void _publish();
-    void _maybe_start_worker();
     mutable std::mutex _mutex;
-    std::mutex _worker_mutex;
     Snapshot _state;
     std::size_t _next_comment_id = 1;
-    std::filesystem::path _reload_root;
-    bool _reload_pending = false;
-    bool _reload_running = false;
-    bool _active         = false;
-    std::jthread _worker;
+    std::filesystem::path _deferred_root;
+    bool _has_deferred = false;
+    bool _active       = false;
+    CoalescingWorker<std::filesystem::path> _loader;
     Signal<> _changed;
 };
 

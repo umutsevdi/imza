@@ -1,7 +1,7 @@
-#include "platform/migration.h"
+#include "providers/migration.h"
 
 #include "common/util.h"
-#include "network/json.h"
+#include "common/json.h"
 #include "platform/command_runner.h"
 #include "platform/json_file.h"
 #include "providers/catalog.h"
@@ -115,14 +115,34 @@ namespace {
         return out;
     }
 
-    // Drops a comma followed by whitespace and a closing bracket.
+    // Drops a comma followed by whitespace and a closing bracket (ignoring
+    // commas inside JSON string literals).
     std::string drop_trailing_commas(std::string_view text)
     {
         std::string out;
         out.reserve(text.size());
+        bool in_string = false;
+        bool escaped   = false;
         for (std::size_t i = 0; i < text.size(); ++i) {
-            if (text[i] != ',') {
-                out += text[i];
+            const char ch = text[i];
+            if (in_string) {
+                out += ch;
+                if (escaped) {
+                    escaped = false;
+                } else if (ch == '\\') {
+                    escaped = true;
+                } else if (ch == '"') {
+                    in_string = false;
+                }
+                continue;
+            }
+            if (ch == '"') {
+                in_string = true;
+                out += ch;
+                continue;
+            }
+            if (ch != ',') {
+                out += ch;
                 continue;
             }
             std::size_t j = i + 1;

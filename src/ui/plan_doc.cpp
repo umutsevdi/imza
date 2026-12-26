@@ -340,7 +340,7 @@ namespace {
                     int editor_height      = 0;
                     rows.push_back(
                         annotation_editor_card(_editor.draft(), editor_width,
-                            "Leave a note", &editor_height)
+                            "Leave a note", &editor_height, _editor.cursor())
                         | xflex);
                     y += editor_height;
                 }

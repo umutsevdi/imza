@@ -9,7 +9,7 @@
 #include "app/flows.h"
 #include "conversation/persistence.h"
 #include "loopback_mcp_server.h"
-#include "network/json.h"
+#include "common/json.h"
 #include "network/json_io.h"
 #include "permissions/evaluator.h"
 #include "permissions/filesystem.h"
@@ -21,7 +21,7 @@
 #include "test_fs.h"
 #include "test_helpers.h"
 #include "test_state.h"
-#include "tools/skills.h"
+#include "workspace/skills.h"
 #include "tools/tool.h"
 #include "workspace/environment.h"
 
@@ -803,6 +803,12 @@ TEST_CASE("approving a sensitive file grants the file, not its directory")
     const auto grant = filesystem_session_grant(*ask.request);
     REQUIRE(grant.has_value());
     CHECK(*grant == fixture.workspace / ".env");
+
+    PermissionStore store;
+    REQUIRE(store.install({ PermissionGrant { *grant } }));
+    CHECK(grants_cover(store.snapshot(), PermissionGrant { *grant }));
+    CHECK_FALSE(grants_cover(
+        store.snapshot(), ExternalGrant { fixture.workspace / ".env.local" }));
 
     const auto again = evaluate_filesystem_request(
         read_request(fixture.workspace / ".env"),

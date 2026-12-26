@@ -102,8 +102,7 @@ std::optional<BackgroundProcessStatus> BgProcessSubsystem::wait(
     if (!worker || (!worker->owner.empty() && worker->owner != owner)) {
         return std::nullopt;
     }
-    (void)stop;
-    return worker->state->wait(timeout);
+    return worker->state->wait(timeout, std::move(stop));
 }
 
 std::optional<BackgroundProcessStatus> BgProcessSubsystem::stop_process(

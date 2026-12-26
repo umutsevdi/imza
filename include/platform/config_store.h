@@ -1,5 +1,7 @@
 #pragma once
 
+#include "common/subsystem.h"
+
 #include <cstdint>
 #include <filesystem>
 #include <memory>

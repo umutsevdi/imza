@@ -1,89 +1,14 @@
 #pragma once
 
 #include <array>
-#include <atomic>
 #include <cstdint>
 #include <filesystem>
-#include <functional>
-#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <vector>
 
-#include "common/util.h"
-
 namespace imza {
-
-struct ApplicationState;
-
-// Base of every long-lived, thread-safe subsystem. Carries the shutdown
-// latch so teardown has one spelling across components: mark_dead() runs
-// first (workers observe it and bail), then the owner calls stop() and
-// joins them. Derived classes stay final and keep guarding their own
-// state. stop() is the one sanctioned virtual: lifecycle, not behavior.
-class Subsystem {
-public:
-    Subsystem()          = default;
-    virtual ~Subsystem() = default;
-
-    Subsystem(const Subsystem&)            = delete;
-    Subsystem& operator=(const Subsystem&) = delete;
-
-    // Idempotent: marks the component dead, then stops its workers.
-    // Components without workers inherit the no-op.
-    virtual void stop() { mark_dead(); }
-
-    bool alive() const { return _alive.load(); }
-    void mark_dead() { _alive.store(false); }
-
-private:
-    std::atomic<bool> _alive { true };
-};
-
-// Worker fan-out shared by the subsystems that spawn short-lived threads:
-// spawn() appends under the mutex, and join_workers() drains in waves
-// because a worker may append follow-up work (retries, listeners) while it
-// is being joined. A plain vector of std::thread is used rather than
-// jthreads: these workers observe the subsystem's own shutdown latch and
-// cancellation flags, not a stop_token.
-class WorkerPool {
-public:
-    WorkerPool()                             = default;
-    WorkerPool(const WorkerPool&)            = delete;
-    WorkerPool& operator=(const WorkerPool&) = delete;
-
-    void spawn(std::function<void()> work)
-    {
-        std::lock_guard lock(_mutex);
-        _workers.emplace_back(std::move(work));
-    }
-
-    // Joins every worker, including ones appended during the join.
-    void join_all()
-    {
-        for (;;) {
-            std::vector<std::thread> workers;
-            {
-                std::lock_guard lock(_mutex);
-                workers.swap(_workers);
-            }
-            if (workers.empty()) {
-                return;
-            }
-            for (std::thread& worker : workers) {
-                if (worker.joinable()) {
-                    worker.join();
-                }
-            }
-        }
-    }
-
-private:
-    std::mutex _mutex;
-    std::vector<std::thread> _workers;
-};
 
 struct Attachment {
     enum class Type { TEXT, IMAGE, PDF };
@@ -93,37 +18,10 @@ struct Attachment {
     Type type = Type::TEXT;
     std::string media_type;
     std::string encoded;
-    std::string encoded_or_compute() const
-    {
-        if (type == Type::TEXT) {
-            return { };
-        }
-        return encoded.empty() ? base64_encode(content) : encoded;
-    }
 
-    const char* type_name() const
-    {
-        switch (type) {
-        case Type::TEXT: return "text";
-        case Type::IMAGE: return "image";
-        case Type::PDF: return "pdf";
-        }
-        return "text";
-    }
-
-    static std::optional<Type> parse_type(std::string_view name)
-    {
-        if (name == "text") {
-            return Type::TEXT;
-        }
-        if (name == "image") {
-            return Type::IMAGE;
-        }
-        if (name == "pdf") {
-            return Type::PDF;
-        }
-        return std::nullopt;
-    }
+    std::string encoded_or_compute() const;
+    const char* type_name() const;
+    static std::optional<Type> parse_type(std::string_view name);
 };
 
 struct BackgroundProcessStatus {
@@ -222,15 +120,8 @@ inline constexpr std::array<std::string_view, 4> REASONING_EFFORT_CHOICES {
     "off", "low", "default", "high"
 };
 
-inline std::string to_config_effort(std::string_view effort)
-{
-    return effort == "medium" ? "default" : std::string(effort);
-}
-
-inline std::string to_wire_effort(std::string_view effort)
-{
-    return effort == "default" ? "medium" : std::string(effort);
-}
+std::string to_config_effort(std::string_view effort);
+std::string to_wire_effort(std::string_view effort);
 
 enum class Status {
     OK,
@@ -248,26 +139,7 @@ enum class Status {
     NOT_FOUND
 };
 
-inline std::string error_text(Status st)
-{
-    switch (st) {
-    case Status::OK: return "";
-    case Status::NETWORK_ERROR: return "Network error.";
-    case Status::INVALID_URL: return "Invalid API URL.";
-    case Status::JSON_ERROR: return "Malformed response from provider.";
-    case Status::API_ERROR: return "API error.";
-    case Status::RATE_LIMITED: return "Rate limited by provider.";
-    case Status::BUDGET_EXCEEDED:
-        return "Out of budget / insufficient credits.";
-    case Status::SERVER_ERROR: return "Provider server error.";
-    case Status::CANCELLED: return "Cancelled.";
-    case Status::TIMEOUT: return "Timed out.";
-    case Status::CONFIG_ERROR: return "Configuration error.";
-    case Status::TRUNCATED: return "Response truncated before completion.";
-    case Status::NOT_FOUND: return "Not found.";
-    }
-    return "Unknown error.";
-}
+std::string error_text(Status st);
 
 enum class ApiStandard { OPENAI, OPENAI_RESPONSES, ANTHROPIC };
 
@@ -305,5 +177,31 @@ struct ToolSpec {
 enum class SessionMode { PLAN, BUILD };
 
 enum class SkillPolicy { ALLOW, ASK, DENY };
+
+struct SkillPolicyChange {
+    std::string name;
+    std::string project_root;
+    SkillPolicy policy = SkillPolicy::ASK;
+};
+
+struct SkillPolicyChanges {
+    std::vector<SkillPolicyChange> entries;
+};
+
+struct ConnectResult {
+    std::string id;
+    std::string endpoint;
+    std::string api_key;
+    std::string label;
+    bool persist = true;
+    std::string refresh_token;
+    std::int64_t expires_at = 0;
+    std::string account_id;
+};
+
+struct ModelChoice {
+    std::string connection_id;
+    std::string model_id;
+};
 
 } // namespace imza

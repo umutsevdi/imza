@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "common/imza_signal.h"
+#include "common/subsystem.h"
 #include "common/types.h"
 #include "conversation/persistence.h"
 #include "platform/file_lock.h"
@@ -54,6 +55,7 @@ private:
     std::optional<FileLock> _active_lock;
     std::filesystem::path _active_session_path;
     std::atomic<bool> _ready { false };
+    std::atomic<bool> _trim_running { false };
     std::atomic<std::uint64_t> _generation { 0 };
     Signal<> _changed;
     std::jthread _worker;

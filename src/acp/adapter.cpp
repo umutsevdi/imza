@@ -277,6 +277,31 @@ void AcpInterface::push(const std::string& session_id,
     }
 }
 
+void AcpInterface::push_frames(const std::string& session_id,
+    const std::function<std::vector<std::string>(AcpSession&)>& build)
+{
+    std::vector<std::string> frames;
+    {
+        std::lock_guard lock(_mutex);
+        auto current = find_session(session_id);
+        if (current == nullptr) {
+            return;
+        }
+        frames = build(*current);
+    }
+    if (frames.empty()) {
+        return;
+    }
+    std::lock_guard lock(_mutex);
+    if (_write && find_session(session_id) != nullptr) {
+        for (const std::string& frame : frames) {
+            if (!frame.empty()) {
+                _write(frame);
+            }
+        }
+    }
+}
+
 void AcpInterface::handle_request(
     const JsonValue& id, std::string_view method, const JsonValue& params)
 {
@@ -712,7 +737,7 @@ void AcpInterface::handle_session_load(
             return;
         }
         const auto items        = session->state->session->items();
-        std::int64_t message_id = _next_client_call;
+        std::int64_t message_id = session->message_id;
         std::vector<std::string> frames;
         for (const ConversationItem& item : *items) {
             if (const auto* user = std::get_if<UserTurn>(&item)) {
@@ -743,6 +768,7 @@ void AcpInterface::handle_session_load(
                     static_cast<std::int64_t>(compaction->id), ""));
             }
         }
+        session->message_id = message_id;
         if (!session->state->session->title().empty()) {
             frames.push_back(session->updates.session_info(
                 session->state->session->title()));
@@ -835,9 +861,8 @@ void AcpInterface::handle_session_prompt(
     // second session's frames queue behind this prompt forever. The
     // thread holds its own reference, so a concurrent session/close
     // cannot pull the session out from under it.
-    std::lock_guard lock(_mutex);
-    _prompt_threads.emplace_back([this, id, session, text = std::move(text),
-                                     attachments = std::move(attachments)]() {
+    _prompt_workers.spawn([this, id, session, text = std::move(text),
+                              attachments = std::move(attachments)]() mutable {
         run_prompt_turn(id, session, std::move(text), std::move(attachments));
     });
 }
@@ -1218,7 +1243,7 @@ void AcpInterface::install_observer(AcpSession& session)
     // reaches the chat as a markdown chunk.
     session.documents_subscription
         = session.state->session->subscribe_to_documents_change([this, id] {
-              push(id, [this](AcpSession& current) {
+              push_frames(id, [](AcpSession& current) {
                   const auto documents = current.state->session->documents();
                   std::vector<std::pair<int, std::string>> now;
                   now.reserve(documents->size());
@@ -1226,7 +1251,7 @@ void AcpInterface::install_observer(AcpSession& session)
                       now.emplace_back(static_cast<int>(doc.kind), doc.content);
                   }
                   if (now == current.pushed_documents) {
-                      return std::string { };
+                      return std::vector<std::string> { };
                   }
                   // Push only the suffix that differs; a rewritten
                   // document falls back to a full resend.
@@ -1239,16 +1264,16 @@ void AcpInterface::install_observer(AcpSession& session)
                   }
                   current.pushed_documents = now;
                   if (start >= now.size()) {
-                      return std::string { };
+                      return std::vector<std::string> { };
                   }
-                  std::string frames;
+                  std::vector<std::string> frames;
+                  frames.reserve(now.size() - start);
                   for (std::size_t i = start; i < now.size(); ++i) {
                       ++current.message_id;
-                      frames += current.updates.document_chunk(
+                      frames.push_back(current.updates.document_chunk(
                           document_label(
                               static_cast<SessionDoc::Kind>(now[i].first)),
-                          now[i].second, current.message_id);
-                      frames += '\n';
+                          now[i].second, current.message_id));
                   }
                   return frames;
               });
@@ -1407,7 +1432,7 @@ std::future<ModalResult> AcpInterface::request_modal(
         return future;
     }
     if (auto* form = std::get_if<QuestionForm>(&payload)) {
-        if (!_elicitation_form) {
+        if (!_elicitation_form || form->empty()) {
             done.set_value(std::monostate { });
             return future;
         }
@@ -1445,12 +1470,7 @@ void AcpInterface::stop()
             }
         }
     }
-    for (std::jthread& thread : _prompt_threads) {
-        if (thread.joinable()) {
-            thread.join();
-        }
-    }
-    _prompt_threads.clear();
+    _prompt_workers.join_all();
     // Erasing releases each session's chat-active lock; without this,
     // an editor-driven process exit would leave sessions looking locked.
     // Destroy outside `_mutex` so disconnecting signal subscriptions cannot

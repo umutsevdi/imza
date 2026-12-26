@@ -4,7 +4,7 @@
 #include "app/flows.h"
 #include "common/types.h"
 #include "common/util.h"
-#include "tools/skill_subsystem.h"
+#include "runtime/skill_subsystem.h"
 #include "ui/ui.h"
 
 #include <ftxui/component/animation.hpp>

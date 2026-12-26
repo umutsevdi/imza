@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "common/modal.h"
+#include "common/subsystem.h"
 #include "common/types.h"
 #include "conversation/session.h"
 #include "permissions/filesystem.h"

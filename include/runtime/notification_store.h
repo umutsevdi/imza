@@ -1,5 +1,7 @@
 #pragma once
 
+#include "common/subsystem.h"
+
 #include <chrono>
 #include <cstddef>
 #include <memory>
@@ -8,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "common/cow.h"
 #include "common/imza_signal.h"
 #include "common/types.h"
 
@@ -62,12 +65,8 @@ public:
         Signal<const std::string&>::Callback callback);
 
 private:
-    void _ensure_unique();
-    void _publish_locked();
-
     mutable std::mutex _mutex;
-    std::shared_ptr<std::vector<Notification>> _entries
-        = std::make_shared<std::vector<Notification>>();
+    CowPtr<std::vector<Notification>> _entries;
     std::size_t _next_id = 1;
     Signal<> _changed;
     Signal<const std::string&> _alert;

@@ -5,7 +5,7 @@
 #include "protocols/mcp.h"
 #include "runtime/mcp_subsystem.h"
 #include "test_platform.h"
-#include "tools/mcp_catalog.h"
+#include "runtime/mcp_catalog.h"
 
 #include <atomic>
 #include <chrono>

@@ -4,7 +4,7 @@
 
 #include "app/flows.h"
 #include "common/modal.h"
-#include "platform/migration.h"
+#include "providers/migration.h"
 #include "providers/catalog.h"
 #include "test_fs.h"
 #include "test_helpers.h"

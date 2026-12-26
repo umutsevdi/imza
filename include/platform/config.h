@@ -10,7 +10,6 @@
 #include <string_view>
 #include <vector>
 
-#include "common/modal.h"
 #include "common/permission_request.h"
 #include "common/types.h"
 

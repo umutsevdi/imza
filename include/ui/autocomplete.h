@@ -4,7 +4,7 @@
 #include <ftxui/dom/elements.hpp>
 
 #include <app/slash_commands.h>
-#include <tools/skills.h>
+#include "workspace/skills.h"
 #include <ui/ui.h>
 #include <workspace/attachments.h>
 

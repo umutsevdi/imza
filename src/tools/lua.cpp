@@ -5,7 +5,7 @@
 
 #include "common/text_edit.h"
 #include "common/util.h"
-#include "network/json.h"
+#include "common/json.h"
 
 #include <algorithm>
 #include <chrono>

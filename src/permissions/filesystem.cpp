@@ -281,7 +281,7 @@ FilesystemEvaluation evaluate_filesystem_request(
         // The source must be an existing regular file; the destination
         // follows the write rules below, since that is where the effect
         // lands and what a session grant covers.
-        const CopyFileRequest& copy  = std::get<CopyFileRequest>(request);
+        CopyFileRequest& copy        = std::get<CopyFileRequest>(request);
         std::filesystem::path source = copy.source;
         if (source.is_relative()) {
             source = working_directory / source;
@@ -294,6 +294,7 @@ FilesystemEvaluation evaluate_filesystem_request(
             || !std::filesystem::is_regular_file(source, error)) {
             return reject("source is not a file");
         }
+        copy.source = source;
     }
     if (is_write(request) || is_copy(request)) {
         if (exists && !std::filesystem::is_regular_file(target, error)) {

@@ -51,15 +51,14 @@ ftxui::Element annotation_note_card(
 }
 
 ftxui::Element annotation_editor_card(std::string_view draft, int width,
-    std::string_view placeholder, int* height)
+    std::string_view placeholder, int* height, std::size_t cursor)
 {
     const int card_height = wrapped_height(draft, width);
     if (height != nullptr) {
         *height = card_height;
     }
-    return annotation_card(wrapped_input_element(draft,
-                               static_cast<std::size_t>(0), width, placeholder),
-        card_height);
+    return annotation_card(
+        wrapped_input_element(draft, cursor, width, placeholder), card_height);
 }
 
 template <typename Anchor>

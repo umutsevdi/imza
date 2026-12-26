@@ -1,7 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "loopback_mcp_server.h"
-#include "network/json.h"
+#include "common/json.h"
 #include "network/json_io.h"
 #include "protocols/mcp.h"
 

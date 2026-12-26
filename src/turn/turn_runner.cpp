@@ -1,15 +1,18 @@
 #include "turn/turn_runner.h"
-#include "app/application_state.h"
-#include "app/flows.h"
 #include "common/types.h"
 #include "common/util.h"
 #include "conversation/format.h"
 #include "permissions/evaluator.h"
+#include "permissions/filesystem.h"
+#include "permissions/permission_store.h"
 #include "permissions/verdict.h"
 #include "providers/pricing.h"
 #include "providers/provider_store.h"
+#include "runtime/mcp_subsystem.h"
+#include "runtime/notification_store.h"
 #include "turn/prompt_store.h"
 #include "workspace/attachments.h"
+#include "workspace/environment.h"
 
 #include <algorithm>
 #include <chrono>
@@ -180,10 +183,10 @@ void apply_reasoning(ChatRequest& req, ApiStandard dialect,
     apply_reasoning_dialect(req, dialect, configured);
 }
 
-TurnRunner::TurnRunner(ApplicationState& state, PostFn post,
-    std::vector<Tool> tools, StreamFn stream_fn, ModalRequestFn modal_request,
+TurnRunner::TurnRunner(TurnDeps deps, PostFn post, std::vector<Tool> tools,
+    StreamFn stream_fn, ModalRequestFn modal_request,
     std::function<void(std::string)> on_finish)
-    : _state(&state)
+    : _deps(std::move(deps))
     , _post_fn(std::move(post))
     , _modal_request(std::move(modal_request))
     , _on_finish(std::move(on_finish))
@@ -191,8 +194,19 @@ TurnRunner::TurnRunner(ApplicationState& state, PostFn post,
     , _tools(std::move(tools))
 {
     _specs_all              = tool_specs(_tools);
-    _interrupt_subscription = state.session->subscribe_to_interrupt(
+    _interrupt_subscription = _deps.session->subscribe_to_interrupt(
         [this] { _wait_cv.notify_all(); });
+}
+
+PermissionEvaluation TurnRunner::_evaluate_permission(
+    const ToolCallRequest& request, Session::Mode mode) const
+{
+    const PermissionContext context = make_permission_context(
+        *_deps.environment, *_deps.permissions, mode,
+        _deps.session->loaded_skill_directories(), _deps.mcp.get(),
+        _deps.max_subagents);
+    return evaluate_tool_request(request, context, _deps.providers->config(),
+        _deps.environment->skills(), *_deps.session);
 }
 
 TurnRunner::~TurnRunner()
@@ -210,7 +224,7 @@ void TurnRunner::spawn(std::vector<Message> history, TurnSettings settings)
 {
     _blocked_permission.store(false);
     _last_fail.store(static_cast<int>(Status::OK));
-    _state->session->append_assistant(
+    _deps.session->append_assistant(
         settings.model, settings.reasoning_effort);
     _worker.emplace([this, history = std::move(history),
                         settings = std::move(settings)]() mutable {
@@ -254,8 +268,8 @@ void TurnRunner::_authenticate_route(TurnSettings& settings)
         return;
     }
     settings.route
-        = _state->providers->authenticated_route_for(settings.connection_id,
-            settings.route.dialect, _state->session->session_id());
+        = _deps.providers->authenticated_route_for(settings.connection_id,
+            settings.route.dialect, _deps.session->session_id());
 }
 
 Status TurnRunner::run_stream(
@@ -277,11 +291,11 @@ std::optional<std::string> TurnRunner::_summarize(
     ChatRequest request;
     request.model       = settings.model;
     request.temperature = 0.2;
-    request.interrupted = [session = _state->session] {
+    request.interrupted = [session = _deps.session] {
         return session->interrupt_requested();
     };
     request.messages = {
-        { Message::Type::SYSTEM, _state->prompts->compaction() },
+        { Message::Type::SYSTEM, _deps.prompts->compaction() },
         { Message::Type::USER, transcript_range(history, begin, end) },
     };
 
@@ -297,7 +311,7 @@ std::optional<std::string> TurnRunner::_summarize(
 
     const Status status = run_stream(request, settings.route, callback);
     const bool success  = status == Status::OK && error.empty()
-        && !summary.empty() && !_state->session->interrupt_requested();
+        && !summary.empty() && !_deps.session->interrupt_requested();
     return success ? std::optional(std::move(summary)) : std::nullopt;
 }
 
@@ -313,12 +327,12 @@ TurnRunner::CompactionOutcome TurnRunner::_run_compaction(
             return;
         }
         _post([this] {
-            _state->session->set_error("Nothing to compact.");
+            _deps.session->set_error("Nothing to compact.");
             _on_finish("");
         });
     };
 
-    const SessionSnapshot snapshot = _state->session->snapshot();
+    const SessionSnapshot snapshot = _deps.session->snapshot();
     const std::optional<std::size_t> last_user
         = last_user_turn_index(*snapshot.items);
     const std::size_t boundary = last_user.has_value() ? *last_user + 1 : 0;
@@ -331,15 +345,15 @@ TurnRunner::CompactionOutcome TurnRunner::_run_compaction(
     // transcript: re-summarizing it would pay a full round-trip over
     // material the parent already owns. Drop the stale seed instead;
     // the sidechat's own items stay in the timeline.
-    if (_state->is_sidechat && !snapshot.compacted_summary.empty()) {
-        const auto event_id = _state->session->begin_compaction().first;
-        _state->session->finish_compaction(event_id, "", 0, true);
+    if (_deps.is_sidechat && !snapshot.compacted_summary.empty()) {
+        const auto event_id = _deps.session->begin_compaction().first;
+        _deps.session->finish_compaction(event_id, "", 0, true);
         _finish_idle();
         return CompactionOutcome::NOTHING;
     }
 
-    std::vector<Message> history = _state->session->build_history(
-        _state->prompts->system(), settings.route.dialect);
+    std::vector<Message> history = _deps.session->build_history(
+        _deps.prompts->system(), settings.route.dialect);
     if (history.size() < 2) {
         nothing_to_compact();
         return CompactionOutcome::NOTHING;
@@ -350,16 +364,16 @@ TurnRunner::CompactionOutcome TurnRunner::_run_compaction(
     const std::size_t begin = snapshot.compacted_summary.empty() ? 1 : 2;
 
     // Only the background job has no timeline event to show the pause.
-    if (!report_nothing && !_state->is_sidechat && _state->notifications) {
-        _state->notifications->publish(
+    if (!report_nothing && !_deps.is_sidechat && _deps.notifications) {
+        _deps.notifications->publish(
             false, "Compacting the conversation in the background…");
     }
 
-    const auto [event_id, prefix_size] = _state->session->begin_compaction();
+    const auto [event_id, prefix_size] = _deps.session->begin_compaction();
     const std::optional<std::string> summary
         = _summarize(history, begin, history.size(), settings);
     if (!summary) {
-        _state->session->finish_compaction(event_id, "", prefix_size, false);
+        _deps.session->finish_compaction(event_id, "", prefix_size, false);
         _finish_idle();
         return CompactionOutcome::FAILED;
     }
@@ -367,7 +381,7 @@ TurnRunner::CompactionOutcome TurnRunner::_run_compaction(
     const auto absorbed = boundary - snapshot.compacted_item_count;
     if (report_nothing) {
         _post([this, event_id, text = *summary, absorbed] {
-            _state->session->complete_manual_compaction(
+            _deps.session->complete_manual_compaction(
                 event_id, std::move(text), absorbed);
             _on_finish("");
         });
@@ -375,7 +389,7 @@ TurnRunner::CompactionOutcome TurnRunner::_run_compaction(
     }
     // The automatic path replaces the compacted context wholesale, so
     // the previous summary rides along under the earlier-compactions tag.
-    _state->session->finish_compaction(event_id,
+    _deps.session->finish_compaction(event_id,
         fold_compaction_summary(snapshot.compacted_summary, *summary),
         prefix_size, true);
     return CompactionOutcome::COMPACTED;
@@ -394,16 +408,16 @@ void TurnRunner::_begin_compaction_job(
             _compaction_active.store(false);
             // The manual path reports its own outcome and a sidechat
             // shares the root's overlay.
-            if (report_nothing || _state->is_sidechat) {
+            if (report_nothing || _deps.is_sidechat) {
                 return;
             }
             // NOTHING is routine: the trigger is a token estimate.
             _post([this, outcome] {
                 if (outcome == CompactionOutcome::FAILED) {
-                    _state->session->set_error("Compaction failed.");
+                    _deps.session->set_error("Compaction failed.");
                 } else if (outcome == CompactionOutcome::COMPACTED
-                    && _state->notifications) {
-                    _state->notifications->publish(
+                    && _deps.notifications) {
+                    _deps.notifications->publish(
                         false, "Conversation compacted.");
                 }
             });
@@ -421,12 +435,12 @@ void TurnRunner::_drive(std::vector<Message> history, TurnSettings settings)
 {
     _authenticate_route(settings);
     settings.capabilities
-        = _state->providers
+        = _deps.providers
               ->model_metadata_for(settings.model, settings.connection_id)
               .capabilities;
-    for (const ConnectionView& view : _state->providers->connections()) {
+    for (const ConnectionView& view : _deps.providers->connections()) {
         if (view.id == settings.connection_id) {
-            _state->session->set_entry_provider(view.provider);
+            _deps.session->set_entry_provider(view.provider);
             break;
         }
     }
@@ -443,12 +457,12 @@ void TurnRunner::_drive(std::vector<Message> history, TurnSettings settings)
         // After the history, so a change re-bills only this block.
         req.messages.push_back({ Message::Type::USER,
             volatile_context_prompt(
-                settings.mode, _state->environment->system()->today) });
+                settings.mode, _deps.environment->system()->today) });
         req.tools       = _specs_all;
-        req.interrupted = [session = _state->session] {
+        req.interrupted = [session = _deps.session] {
             return session->interrupt_requested();
         };
-        _state->session->reset_reasoning();
+        _deps.session->reset_reasoning();
         {
             std::lock_guard lock(_stream_mutex);
             _stream_events.clear();
@@ -462,7 +476,7 @@ void TurnRunner::_drive(std::vector<Message> history, TurnSettings settings)
         std::uint64_t request_prompt_tokens = 0;
         StreamUpdateBuffer stream_updates(
             [this](std::function<void()> f) { _post(std::move(f)); },
-            _state->session);
+            _deps.session);
 
         StreamCallback cb =
             [this, model = req.model, connection_id = settings.connection_id,
@@ -505,7 +519,7 @@ void TurnRunner::_drive(std::vector<Message> history, TurnSettings settings)
                     request_prompt_tokens = ev.usage.prompt;
                 }
                 const ModelPricing pricing = ev.kind == StreamEvent::Kind::USAGE
-                    ? _state->providers->pricing_for(model, connection_id)
+                    ? _deps.providers->pricing_for(model, connection_id)
                     : ModelPricing { };
                 stream_updates.push(ev, pricing);
             };
@@ -523,7 +537,7 @@ void TurnRunner::_drive(std::vector<Message> history, TurnSettings settings)
                       to_wire_effort(settings.reasoning_effort));
             current_model        = req.model;
             current_effort       = settings.reasoning_effort;
-            _state->session->set_last_assistant_metadata(
+            _deps.session->set_last_assistant_metadata(
                 current_model, current_effort);
             st = fn(req, cb);
         } else {
@@ -534,14 +548,14 @@ void TurnRunner::_drive(std::vector<Message> history, TurnSettings settings)
                 error_status      = Status::OK;
                 error_msg.clear();
                 apply_reasoning(req, candidate.dialect,
-                    settings.reasoning_effort, *_state->providers,
+                    settings.reasoning_effort, *_deps.providers,
                     settings.connection_id);
                 active_dialect = candidate.dialect;
                 current_effort = req.reasoning_effort.has_value()
                         || req.thinking_budget.has_value()
                     ? settings.reasoning_effort
                     : "off";
-                _state->session->set_last_assistant_metadata(
+                _deps.session->set_last_assistant_metadata(
                     current_model, current_effort);
                 return stream(candidate, req, cb, &_retry_after_secs);
             };
@@ -564,7 +578,7 @@ void TurnRunner::_drive(std::vector<Message> history, TurnSettings settings)
                 if (attempt != Status::API_ERROR || saw_stream) {
                     break;
                 }
-                Route alternative = _state->providers->route_for(
+                Route alternative = _deps.providers->route_for(
                     settings.connection_id, dialect);
                 if (alternative.endpoint.empty()
                     || std::find(attempted_endpoints.begin(),
@@ -578,7 +592,7 @@ void TurnRunner::_drive(std::vector<Message> history, TurnSettings settings)
                 const Status retried
                     = error_status != Status::OK ? error_status : st;
                 if (retried == Status::OK) {
-                    _state->providers->remember_dialect(
+                    _deps.providers->remember_dialect(
                         settings.connection_id, req.model, dialect);
                     settings.route = route;
                     break;
@@ -590,7 +604,7 @@ void TurnRunner::_drive(std::vector<Message> history, TurnSettings settings)
         // Per-request only: never saved with the history.
         history.pop_back();
 
-        if (_state->session->interrupt_requested()) {
+        if (_deps.session->interrupt_requested()) {
             _finish_idle();
             return;
         }
@@ -613,7 +627,7 @@ void TurnRunner::_drive(std::vector<Message> history, TurnSettings settings)
             }
             wait = std::clamp(wait, 1, 30);
             _post([this, wait, stalled = retryable_stall] {
-                _state->session->mark_retry(wait, stalled);
+                _deps.session->mark_retry(wait, stalled);
             });
             using namespace std::chrono_literals;
             const auto deadline
@@ -621,10 +635,10 @@ void TurnRunner::_drive(std::vector<Message> history, TurnSettings settings)
             {
                 std::unique_lock lock(_wait_mutex);
                 _wait_cv.wait_until(lock, deadline, [this] {
-                    return !alive() || _state->session->interrupt_requested();
+                    return !alive() || _deps.session->interrupt_requested();
                 });
             }
-            if (!alive() || _state->session->interrupt_requested()) {
+            if (!alive() || _deps.session->interrupt_requested()) {
                 _finish_idle();
                 return;
             }
@@ -633,7 +647,7 @@ void TurnRunner::_drive(std::vector<Message> history, TurnSettings settings)
         if (fail != Status::OK) {
             _last_fail.store(static_cast<int>(fail));
             _post([this, fail, msg = error_msg] {
-                _state->session->clear_error();
+                _deps.session->clear_error();
                 std::string error = error_text(fail);
                 if (!msg.empty()) {
                     if (error.ends_with('.')) {
@@ -659,7 +673,7 @@ void TurnRunner::_drive(std::vector<Message> history, TurnSettings settings)
         if (!alive()) {
             return;
         }
-        if (_state->session->interrupt_requested()) {
+        if (_deps.session->interrupt_requested()) {
             _finish_idle();
             return;
         }
@@ -669,7 +683,7 @@ void TurnRunner::_drive(std::vector<Message> history, TurnSettings settings)
             // Compact in the background: the next submission never waits
             // on a summarize round-trip, and the 80% trigger leaves
             // headroom for this turn's uncompacted history.
-            const std::uint64_t window = _state->providers->context_limit_for(
+            const std::uint64_t window = _deps.providers->context_limit_for(
                 settings.model, settings.connection_id);
             if (compaction_due(window, prompt_tokens, history.size())) {
                 _begin_compaction_job(settings, false);
@@ -677,7 +691,7 @@ void TurnRunner::_drive(std::vector<Message> history, TurnSettings settings)
             return;
         }
         _post([this, settings] {
-            _state->session->append_assistant(
+            _deps.session->append_assistant(
                 settings.model, settings.reasoning_effort);
         });
     }
@@ -714,17 +728,17 @@ void TurnRunner::_drain_pending_asks(std::vector<Message>& history,
         }
 
         const PermissionEvaluation evaluation
-            = evaluate_permission(*_state, original, mode);
+            = _evaluate_permission(original, mode);
         if (evaluation.decision.kind == PermissionDecision::Kind::REJECT) {
             _reject_tool(original, evaluation.decision.reason, tool_msgs);
             continue;
         }
         if (evaluation.decision.kind == PermissionDecision::Kind::ACCEPT
-            || _state->permissions->skip_permissions()) {
+            || _deps.permissions->skip_permissions()) {
             _run_tool(evaluation, mode, tool_msgs);
             continue;
         }
-        if ((_state->runtime_flags & RuntimeFlag::ATTENDED)
+        if ((_deps.runtime_flags & RuntimeFlag::ATTENDED)
             == RuntimeFlag::NONE) {
             _blocked_permission.store(true);
             _reject_tool(original,
@@ -753,7 +767,7 @@ void TurnRunner::_drain_pending_asks(std::vector<Message>& history,
             }
         }
         _apply_tool_result(evaluation, res, mode, tool_msgs);
-        if (_state->session->interrupt_requested()) {
+        if (_deps.session->interrupt_requested()) {
             return;
         }
     }
@@ -797,7 +811,7 @@ void TurnRunner::_apply_tool_result(const PermissionEvaluation& evaluation,
     }
     const SessionGrantOutcome granted = resolve_session_grant(*verdict,
         evaluation.session_grants, [this](PermissionStore::Grants grants) {
-            return _state->permissions->install(std::move(grants));
+            return _deps.permissions->install(std::move(grants));
         });
     if (!granted.ok) {
         _reject_tool(req, granted.reason, tool_msgs);
@@ -821,7 +835,7 @@ void TurnRunner::_finish_tool(const ToolCallRequest& req,
     // Copied, not moved: the session keeps the result for persistence.
     tool.media = result.media;
     _post([this, req, result = std::move(result)]() mutable {
-        _state->session->fill_tool_result(req, std::move(result));
+        _deps.session->fill_tool_result(req, std::move(result));
     });
     tool_msgs.push_back(std::move(tool));
 }
@@ -830,7 +844,7 @@ void TurnRunner::_run_tool(const PermissionEvaluation& evaluation,
     Session::Mode mode, std::vector<Message>& tool_msgs)
 {
     const PermissionEvaluation current
-        = evaluate_permission(*_state, evaluation.request, mode);
+        = _evaluate_permission(evaluation.request, mode);
     if (current.decision.kind == PermissionDecision::Kind::REJECT
         || current.request.args != evaluation.request.args) {
         const std::string reason

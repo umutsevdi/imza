@@ -1,7 +1,7 @@
 #include "acp/adapter.h"
 #include "acp/protocol.h"
 #include "acp/updates.h"
-#include "acp/wire.h"
+#include "acp/protocol.h"
 #include "app/flows.h"
 #include "conversation/persistence.h"
 #include "network/json_io.h"

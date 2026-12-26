@@ -3,7 +3,7 @@
 #include "network/json_io.h"
 #include "platform/process.h"
 #include "protocols/mcp_oauth.h"
-#include "tools/mcp_catalog.h"
+#include "runtime/mcp_catalog.h"
 
 #include <ctime>
 #include <utility>
@@ -449,7 +449,7 @@ void McpSubsystem::run_listener(std::shared_ptr<ServerEntry> entry)
             run_handshake(entry, http_code == 401);
             return;
         }
-        if (wait_interruptible(retry_delay_ms / 1000 + 1)) {
+        if (wait_interruptible(retry_delay_ms)) {
             return;
         }
     }

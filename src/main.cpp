@@ -6,7 +6,7 @@
 #include <thread>
 #include <utility>
 
-#include "acp/adapter.h"
+#include "acp/stdio_server.h"
 #include "app/application_state.h"
 #include "app/flows.h"
 #include "permissions/permission_store.h"
@@ -14,7 +14,7 @@
 #include "platform/console_mode.h"
 #include "platform/credential_subsystem.h"
 #include "runtime/mcp_subsystem.h"
-#include "tools/skills.h"
+#include "workspace/skills.h"
 #include "ui/ui.h"
 
 int main(int argc, char** argv)
@@ -125,18 +125,16 @@ int main(int argc, char** argv)
     if (cli.session_path) {
         // A --cd flag wins: the file still loads, but its recorded
         // workspace does not override the requested directory.
-        if (imza::restore_session_at_startup(*state, *cli.session_path,
+        if (!imza::restore_session_at_startup(*state, *cli.session_path,
                 cli.working_directory ? std::optional<std::filesystem::path> { }
                                       : std::nullopt)) {
-            imza::start_session_trim(*state);
-            return imza::run_repl(std::move(state));
+            std::println(stderr, "failed to load session '{}': {}",
+                cli.session_path->stem().string(),
+                state->sessions->is_locked(*cli.session_path)
+                    ? "session is open in another imza process"
+                    : "unreadable or invalid session file");
+            return 2;
         }
-        std::println(stderr, "failed to load session '{}': {}",
-            cli.session_path->stem().string(),
-            state->sessions->is_locked(*cli.session_path)
-                ? "session is open in another imza process"
-                : "unreadable or invalid session file");
-        return 2;
     }
     if (cli.model) {
         const imza::Config config = state->providers->config();

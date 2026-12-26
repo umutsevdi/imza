@@ -22,8 +22,14 @@ namespace {
                     }
                     std::error_code error;
                     value = std::filesystem::weakly_canonical(value, error);
-                    return !error && std::filesystem::is_directory(value, error)
-                        && !error;
+                    if (error) {
+                        return false;
+                    }
+                    const std::filesystem::file_status st
+                        = std::filesystem::status(value, error);
+                    return !error
+                        && (std::filesystem::is_directory(st)
+                            || std::filesystem::is_regular_file(st));
                 } else if constexpr (std::is_same_v<T, ShellCommandGrant>) {
                     // A launcher grant would authorize every command the
                     // program can run, so it is refused at the store: the
@@ -67,8 +73,13 @@ bool grant_covers(
     if (stored.index() != requested.index()) {
         return false;
     }
-    if (const auto* directory = std::get_if<ExternalGrant>(&stored)) {
-        return path_within(*directory, std::get<ExternalGrant>(requested));
+    if (const auto* path = std::get_if<ExternalGrant>(&stored)) {
+        const auto& other = std::get<ExternalGrant>(requested);
+        std::error_code error;
+        if (std::filesystem::is_regular_file(*path, error) && !error) {
+            return *path == other;
+        }
+        return path_within(*path, other);
     }
     if (const auto* command = std::get_if<ShellCommandGrant>(&stored)) {
         const auto& other = std::get<ShellCommandGrant>(requested);

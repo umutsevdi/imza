@@ -1,7 +1,7 @@
 #include "providers/provider_store.h"
 
 #include "common/util.h"
-#include "network/json.h"
+#include "common/json.h"
 #include "providers/pricing.h"
 #include "providers/subscriptions.h"
 
@@ -272,7 +272,7 @@ void ProviderStore::stop()
     abort_all_transfers();
     _catalog_loader.reset();
     _catalog_worker.reset();
-    _workers.clear();
+    _workers.join_all();
 }
 
 ProviderStore::~ProviderStore() { stop(); }
@@ -610,7 +610,6 @@ Route ProviderStore::authenticated_route_for(std::string_view connection_id,
             if (!refreshed.credentials.account_id.empty()) {
                 connection->account_id = refreshed.credentials.account_id;
             }
-            connection->label.clear();
             return true;
         });
     }
@@ -767,12 +766,11 @@ void ProviderStore::connect(ConnectResult result, ConnectCompleteFn complete)
         return;
     }
 
-    std::lock_guard lock(_mutex);
-    _workers.emplace_back([this, result = std::move(result), route,
-                              catalog_listed = std::move(catalog_listed),
-                              catalog_backed = catalog_backed,
-                              verify_model   = std::move(verify_model),
-                              complete       = std::move(complete)] {
+    _workers.spawn([this, result = std::move(result), route,
+                       catalog_listed = std::move(catalog_listed),
+                       catalog_backed = catalog_backed,
+                       verify_model   = std::move(verify_model),
+                       complete       = std::move(complete)] {
         std::vector<ModelInfo> models = catalog_listed;
         Status fetched                = Status::OK;
         if (provider_requires_terms(result.id)) {
@@ -973,7 +971,7 @@ void ProviderStore::_start_fetch_locked(const std::string& connection_id)
         return;
     }
     _model_catalog[connection_id] = CatalogEntry { CatalogEntry::Fetching { } };
-    _workers.emplace_back([this, connection_id, generation] {
+    _workers.spawn([this, connection_id, generation] {
         // A startup fetch would otherwise race the credential worker and
         // send the pre-resolve snapshot's empty keys: park here, off the
         // main thread, until the keychain resolves. Bounded so a wedged

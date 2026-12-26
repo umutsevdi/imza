@@ -1,5 +1,7 @@
 #pragma once
 
+#include "common/subsystem.h"
+
 #include <atomic>
 #include <chrono>
 #include <condition_variable>

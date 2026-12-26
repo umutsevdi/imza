@@ -41,6 +41,25 @@ TEST_CASE("generated pkce pair is self-consistent")
     CHECK(other.verifier != pair.verifier);
 }
 
+TEST_CASE("mcp_oauth_endpoint_allowed validates https and strict loopback hosts")
+{
+    CHECK(mcp_oauth_endpoint_allowed("https://auth.example.com/token"));
+    CHECK(mcp_oauth_endpoint_allowed("http://127.0.0.1:8080/token"));
+    CHECK(mcp_oauth_endpoint_allowed("http://127.0.0.1/token"));
+    CHECK(mcp_oauth_endpoint_allowed("http://localhost:8080/token"));
+    CHECK(mcp_oauth_endpoint_allowed("http://localhost/token"));
+    CHECK(mcp_oauth_endpoint_allowed("http://[::1]:8080/token"));
+    CHECK(mcp_oauth_endpoint_allowed("http://[::1]/token"));
+
+    CHECK_FALSE(mcp_oauth_endpoint_allowed("http://example.com/token"));
+    CHECK_FALSE(mcp_oauth_endpoint_allowed("http://127.0.evil.com/token"));
+    CHECK_FALSE(mcp_oauth_endpoint_allowed("http://127.0.0.1.evil.com/token"));
+    CHECK_FALSE(mcp_oauth_endpoint_allowed("http://localhost.evil.com/token"));
+    CHECK_FALSE(mcp_oauth_endpoint_allowed("http://user@127.0.0.1/token"));
+    CHECK_FALSE(mcp_oauth_endpoint_allowed("http://127.0.0.1:notaport/token"));
+    CHECK_FALSE(mcp_oauth_endpoint_allowed("ftp://127.0.0.1/token"));
+}
+
 TEST_CASE("resource_metadata is parsed out of WWW-Authenticate")
 {
     CHECK(mcp_resource_metadata_url(

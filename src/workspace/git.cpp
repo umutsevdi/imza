@@ -2,6 +2,7 @@
 
 #include "common/util.h"
 #include "platform/command_runner.h"
+#include "workspace/files.h"
 
 #include <algorithm>
 #include <array>
@@ -509,7 +510,7 @@ std::optional<std::uint64_t> git_refresh_stamp(
                 return std::nullopt;
             }
             const std::string name = it->path().filename().string();
-            if (name == ".git") {
+            if (name == ".git" || ignored_directory(name)) {
                 it.disable_recursion_pending();
             }
             continue;

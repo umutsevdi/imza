@@ -11,8 +11,12 @@ Checks:
   - bugprone-string-constructor
   - bugprone-suspicious-enum-usage
   - bugprone-swapped-arguments
+  - bugprone-unchecked-optional-access
   - bugprone-unhandled-exception-at-new
+  - bugprone-unused-return-value
+  - bugprone-use-after-move
   - cppcoreguidelines-pro-type-member-init
+  - misc-include-cleaner
   - misc-no-recursion
   - misc-static-assert
   - misc-throw-by-value-catch-by-reference
@@ -47,7 +51,7 @@ Checks:
 
 HeaderFileExtensions: ["", h]
 ImplementationFileExtensions: [c, cpp, cxx]
-HeaderFilterRegex: (src)/
+HeaderFilterRegex: ^(include|src)/
 FormatStyle: file
 CheckOptions:
   bugprone-suspicious-enum-usage.StrictMode: false

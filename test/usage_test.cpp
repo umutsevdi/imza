@@ -339,3 +339,33 @@ TEST_CASE("legacy session files without usage fields load as zero")
     CHECK(turn->usage.empty());
     CHECK(turn->finished_at == std::chrono::system_clock::time_point { });
 }
+
+TEST_CASE("summarize_saved_usage sums duplicate provider/model rows across sessions")
+{
+    imza::SavedSession first;
+    first.saved_at = "2026-12-20 10:00:00";
+    first.usage.prompt     = 100;
+    first.usage.completion = 50;
+    first.usage.total      = 150;
+    first.usage.cost       = 0.25;
+    first.usage.by_model.push_back(
+        { "openai", "gpt-5", 100, 50, 150, 0.25 });
+
+    imza::SavedSession second;
+    second.saved_at = "2026-12-21 11:00:00";
+    second.usage.prompt     = 200;
+    second.usage.completion = 80;
+    second.usage.total      = 280;
+    second.usage.cost       = 0.50;
+    second.usage.by_model.push_back(
+        { "openai", "gpt-5", 200, 80, 280, 0.50 });
+
+    const auto summary = imza::summarize_saved_usage({ first, second });
+    REQUIRE(summary.by_model.size() == 1);
+    CHECK(summary.by_model.front().provider == "openai");
+    CHECK(summary.by_model.front().model == "gpt-5");
+    CHECK(summary.by_model.front().prompt == 300);
+    CHECK(summary.by_model.front().completion == 130);
+    CHECK(summary.by_model.front().total == 430);
+    CHECK(summary.by_model.front().cost == doctest::Approx(0.75));
+}

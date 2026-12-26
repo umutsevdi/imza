@@ -7,7 +7,7 @@
 #include "network/web.h"
 #include "platform/config.h"
 #include "runtime/mcp_subsystem.h"
-#include "tools/mcp_catalog.h"
+#include "runtime/mcp_catalog.h"
 #include "ui/ui.h"
 
 #include <ftxui/component/component.hpp>
@@ -756,6 +756,9 @@ namespace {
                 }));
                 if (_is_oauth()) {
                     rows.push_back(_form_row("Label", _label_input));
+                    if (_autoload_button) {
+                        rows.push_back(_form_row("Startup", _autoload_button));
+                    }
                     rows.push_back(hbox({
                         text(std::string(FORM_LABEL + 2, ' ')),
                         _signin_button ? _signin_button->Render() : text(""),
@@ -790,6 +793,9 @@ namespace {
                         rows.push_back(_form_row("Work dir", _workdir_input));
                     }
                     rows.push_back(_form_row("Label", _label_input));
+                    if (_autoload_button) {
+                        rows.push_back(_form_row("Startup", _autoload_button));
+                    }
                     rows.push_back(hbox({
                         text(std::string(FORM_LABEL + 2, ' ')),
                         _add_button ? _add_button->Render() : text(""),

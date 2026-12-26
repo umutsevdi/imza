@@ -1,7 +1,7 @@
 #include "app/application_state.h"
 #include "app/flows.h"
 #include "conversation/persistence.h"
-#include "network/json.h"
+#include "common/json.h"
 #include "platform/config.h"
 #include "platform/json_file.h"
 #include "runtime/main_thread_queue.h"

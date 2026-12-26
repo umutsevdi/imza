@@ -1,10 +1,12 @@
 #include "turn/delegation.h"
-#include "app/application_state.h"
+#include "common/json.h"
+#include "common/tool_args.h"
 #include "common/types.h"
 #include "common/util.h"
-#include "network/json.h"
-#include "tools/tool_args.h"
+#include "providers/provider_store.h"
+#include "runtime/mcp_subsystem.h"
 #include "turn/prompt_store.h"
+#include "workspace/environment.h"
 
 #include <iterator>
 #include <memory>
@@ -87,9 +89,9 @@ namespace {
 
 } // namespace
 
-Delegation::Delegation(ApplicationState& state, PostFn post,
+Delegation::Delegation(DelegationDeps deps, PostFn post,
     ModalRequestFn modal_request, TurnRunner& runner)
-    : _state(&state)
+    : _deps(std::move(deps))
     , _post(std::move(post))
     , _modal_request(std::move(modal_request))
     , _runner(runner)
@@ -100,19 +102,19 @@ void Delegation::submit_delegated(
     std::string text, const ProviderSelection& selection, Session::Mode mode)
 {
     TurnSettings settings = make_turn_settings(selection, mode);
-    _state->session->set_mode(mode);
-    _state->session->clear_interrupt();
+    _deps.session->set_mode(mode);
+    _deps.session->clear_interrupt();
     const std::string task = text;
-    _state->session->begin_send(std::move(text));
-    const std::shared_ptr<Environment> env = _state->environment;
-    const Config config                    = _state->providers->config();
+    _deps.session->begin_send(std::move(text));
+    const std::shared_ptr<Environment> env = _deps.environment;
+    const Config config                    = _deps.providers->config();
     const SubagentRole role                = mode == Session::Mode::PLAN
         ? SubagentRole::RESEARCH
         : SubagentRole::BUILDER;
     std::vector<Message> history {
         { Message::Type::SYSTEM,
-            build_subagent_system_prompt(*_state->prompts, env->system().get(),
-                env->workspace().get(), role, &config, _state->mcp.get()) },
+            build_subagent_system_prompt(*_deps.prompts, env->system().get(),
+                env->workspace().get(), role, &config, _deps.mcp.get()) },
         { Message::Type::USER, task },
     };
     _runner.spawn(std::move(history), std::move(settings));
@@ -121,7 +123,7 @@ void Delegation::submit_delegated(
 std::vector<SubagentHandle> Delegation::spawn_subagents(
     const std::vector<SubagentTaskRequest>& tasks, const ToolCallRequest& req)
 {
-    _state->subagents->supersede();
+    _deps.subagents->supersede();
     std::vector<SubagentHandle> handles;
     handles.reserve(tasks.size());
 
@@ -133,41 +135,40 @@ std::vector<SubagentHandle> Delegation::spawn_subagents(
         const SubagentRole role = mode == Session::Mode::BUILD
             ? SubagentRole::BUILDER
             : SubagentRole::RESEARCH;
-        const auto selection    = _state->providers->subagent_selection(role);
+        const auto selection    = _deps.providers->subagent_selection(role);
         if (!selection) {
             break;
         }
         const std::string label           = agent_label(index, mode_name);
         const ProviderSelection& selected = *selection;
         const std::string prompt          = task.prompt;
-        auto child_state                  = make_child_application_state(
-            *_state, [](const std::function<void()>& action) { action(); },
+        DelegatedChild child = _deps.spawn_child(
+            [](const std::function<void()>& action) { action(); },
             _runner.has_stream_override() ? _runner.stream_fn() : StreamFn { },
             [modal_request = _modal_request](ModalPayload payload) {
                 return modal_request(std::move(payload));
             },
             label);
-        std::shared_ptr<Session> child_session = child_state->session;
-        handles.push_back(_state->subagents->start(
+        std::shared_ptr<Session> child_session = child.session;
+        handles.push_back(_deps.subagents->start(
             prompt, selected.model, selected.reasoning_effort, true,
-            [this, child_state, selected, prompt, mode](
+            [this, child = std::move(child), selected, prompt, mode](
                 const std::stop_token& stop) mutable {
-                child_state->delegation->submit_delegated(
-                    prompt, selected, mode);
+                child.submit(prompt, selected, mode);
                 using namespace std::chrono_literals;
-                while (child_state->session->phase() != Session::Phase::IDLE) {
+                while (child.session->phase() != Session::Phase::IDLE) {
                     if (stop.stop_requested()
-                        || _state->session->interrupt_requested()) {
-                        child_state->session->request_interrupt();
+                        || _deps.session->interrupt_requested()) {
+                        child.session->request_interrupt();
                     }
                     std::this_thread::sleep_for(20ms);
                 }
                 const std::optional<AssistantTurn> answer
-                    = child_state->session->last_assistant();
-                const std::string error = child_state->session->error();
+                    = child.session->last_assistant();
+                const std::string error = child.session->error();
                 if (!error.empty()) {
                     return SubagentResult { Status::API_ERROR,
-                        last_useful_output(*child_state->session) };
+                        last_useful_output(*child.session) };
                 }
                 return SubagentResult { Status::OK,
                     answer ? answer->markdown : std::string { } };
@@ -182,7 +183,7 @@ std::vector<SubagentHandle> Delegation::spawn_subagents(
             ids.push_back(handle.id);
         }
         _post([this, req, ids] {
-            _state->session->set_tool_subagents(req, ids);
+            _deps.session->set_tool_subagents(req, ids);
         });
     }
     return handles;
@@ -205,7 +206,7 @@ std::vector<SubagentReport> Delegation::collect_subagents(
     // Folds a finished agent's edits and usage exactly once, so a later
     // read does not double-count.
     const auto fold_finished = [&](std::size_t id) {
-        const auto task = _state->subagents->task(id);
+        const auto task = _deps.subagents->task(id);
         if (!task || !task->session) {
             return;
         }
@@ -213,7 +214,7 @@ std::vector<SubagentReport> Delegation::collect_subagents(
         changes.insert(changes.end(),
             std::make_move_iterator(child_changes.begin()),
             std::make_move_iterator(child_changes.end()));
-        _state->session->add_usage(task->session->drain_usage());
+        _deps.session->add_usage(task->session->drain_usage());
         chats.push_back(SubagentChat {
             task->label.empty() ? "Agent " + std::to_string(id) : task->label,
             session_transcript(*task->session) });
@@ -226,14 +227,19 @@ std::vector<SubagentReport> Delegation::collect_subagents(
         const bool finished
             = handle.completion.wait_for(std::chrono::seconds(0))
             == std::future_status::ready;
-        if (!finished && timeout != 0
-            && (!deadline || std::chrono::steady_clock::now() < *deadline)) {
-            handle.completion.wait();
+        if (!finished && timeout != 0) {
+            if (deadline) {
+                if (std::chrono::steady_clock::now() < *deadline) {
+                    (void)handle.completion.wait_until(*deadline);
+                }
+            } else {
+                handle.completion.wait();
+            }
         }
 
         const bool done = handle.completion.wait_for(std::chrono::seconds(0))
             == std::future_status::ready;
-        const auto task = _state->subagents->task(handle.id);
+        const auto task = _deps.subagents->task(handle.id);
         if (!done) {
             report.status = "RUNNING";
             report.output = task && task->session
@@ -250,11 +256,11 @@ std::vector<SubagentReport> Delegation::collect_subagents(
     }
 
     if (!changes.empty()) {
-        _state->session->push_undo(std::move(changes));
+        _deps.session->push_undo(std::move(changes));
     }
     if (!chats.empty()) {
         _post([this, req, chats = std::move(chats)]() mutable {
-            _state->session->set_tool_subagent_chats(req, std::move(chats));
+            _deps.session->set_tool_subagent_chats(req, std::move(chats));
         });
     }
     return reports;
@@ -262,11 +268,11 @@ std::vector<SubagentReport> Delegation::collect_subagents(
 
 std::optional<SubagentReport> Delegation::stop_subagent(std::size_t id)
 {
-    const auto task = _state->subagents->task(id);
+    const auto task = _deps.subagents->task(id);
     if (!task) {
         return std::nullopt;
     }
-    _state->subagents->cancel(id);
+    _deps.subagents->cancel(id);
     SubagentReport report;
     report.id     = id;
     report.status = "STOPPED";
@@ -277,7 +283,7 @@ std::optional<SubagentReport> Delegation::stop_subagent(std::size_t id)
 
 SubagentChat Delegation::subagent_chat(std::size_t id, std::string title) const
 {
-    const auto found = _state->subagents->task(id);
+    const auto found = _deps.subagents->task(id);
     if (found == nullptr) {
         return { std::move(title), "No delegated-agent history is available." };
     }
@@ -293,21 +299,30 @@ SubagentChat Delegation::subagent_chat(std::size_t id, std::string title) const
     return { std::move(title), std::move(transcript) };
 }
 
-SubagentHandle Delegation::run_subagent(std::string prompt, std::string model,
-    std::string variant, SubagentOptions options, SubagentCompleteFn complete)
+SubagentHandle Delegation::run_subagent(std::string prompt,
+    const ProviderSelection& selection, SubagentOptions options,
+    SubagentCompleteFn complete)
 {
-    const auto selection = _state->providers->active_selection();
-    Route route          = selection ? selection->route : Route { };
-    const std::string connection_id
-        = selection ? selection->connection_id : std::string { };
-    if (model.empty() && selection) {
-        model = selection->model;
-    }
-    if (variant.empty() && selection) {
-        variant = selection->reasoning_effort;
+    Route route                     = selection.route;
+    std::string connection_id       = selection.connection_id;
+    std::string model               = selection.model;
+    std::string variant             = selection.reasoning_effort;
+    if (model.empty() || connection_id.empty()) {
+        if (const auto active = _deps.providers->active_selection()) {
+            if (connection_id.empty()) {
+                connection_id = active->connection_id;
+                route         = active->route;
+            }
+            if (model.empty()) {
+                model = active->model;
+            }
+            if (variant.empty()) {
+                variant = active->reasoning_effort;
+            }
+        }
     }
     const std::string task_prompt = prompt;
-    const Config config           = _state->providers->config();
+    const Config config           = _deps.providers->config();
     if (options.transcript) {
         options.transcript->begin_send(task_prompt);
         options.transcript->append_assistant(model, variant);
@@ -316,7 +331,7 @@ SubagentHandle Delegation::run_subagent(std::string prompt, std::string model,
         ? std::optional { std::chrono::steady_clock::now() + options.timeout }
         : std::nullopt;
     auto transcript     = options.transcript;
-    return _state->subagents->start(
+    return _deps.subagents->start(
         std::move(prompt), model, variant, options.visible,
         [this, task_prompt, model, variant, route = std::move(route),
             connection_id, transcript, deadline, config,
@@ -325,8 +340,8 @@ SubagentHandle Delegation::run_subagent(std::string prompt, std::string model,
             const std::stop_token& stop) mutable {
             if (!connection_id.empty()) {
                 route
-                    = _state->providers->authenticated_route_for(connection_id,
-                        route.dialect, _state->session->session_id());
+                    = _deps.providers->authenticated_route_for(connection_id,
+                        route.dialect, _deps.session->session_id());
             }
             if (model.empty() || route.api.empty()) {
                 if (transcript) {
@@ -350,14 +365,14 @@ SubagentHandle Delegation::run_subagent(std::string prompt, std::string model,
             } else {
                 req.messages
                     = { { Message::Type::SYSTEM,
-                            build_subagent_system_prompt(*_state->prompts,
-                                _state->environment->system().get(),
-                                _state->environment->workspace().get(),
+                            build_subagent_system_prompt(*_deps.prompts,
+                                _deps.environment->system().get(),
+                                _deps.environment->workspace().get(),
                                 SubagentRole::RESEARCH, &config) },
                           { Message::Type::USER, task_prompt } };
             }
             apply_reasoning(
-                req, route.dialect, variant, *_state->providers, connection_id);
+                req, route.dialect, variant, *_deps.providers, connection_id);
             std::string output;
             // The stream reports terminal failures (truncation, provider
             // errors) through the callback, not the return status; capture
@@ -396,8 +411,8 @@ SubagentHandle Delegation::run_subagent(std::string prompt, std::string model,
 
 void Delegation::spawn_title(std::string input, TurnSettings settings)
 {
-    const std::string prompt = title_prompt(*_state->prompts, input);
-    _state->subagents->start(
+    const std::string prompt = title_prompt(*_deps.prompts, input);
+    _deps.subagents->start(
         prompt, settings.model, settings.reasoning_effort, false,
         [this, prompt, settings = std::move(settings)](
             const std::stop_token& stop) {
@@ -408,7 +423,7 @@ void Delegation::spawn_title(std::string input, TurnSettings settings)
             req.messages    = { { Message::Type::USER, prompt } };
             // A 3-7 word title needs no hidden thinking tokens.
             apply_reasoning(req, settings.route.dialect, "off",
-                *_state->providers, settings.connection_id);
+                *_deps.providers, settings.connection_id);
             std::string title;
             const StreamCallback cb = [&](const StreamEvent& event) {
                 if (event.kind == StreamEvent::Kind::CONTENT_DELTA
@@ -416,9 +431,9 @@ void Delegation::spawn_title(std::string input, TurnSettings settings)
                     title += event.text;
                 }
             };
-            const Route route = _state->providers->authenticated_route_for(
+            const Route route = _deps.providers->authenticated_route_for(
                 settings.connection_id, settings.route.dialect,
-                _state->session->session_id());
+                _deps.session->session_id());
             const Status status = stream(route, req, cb, nullptr);
             if (status != Status::OK) {
                 return SubagentResult { status, { } };
@@ -443,7 +458,7 @@ void Delegation::spawn_title(std::string input, TurnSettings settings)
                 return;
             }
             _post([this, title = std::move(title)]() mutable {
-                _state->session->set_title(std::move(title));
+                _deps.session->set_title(std::move(title));
             });
         });
 }

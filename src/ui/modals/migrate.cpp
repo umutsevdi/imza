@@ -1,6 +1,6 @@
 #include "app/flows.h"
 #include "common/types.h"
-#include "platform/migration.h"
+#include "providers/migration.h"
 #include "ui/ui.h"
 
 #include <ftxui/component/animation.hpp>

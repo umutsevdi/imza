@@ -6,7 +6,7 @@
 #include "test_helpers.h"
 #include "test_platform.h"
 #include "test_state.h"
-#include "tools/skill_subsystem.h"
+#include "runtime/skill_subsystem.h"
 #include "ui/ui.h"
 
 #include <chrono>

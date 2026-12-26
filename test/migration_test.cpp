@@ -8,7 +8,7 @@
 
 #include "platform/config.h"
 #include "platform/config_store.h"
-#include "platform/migration.h"
+#include "providers/migration.h"
 #include "test_fs.h"
 #include "test_platform.h"
 

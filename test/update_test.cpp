@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-#include "network/json.h"
+#include "common/json.h"
 #include "platform/json_file.h"
 #include "platform/update.h"
 #include "test_fs.h"

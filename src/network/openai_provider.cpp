@@ -1,4 +1,4 @@
-#include "network/json.h"
+#include "common/json.h"
 #include "network/json_io.h"
 #include "network/network.h"
 #include "network/sse_parse.h"
@@ -294,6 +294,7 @@ namespace openai {
                     outs.push_back(make_error_event(Status::TRUNCATED,
                         "response cut off at the output "
                         "token limit"));
+                    state.terminal = true;
                     outs.push_back(make_done_event());
                     return;
                 }
@@ -308,6 +309,7 @@ namespace openai {
             emit_usage_once(state, *u, outs);
         }
         if (done) {
+            state.terminal = true;
             outs.push_back(make_done_event());
         } else if (outs.empty()) {
             outs.push_back(make_delta_event(""));

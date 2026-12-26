@@ -1,5 +1,7 @@
 #pragma once
 
+#include "common/subsystem.h"
+
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -11,7 +13,6 @@
 
 #include "acp/protocol.h"
 #include "acp/updates.h"
-#include "acp/wire.h"
 #include "app/application_state.h"
 #include "common/imza_signal.h"
 #include "platform/file_lock.h"
@@ -83,6 +84,8 @@ private:
     // this shape.
     void push(const std::string& session_id,
         const std::function<std::string(AcpSession&)>& build);
+    void push_frames(const std::string& session_id,
+        const std::function<std::vector<std::string>(AcpSession&)>& build);
     void reply(const JsonValue& id, const JsonValue& result);
     void reply_error(const JsonValue& id, int code, std::string_view message,
         const std::string& session_id = { });
@@ -146,7 +149,7 @@ private:
     // shared_ptr: a prompt thread keeps its session alive across a
     // concurrent session/close, so erasure needs no deferral protocol.
     std::map<std::string, std::shared_ptr<AcpSession>> _sessions;
-    std::vector<std::jthread> _prompt_threads;
+    WorkerPool _prompt_workers;
     std::int64_t _next_client_call = 1;
     // Advertised by the client at initialize; asks fail closed without it.
     bool _elicitation_form = false;

@@ -1,5 +1,5 @@
 #include "common/util.h"
-#include "network/json.h"
+#include "common/json.h"
 #include "network/json_io.h"
 #include "network/network.h"
 #include "network/sse_parse.h"

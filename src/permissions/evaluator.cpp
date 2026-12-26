@@ -2,12 +2,11 @@
 
 #include "conversation/session.h"
 
-#include "network/json.h"
-#include "permissions/shell_analysis.h"
+#include "common/json.h"
+#include "common/tool_args.h"
 #include "platform/config.h"
 #include "runtime/mcp_subsystem.h"
-#include "tools/skills.h"
-#include "tools/tool.h"
+#include "workspace/skills.h"
 
 #include <filesystem>
 #include <string>

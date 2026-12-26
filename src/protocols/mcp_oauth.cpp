@@ -1,20 +1,26 @@
 #include "protocols/mcp_oauth.h"
 
 #include "common/sha256.h"
+#include "common/url.h"
 #include "common/util.h"
-#include "network/json.h"
+#include "common/json.h"
 #include "protocols/mcp.h"
 
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <charconv>
 #include <chrono>
+#include <cstdint>
 #include <ctime>
+#include <fstream>
 #include <random>
+#include <span>
 
 #ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <bcrypt.h>
 
 #include <mutex>
 #else
@@ -24,6 +30,11 @@
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
+#if defined(__APPLE__)
+#include <stdlib.h>
+#elif defined(__linux__)
+#include <sys/random.h>
+#endif
 #endif
 
 namespace imza {
@@ -126,51 +137,70 @@ namespace {
     constexpr std::string_view PKCE_CHARS
         = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
 
+    void fill_csprng_bytes(std::span<std::uint8_t> out)
+    {
+#if defined(_WIN32)
+        if (BCryptGenRandom(nullptr, out.data(),
+                static_cast<ULONG>(out.size()),
+                BCRYPT_USE_SYSTEM_PREFERRED_RNG)
+            == 0) {
+            return;
+        }
+#elif defined(__APPLE__)
+        arc4random_buf(out.data(), out.size());
+        return;
+#elif defined(__linux__)
+        std::size_t filled = 0;
+        while (filled < out.size()) {
+            const ssize_t n = ::getrandom(
+                out.data() + filled, out.size() - filled, 0);
+            if (n > 0) {
+                filled += static_cast<std::size_t>(n);
+                continue;
+            }
+            if (n < 0 && errno == EINTR) {
+                continue;
+            }
+            break;
+        }
+        if (filled == out.size()) {
+            return;
+        }
+#endif
+#ifndef _WIN32
+        std::ifstream urandom("/dev/urandom", std::ios::binary);
+        if (urandom.read(reinterpret_cast<char*>(out.data()),
+                static_cast<std::streamsize>(out.size()))) {
+            return;
+        }
+#endif
+        std::random_device rd;
+        for (std::uint8_t& byte : out) {
+            byte = static_cast<std::uint8_t>(rd());
+        }
+    }
+
     std::string random_string(std::size_t length)
     {
-        thread_local std::mt19937_64 engine { std::random_device { }() };
-        std::uniform_int_distribution<std::size_t> pick(
-            0, PKCE_CHARS.size() - 1);
+        // Rejection-sample over OS CSPRNG bytes so every character in
+        // PKCE_CHARS is chosen uniformly without modulo bias.
+        constexpr std::size_t alphabet = PKCE_CHARS.size();
+        constexpr std::size_t limit    = 256 - (256 % alphabet);
         std::string out;
         out.reserve(length);
-        for (std::size_t i = 0; i < length; ++i) {
-            out.push_back(PKCE_CHARS[pick(engine)]);
+        std::array<std::uint8_t, 128> buf { };
+        while (out.size() < length) {
+            fill_csprng_bytes(buf);
+            for (const std::uint8_t byte : buf) {
+                if (byte < limit) {
+                    out.push_back(PKCE_CHARS[byte % alphabet]);
+                    if (out.size() == length) {
+                        break;
+                    }
+                }
+            }
         }
         return out;
-    }
-
-    std::string_view url_scheme(std::string_view url)
-    {
-        const auto separator = url.find("://");
-        return separator == std::string_view::npos ? std::string_view { }
-                                                   : url.substr(0, separator);
-    }
-
-    std::string url_origin(std::string_view url)
-    {
-        const auto separator = url.find("://");
-        if (separator == std::string_view::npos) {
-            return { };
-        }
-        const auto path_start = url.find('/', separator + 3);
-        return path_start == std::string_view::npos
-            ? std::string(url)
-            : std::string(url.substr(0, path_start));
-    }
-
-    bool loopback_host(std::string_view url)
-    {
-        const std::string origin = url_origin(url);
-        if (origin.empty()) {
-            return false;
-        }
-        const auto separator  = origin.find("://");
-        std::string_view host = std::string_view(origin).substr(separator + 3);
-        if (host.starts_with("127.0") || host == "localhost"
-            || host == "[::1]") {
-            return true;
-        }
-        return false;
     }
 
 } // namespace
@@ -180,7 +210,7 @@ namespace {
 // validation so the policy lives once.
 bool mcp_oauth_endpoint_allowed(std::string_view url)
 {
-    return url_scheme(url) == "https" || loopback_host(url);
+    return is_https_or_loopback_url(url);
 }
 
 namespace {

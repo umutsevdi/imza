@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "common/imza_signal.h"
+#include "common/subsystem.h"
 #include "common/types.h"
 
 namespace imza {

@@ -1,6 +1,6 @@
 #include "platform/update.h"
 
-#include "network/json.h"
+#include "common/json.h"
 #include "network/network.h"
 #include "platform/command_runner.h"
 #include "platform/config.h"

@@ -154,21 +154,6 @@ namespace {
 
 } // namespace
 
-Status normalize_web_url(const std::string& raw, std::string& out)
-{
-    const std::string url(trim(raw));
-    const std::string scheme
-        = to_lower(url.size() >= 8 ? url.substr(0, 8) : url);
-    if (scheme.starts_with("https://")) {
-        out = url;
-    } else if (scheme.starts_with("http://")) {
-        out = "https://" + url.substr(7);
-    } else {
-        return Status::INVALID_URL;
-    }
-    return Status::OK;
-}
-
 Status fetch_url(
     const std::string& raw_url, FetchedPage& page, std::string& detail)
 {

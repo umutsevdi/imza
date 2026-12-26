@@ -2,16 +2,21 @@
 
 #include "platform/file_lock.h"
 
+#include <atomic>
+#include <cstdint>
 #include <fstream>
 #include <sstream>
 #include <variant>
 
 #ifdef _WIN32
+#include <process.h>
 #include <windows.h>
 #include <cerrno>
 #include <chrono>
 #include <system_error>
 #include <thread>
+#else
+#include <unistd.h>
 #endif
 
 namespace imza {
@@ -102,14 +107,28 @@ Status write_json_file(
     ec.clear();
 #endif
 
-    const std::filesystem::path tmp = path.string() + ".tmp";
+    static std::atomic<std::uint64_t> tmp_seq { 0 };
+    const std::uint64_t seq = tmp_seq.fetch_add(1, std::memory_order_relaxed);
+#ifdef _WIN32
+    const auto pid = static_cast<std::uint64_t>(_getpid());
+#else
+    const auto pid = static_cast<std::uint64_t>(::getpid());
+#endif
+    const std::filesystem::path tmp = path.string() + ".tmp."
+        + std::to_string(pid) + "." + std::to_string(seq);
+    const auto cleanup_tmp = [&tmp] {
+        std::error_code remove_ec;
+        std::filesystem::remove(tmp, remove_ec);
+    };
     {
         std::ofstream file(tmp, std::ios::binary | std::ios::trunc);
         if (!file) {
+            cleanup_tmp();
             return Status::CONFIG_ERROR;
         }
         file << serialized << '\n';
         if (!file) {
+            cleanup_tmp();
             return Status::CONFIG_ERROR;
         }
     }
@@ -145,7 +164,11 @@ Status write_json_file(
         std::filesystem::rename(tmp, path, ec);
     }
 #endif
-    return ec ? Status::CONFIG_ERROR : Status::OK;
+    if (ec) {
+        cleanup_tmp();
+        return Status::CONFIG_ERROR;
+    }
+    return Status::OK;
 }
 
 } // namespace imza

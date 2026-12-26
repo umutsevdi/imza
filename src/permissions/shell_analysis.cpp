@@ -484,37 +484,6 @@ bool shell_builtin_allowed(std::string_view program)
     return false;
 }
 
-bool shell_deletion_denied(std::string_view program)
-{
-    // The replacement binding is imza.fs.remove; the evaluator turns this
-    // into the model-facing guidance.
-    static constexpr std::array<std::string_view, 6> denied { "rm", "rmdir",
-        "del", "erase", "unlink", "shred" };
-    for (const std::string_view candidate : denied) {
-        if (program == candidate) {
-            return true;
-        }
-    }
-    return false;
-}
-
-bool shell_launcher_denied(std::string_view program)
-{
-    // The set analyze_shell unwraps: a grant naming one of these would
-    // authorize every command the program can run.
-    static constexpr std::array<std::string_view, 29> denied { "env", "sudo",
-        "doas", "xargs", "nice", "nohup", "time", "stdbuf", "command", "exec",
-        "sh", "bash", "zsh", "dash", "ksh", "fish", "cmd", "cmd.exe",
-        "powershell", "pwsh", "python", "python3", "perl", "ruby", "node",
-        "php", "lua", "awk", "gawk" };
-    for (const std::string_view candidate : denied) {
-        if (program == candidate) {
-            return true;
-        }
-    }
-    return false;
-}
-
 bool shell_program_option_denied(
     std::string_view program, std::string_view option)
 {

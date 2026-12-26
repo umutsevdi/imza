@@ -2,7 +2,7 @@
 
 #include <string>
 
-#include "network/json.h"
+#include "common/json.h"
 #include "test_helpers.h"
 #include "tools/bindings.h"
 #include "tools/lua.h"

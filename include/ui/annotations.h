@@ -20,10 +20,10 @@ ftxui::Component make_input(ftxui::InputOption option);
 // row count for the host's row bookkeeping.
 ftxui::Element annotation_note_card(
     std::string_view body, int width, int* height);
-// Editor card showing `draft` as a wrapped, cursor-less input with
+// Editor card showing `draft` as a wrapped input with `cursor` and
 // `placeholder`; *height as above.
 ftxui::Element annotation_editor_card(std::string_view draft, int width,
-    std::string_view placeholder, int* height);
+    std::string_view placeholder, int* height, std::size_t cursor = 0);
 
 // What a host pane should do after the open editor handled a key.
 enum class AnnotationAction {
@@ -49,6 +49,10 @@ public:
     ftxui::Component input() const { return _input; }
     bool is_open() const { return _open; }
     const std::string& draft() const { return _draft; }
+    std::size_t cursor() const
+    {
+        return _draft_cursor > 0 ? static_cast<std::size_t>(_draft_cursor) : 0;
+    }
     const Anchor& anchor() const { return _anchor; }
     // Set when editing an existing note; nullopt for a new note.
     std::optional<int> editing_id() const { return _editing; }

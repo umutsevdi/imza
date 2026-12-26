@@ -4,7 +4,7 @@
 #include <string>
 #include <string_view>
 
-#include "network/json.h"
+#include "common/json.h"
 
 namespace imza {
 

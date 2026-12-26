@@ -1,10 +1,9 @@
 #include "tools/tool.h"
+#include "common/json.h"
 #include "common/util.h"
 #include "conversation/session.h"
-#include "network/json.h"
 #include "runtime/mcp_subsystem.h"
-#include "tools/skills.h"
-#include "turn/delegation.h"
+#include "workspace/skills.h"
 
 #include <chrono>
 #include <filesystem>

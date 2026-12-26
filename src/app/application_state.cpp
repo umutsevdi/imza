@@ -9,8 +9,8 @@
 #include "platform/command_runner.h"
 #include "platform/credential_subsystem.h"
 #include "runtime/mcp_subsystem.h"
-#include "tools/skill_subsystem.h"
-#include "tools/skills.h"
+#include "runtime/skill_subsystem.h"
+#include "workspace/skills.h"
 #include "turn/delegation.h"
 #include "turn/prompt_store.h"
 #include "turn/turn_runner.h"
@@ -239,12 +239,13 @@ namespace {
     // sink may be installed before the store is created.
     void wire_error_sink(ApplicationState& state)
     {
-        ApplicationState* raw = &state;
-        state.session->set_error_sink([raw](std::string message) {
-            if (raw->notifications) {
-                raw->notifications->publish(true, std::move(message));
-            }
-        });
+        ApplicationState* raw  = &state;
+        state.error_subscription
+            = state.session->subscribe_to_error([raw](const std::string& message) {
+                  if (raw->notifications) {
+                      raw->notifications->publish(true, message);
+                  }
+              });
     }
 
     // Lazy so the roster can be built before the session exists.
@@ -305,16 +306,52 @@ namespace {
         std::vector<Tool> tools)
     {
         ApplicationState* raw = state.get();
-        state->runner         = std::make_unique<TurnRunner>(
-            *raw, state->post, std::move(tools), std::move(stream_fn),
+        TurnDeps turn_deps {
+            .session       = state->session,
+            .providers     = state->providers,
+            .prompts       = state->prompts,
+            .environment   = state->environment,
+            .permissions   = state->permissions,
+            .notifications = state->notifications,
+            .mcp           = state->mcp,
+            .runtime_flags = state->runtime_flags,
+            .is_sidechat   = state->is_sidechat,
+            .max_subagents = state->max_subagents,
+        };
+        state->runner = std::make_unique<TurnRunner>(
+            std::move(turn_deps), state->post, std::move(tools),
+            std::move(stream_fn),
             [raw](ModalPayload payload) {
                 return request_modal(*raw, std::move(payload));
             },
             [raw](std::string error) {
                 on_turn_finished(*raw, std::move(error));
             });
+        DelegationDeps delegation_deps {
+            .session     = state->session,
+            .providers   = state->providers,
+            .prompts     = state->prompts,
+            .environment = state->environment,
+            .subagents   = state->subagents,
+            .mcp         = state->mcp,
+            .spawn_child = [raw](PostFn post, StreamFn child_stream,
+                               ModalRequestFn routing, std::string label) {
+                auto child = make_child_application_state(*raw, std::move(post),
+                    std::move(child_stream), std::move(routing),
+                    std::move(label));
+                auto child_session = child->session;
+                auto submit        = [child](std::string text,
+                                  const ProviderSelection& selection,
+                                  Session::Mode mode) {
+                    child->delegation->submit_delegated(
+                        std::move(text), selection, mode);
+                };
+                return DelegatedChild { std::move(child_session),
+                    std::move(submit), std::move(child) };
+            },
+        };
         state->delegation = std::make_unique<Delegation>(
-            *raw, state->post,
+            std::move(delegation_deps), state->post,
             [raw](ModalPayload payload) {
                 return request_modal(*raw, std::move(payload));
             },
@@ -372,6 +409,7 @@ namespace {
             = std::move(config.mcp_servers);
         // Taken before the config moves into the config store.
         std::vector<std::string> instructions = std::move(config.instructions);
+        const int max_subagents               = config.capabilities.subagents;
         // Resolves the providers off the startup path; ConfigStore overlays
         // what it finds.
         state->credentials = std::make_shared<CredentialSubsystem>(
@@ -473,7 +511,7 @@ namespace {
         state->post          = guarded_post(state.get(), std::move(post));
         state->on_exit       = [] { };
         state->runtime_flags = runtime_flags;
-        state->max_subagents = config.capabilities.subagents;
+        state->max_subagents = max_subagents;
         state->can_delegate  = true;
         if (use_default_tools) {
             ApplicationState* captured = state.get();
@@ -566,6 +604,7 @@ ApplicationState::~ApplicationState()
     provider_subscription.disconnect();
     update_subscription.disconnect();
     credential_subscription.disconnect();
+    error_subscription.disconnect();
     env_subscription.disconnect();
     system_subscription.disconnect();
     for (auto component = stoppable.rbegin(); component != stoppable.rend();

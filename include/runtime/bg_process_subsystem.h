@@ -14,6 +14,7 @@
 #include <string_view>
 #include <thread>
 
+#include "common/subsystem.h"
 #include "common/types.h"
 
 namespace imza {
@@ -50,15 +51,17 @@ public:
         }
         return status;
     }
-    // `timeout` <= 0 waits forever; `running` stays true on a timeout.
-    BackgroundProcessStatus wait(std::chrono::milliseconds timeout)
+    // `timeout` <= 0 waits forever; `running` stays true on a timeout or
+    // stop request.
+    BackgroundProcessStatus wait(
+        std::chrono::milliseconds timeout, std::stop_token stop = { })
     {
         std::unique_lock lock(_mutex);
         const auto done = [&] { return !_status.running; };
         if (timeout <= std::chrono::milliseconds::zero()) {
-            _changed.wait(lock, done);
+            _changed.wait(lock, stop, done);
         } else {
-            _changed.wait_for(lock, timeout, done);
+            _changed.wait_for(lock, stop, timeout, done);
         }
         BackgroundProcessStatus status = _status;
         if (status.running) {
@@ -76,7 +79,7 @@ private:
     }
 
     mutable std::mutex _mutex;
-    std::condition_variable _changed;
+    std::condition_variable_any _changed;
     const std::chrono::steady_clock::time_point _started;
     BackgroundProcessStatus _status;
 };

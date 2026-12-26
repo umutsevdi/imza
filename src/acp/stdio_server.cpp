@@ -1,3 +1,4 @@
+#include "acp/stdio_server.h"
 #include "acp/adapter.h"
 
 #include <cstdio>

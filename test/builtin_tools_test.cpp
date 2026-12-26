@@ -5,7 +5,7 @@
 
 #include "conversation/session.h"
 #include "test_fs.h"
-#include "tools/skills.h"
+#include "workspace/skills.h"
 #include "tools/tool.h"
 
 TEST_CASE("builtin tools expose the current tool set")

@@ -1,9 +1,9 @@
 #include "conversation/tool_format.h"
 #include "common/util.h"
 #include "conversation/format.h"
-#include "network/json.h"
+#include "common/json.h"
 #include "network/json_io.h"
-#include "tools/tool_args.h"
+#include "common/tool_args.h"
 
 #include <algorithm>
 #include <cctype>

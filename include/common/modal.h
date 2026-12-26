@@ -32,32 +32,6 @@ struct ModalAnswer {
     std::vector<QuestionAnswer> cards;
 };
 
-struct ConnectResult {
-    std::string id;
-    std::string endpoint;
-    std::string api_key;
-    std::string label;
-    bool persist = true;
-    std::string refresh_token;
-    std::int64_t expires_at = 0;
-    std::string account_id;
-};
-
-struct ModelChoice {
-    std::string connection_id;
-    std::string model_id;
-};
-
-struct SkillPolicyChange {
-    std::string name;
-    std::string project_root;
-    SkillPolicy policy = SkillPolicy::ASK;
-};
-
-struct SkillPolicyChanges {
-    std::vector<SkillPolicyChange> entries;
-};
-
 struct ViewerModal {
     std::string title;
     std::string content;

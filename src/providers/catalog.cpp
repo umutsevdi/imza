@@ -1,5 +1,5 @@
 #include "providers/catalog.h"
-#include "network/json.h"
+#include "common/json.h"
 #include "platform/json_file.h"
 
 #include <algorithm>

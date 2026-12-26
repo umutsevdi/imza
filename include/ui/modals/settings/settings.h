@@ -9,7 +9,7 @@
 #include <string_view>
 
 #include "app/application_state.h"
-#include "app/settings_tabs.h"
+#include "app/slash_commands.h"
 #include "app/slash_commands.h"
 #include "ui/modals/settings/row_list.h"
 

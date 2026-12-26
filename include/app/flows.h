@@ -108,9 +108,6 @@ void start_session_trim(ApplicationState& state);
 // entries flagged.
 std::vector<SkillsEntry> skills_entries(const ApplicationState& state);
 RuntimeFlag runtime_flags_for(const CliResult& result);
-// Serve ACP over stdio until the client disconnects or stdin closes;
-// saves the active session on the way out.
-int run_acp(std::shared_ptr<ApplicationState> state);
 OneShotResult run_one_shot(
     ApplicationState& state, const OneShotRequest& request);
 int one_shot_exit_code(OneShotResult::Kind kind);

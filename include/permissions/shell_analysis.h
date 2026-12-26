@@ -5,6 +5,8 @@
 #include <string_view>
 #include <vector>
 
+#include "common/shell_policy.h"
+
 namespace imza {
 
 struct ShellInvocation {
@@ -41,19 +43,6 @@ struct ShellAnalysis {
 ShellAnalysis analyze_shell(std::string_view command);
 bool shell_builtin_allowed(std::string_view program);
 bool shell_readonly_allowed(const ShellInvocation& invocation);
-
-// Programs that delete filesystem content. They never run through the
-// shell: deletion goes through imza.fs.remove so it cannot bypass the
-// filesystem permission gate. Absolute: no session, startup, or
-// --allow-cmd grant re-enables one.
-bool shell_deletion_denied(std::string_view program);
-
-// Programs that run code the analyzer cannot read: shells, command
-// multiplexers, wrappers, and interpreters. analyze_shell unwraps what it
-// can, so these names never survive into a classifiable invocation; a
-// grant naming one is refused, because it would authorize every command
-// the program can run.
-bool shell_launcher_denied(std::string_view program);
 
 // Options that make a program read configuration or run code the analyzer
 // cannot see (git's `-c` and its remote-command hooks). Such an option

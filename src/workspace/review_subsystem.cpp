@@ -1,6 +1,6 @@
 #include "workspace/review_subsystem.h"
 #include "common/util.h"
-#include "network/json.h"
+#include "common/json.h"
 #include "platform/command_runner.h"
 
 #include <algorithm>
@@ -320,6 +320,17 @@ std::vector<ReviewComment> ReviewSubsystem::comments() const
     return _state.comments;
 }
 
+ReviewSubsystem::ReviewSubsystem()
+    : _loader([this](std::filesystem::path root, const std::stop_token& stop) {
+        set_loading();
+        ReviewLoadResult result = load_repository_review(root);
+        if (!stop.stop_requested()) {
+            set_result(std::move(result));
+        }
+    })
+{
+}
+
 ReviewSubsystem::~ReviewSubsystem() { stop(); }
 
 bool ReviewSubsystem::active() const
@@ -330,37 +341,39 @@ bool ReviewSubsystem::active() const
 
 void ReviewSubsystem::set_active(bool active)
 {
-    bool start = false;
+    std::filesystem::path pending;
     {
         std::lock_guard lock(_mutex);
         if (_active == active) {
             return;
         }
         _active = active;
-        start   = active && _reload_pending;
-        if (!active) {
-            _reload_pending = false;
+        if (active && _has_deferred) {
+            pending       = std::move(_deferred_root);
+            _has_deferred = false;
+        } else if (!active) {
+            _has_deferred = false;
         }
     }
-    if (start) {
-        _maybe_start_worker();
+    if (!pending.empty() && alive()) {
+        _loader.submit(std::move(pending));
     }
 }
 
 void ReviewSubsystem::reload(std::filesystem::path root)
 {
-    if (root.empty()) {
+    if (root.empty() || !alive()) {
         return;
     }
     {
         std::lock_guard lock(_mutex);
-        _reload_root    = std::move(root);
-        _reload_pending = true;
         if (!_active) {
+            _deferred_root = std::move(root);
+            _has_deferred  = true;
             return;
         }
     }
-    _maybe_start_worker();
+    _loader.submit(std::move(root));
 }
 
 void ReviewSubsystem::stop()
@@ -368,56 +381,9 @@ void ReviewSubsystem::stop()
     mark_dead();
     {
         std::lock_guard lock(_mutex);
-        _reload_pending = false;
+        _has_deferred = false;
     }
-    std::lock_guard worker_lock(_worker_mutex);
-    if (_worker.joinable()) {
-        _worker.request_stop();
-        _worker.join();
-    }
-}
-
-void ReviewSubsystem::_maybe_start_worker()
-{
-    std::lock_guard worker_lock(_worker_mutex);
-    if (!alive()) {
-        return;
-    }
-    {
-        std::lock_guard lock(_mutex);
-        if (_reload_running) {
-            // A live worker will observe the pending request.
-            return;
-        }
-        _reload_running = true;
-    }
-    // The previous worker has exited (running was false); joining waits
-    // only for its teardown.
-    if (_worker.joinable()) {
-        _worker.join();
-    }
-    _worker = std::jthread([this](const std::stop_token& stop) {
-        for (;;) {
-            std::filesystem::path root;
-            {
-                std::lock_guard lock(_mutex);
-                if (!_reload_pending || stop.stop_requested()) {
-                    _reload_running = false;
-                    return;
-                }
-                root            = _reload_root;
-                _reload_pending = false;
-            }
-            set_loading();
-            ReviewLoadResult result = load_repository_review(root);
-            if (stop.stop_requested()) {
-                std::lock_guard lock(_mutex);
-                _reload_running = false;
-                return;
-            }
-            set_result(std::move(result));
-        }
-    });
+    _loader.stop();
 }
 
 void ReviewSubsystem::set_loading()

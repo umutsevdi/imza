@@ -1,5 +1,7 @@
 #pragma once
 
+#include "common/subsystem.h"
+
 #include "common/imza_signal.h"
 #include "common/types.h"
 #include "platform/config.h"

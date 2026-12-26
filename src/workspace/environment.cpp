@@ -744,7 +744,7 @@ void Environment::_request_repository_refresh()
 
 void Environment::_run_git_action(
     std::function<GitActionResult(const std::filesystem::path&)> action,
-    GitActionPost post, GitActionCallback on_done)
+    PostFn post, GitActionCallback on_done)
 {
     const std::optional<std::filesystem::path> root = _project_root();
     if (!root.has_value()) {
@@ -768,13 +768,13 @@ void Environment::_run_git_action(
 }
 
 void Environment::stage(const std::string& path, bool staged,
-    GitActionPost post, GitActionCallback on_done)
+    PostFn post, GitActionCallback on_done)
 {
     stage_many({ path }, staged, std::move(post), std::move(on_done));
 }
 
 void Environment::stage_many(std::vector<std::string> paths, bool staged,
-    GitActionPost post, GitActionCallback on_done)
+    PostFn post, GitActionCallback on_done)
 {
     _run_git_action(
         [paths = std::move(paths), staged](const std::filesystem::path& root) {
@@ -784,7 +784,7 @@ void Environment::stage_many(std::vector<std::string> paths, bool staged,
 }
 
 void Environment::commit(
-    std::string message, GitActionPost post, GitActionCallback on_done)
+    std::string message, PostFn post, GitActionCallback on_done)
 {
     _run_git_action(
         [message = std::move(message)](const std::filesystem::path& root) {
@@ -793,7 +793,7 @@ void Environment::commit(
         std::move(post), std::move(on_done));
 }
 
-void Environment::push(GitActionPost post, GitActionCallback on_done)
+void Environment::push(PostFn post, GitActionCallback on_done)
 {
     _run_git_action(
         [](const std::filesystem::path& root) { return git_push(root); },
@@ -801,7 +801,7 @@ void Environment::push(GitActionPost post, GitActionCallback on_done)
 }
 
 void Environment::commit_context(
-    GitActionPost post, std::function<void(CommitContext)> on_done)
+    PostFn post, std::function<void(CommitContext)> on_done)
 {
     // Pooled like the actions so git never runs on the UI thread, but a
     // read-only query nudges no refresh.
@@ -931,6 +931,12 @@ std::vector<Skill> Environment::skills() const { return *sorted_skills(); }
 
 std::shared_ptr<const std::vector<Skill>> Environment::sorted_skills() const
 {
+    {
+        std::shared_lock lock(_workspace_mutex);
+        if (_sorted_skills != nullptr) {
+            return _sorted_skills;
+        }
+    }
     // The system() and workspace() accessors take the same mutex: read the
     // raw members under the held lock instead.
     std::unique_lock lock(_workspace_mutex);

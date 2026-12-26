@@ -8,7 +8,7 @@
 #include <thread>
 #include <vector>
 
-#include "network/json.h"
+#include "common/json.h"
 #include "network/json_io.h"
 #include "permissions/permission_store.h"
 #include "platform/config.h"

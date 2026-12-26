@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common/types.h"
+#include "common/url.h"
 
 #include <string>
 
@@ -11,9 +12,6 @@ struct FetchedPage {
     std::string body;
     long http_code = 0;
 };
-
-// Validates a raw URL (http/https only) and upgrades http:// to https://.
-Status normalize_web_url(const std::string& raw, std::string& out);
 
 Status fetch_url(
     const std::string& url, FetchedPage& page, std::string& detail);

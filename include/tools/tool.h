@@ -10,14 +10,13 @@
 
 #include "common/tool_call.h"
 #include "common/types.h"
-#include "network/json.h"
+#include "common/json.h"
 #include "tools/lua.h"
-#include "tools/tool_args.h"
+#include "common/tool_args.h"
 
 namespace imza {
 
 struct Skill;
-class Delegation;
 
 // Exact prefix tests match on when the model calls an unregistered tool.
 inline constexpr const char* UNKNOWN_TOOL_PREFIX = "unknown tool: ";

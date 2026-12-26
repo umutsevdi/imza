@@ -105,13 +105,21 @@ bool SessionStore::trim(std::chrono::days age)
     std::lock_guard<std::mutex> lock_guard(_mutex);
     // alive() is checked under the same mutex stop() flips it under, so no
     // sweep can start once shutdown has begun.
-    if (!alive() || _trim_worker.joinable()) {
+    if (!alive() || _trim_running.load()) {
         return false;
     }
+    if (_trim_worker.joinable()) {
+        _trim_worker.join();
+    }
+    _trim_running.store(true);
     _generation.fetch_add(1);
     const std::uint64_t generation = _generation.load();
     _trim_worker = std::jthread([this, age, keep = _active_session_path,
                                     generation](std::stop_token stop) {
+        struct Guard {
+            std::atomic<bool>& running;
+            ~Guard() { running.store(false); }
+        } guard { _trim_running };
         if (stop.stop_requested()) {
             return;
         }

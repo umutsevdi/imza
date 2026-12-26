@@ -1,7 +1,7 @@
-#include "tools/mcp_catalog.h"
+#include "runtime/mcp_catalog.h"
 
 #include "mcp_catalog.inc"
-#include "network/json.h"
+#include "common/json.h"
 
 #include <glaze/glaze.hpp>
 

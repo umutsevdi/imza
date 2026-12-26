@@ -103,11 +103,11 @@ namespace {
 
         void text(std::string_view body, const Style& fl)
         {
-            if (_quote_depth > 0 && _quote_first) {
-                _quote_first = false;
+            if (!_quotes.empty() && _quotes.back().first) {
+                _quotes.back().first = false;
                 if (body.rfind("[!ERROR]", 0) == 0) {
                     body.remove_prefix(8);
-                    _quote_alert = true;
+                    _quotes.back().alert = true;
                 }
             }
             if (_in_cell) {
@@ -168,8 +168,7 @@ namespace {
         void quote_begin()
         {
             _frames.emplace_back();
-            ++_quote_depth;
-            _quote_first = true;
+            _quotes.push_back({ .first = true, .alert = false });
         }
 
         void quote_end()
@@ -177,11 +176,14 @@ namespace {
             Element body = _frames.back().empty() ? ftxui::text("")
                                                   : vbox(_frames.back());
             _frames.pop_back();
-            if (_quote_alert) {
-                body |= bold | color(_theme.red);
-                _quote_alert = false;
+            bool alert = false;
+            if (!_quotes.empty()) {
+                alert = _quotes.back().alert;
+                _quotes.pop_back();
             }
-            --_quote_depth;
+            if (alert) {
+                body |= bold | color(_theme.red);
+            }
             if (_theme.quote_background) {
                 _add(std::move(body) | bgcolor(*_theme.quote_background));
             } else {
@@ -377,11 +379,11 @@ namespace {
         const Theme& _theme;
 
         bool _in_paragraph = false;
-        // Open quote state: [!ERROR] on the first literal tints the whole
-        // quote red; nested frames keep the flag until the outermost close.
-        int _quote_depth  = 0;
-        bool _quote_first = false;
-        bool _quote_alert = false;
+        struct QuoteFrame {
+            bool first = true;
+            bool alert = false;
+        };
+        std::vector<QuoteFrame> _quotes;
         bool _in_cell     = false;
         bool _needs_sep   = false;
         Elements _words;
@@ -402,9 +404,17 @@ namespace {
         bool row_is_header = false;
         TableSpec spec;
 
-        std::vector<int> lists = std::move(list_stack); // 1 = ordered, 0 =
-                                                        // bullet; depth via
-                                                        // size
+        struct ListFrame {
+            bool ordered   = false;
+            int item_index = 0;
+        };
+        std::vector<ListFrame> lists;
+        lists.reserve(list_stack.size());
+        for (std::size_t i = 0; i < list_stack.size(); ++i) {
+            lists.push_back(
+                { list_stack[i] == 1,
+                    i + 1 == list_stack.size() ? item_index : 0 });
+        }
 
         Style st;
 
@@ -480,22 +490,23 @@ namespace {
                         cmark_node_get_fence_info(node));
                     break;
                 case CMARK_NODE_BLOCK_QUOTE: s.quote_begin(); break;
-                case CMARK_NODE_LIST:
+                case CMARK_NODE_LIST: {
+                    const bool ordered
+                        = cmark_node_get_list_type(node) == CMARK_ORDERED_LIST;
+                    // Restart numbering per list frame so nested lists never
+                    // overwrite an enclosing ordered list's counter; start
+                    // honors the source's first number.
                     lists.push_back(
-                        cmark_node_get_list_type(node) == CMARK_ORDERED_LIST
-                            ? 1
-                            : 0);
-                    // Restart numbering per list so a bullet list does
-                    // not skew the next ordered list's first marker;
-                    // start honors the source's first number.
-                    item_index = cmark_node_get_list_start(node) - 1;
-                    s.list_begin(lists.back() == 1);
+                        { ordered, cmark_node_get_list_start(node) - 1 });
+                    s.list_begin(ordered);
                     break;
+                }
                 case CMARK_NODE_ITEM: {
                     std::string prefix;
-                    if (!lists.empty() && lists.back() == 1) {
-                        ++item_index;
-                        prefix = std::to_string(item_index) + ". ";
+                    if (!lists.empty() && lists.back().ordered) {
+                        ++lists.back().item_index;
+                        prefix
+                            = std::to_string(lists.back().item_index) + ". ";
                     } else {
                         prefix = "- ";
                     }

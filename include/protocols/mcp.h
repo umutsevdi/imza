@@ -1,6 +1,6 @@
 #pragma once
 
-#include "network/json.h"
+#include "common/json.h"
 #include "network/network.h"
 
 #include <cstdint>

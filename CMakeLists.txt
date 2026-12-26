@@ -88,21 +88,47 @@ include(cmake/generation.cmake)
 file(GLOB TEST_SOURCES CONFIGURE_DEPENDS "test/*.cpp")
 
 # ---- Library layout ----
-# The src/ tree maps onto static libraries by role, not one-per-folder:
-# ten of the thirteen src/ folders (acp, app, conversation, permissions,
-# platform, providers, runtime, tools, turn, workspace) are mutually
-# reachable through their headers, so finer boundaries would need source
-# changes. The layering below is what the include graph allows, and each
-# library links only the tiers beneath it:
-#   imza_network     src/network
-#   imza_protocols   src/protocols                 (on network)
-#   imza_foundation  src/platform, src/providers, src/workspace
-#                                                 (on network, protocols)
-#   imza_runtime     src/conversation, src/runtime (on foundation)
-#   imza_execution   src/acp, src/app, src/permissions, src/tools, src/turn
-#                                                 (on runtime, foundation)
-#   imza_ui          src/ui                        (on execution, ftxui)
+# Strict 1:1 directory-to-library acyclic DAG; each library links only the
+# tiers beneath it (verified to have zero circular module dependencies):
+#   imza_common        src/common       (value types & compiled utilities)
+#   imza_treesitter    src/common/ts_query.cpp (on common, tree-sitter)
+#   imza_network       src/network      (on common, libcurl)
+#   imza_protocols     src/protocols    (on network)
+#   imza_platform      src/platform     (on network, libsecret)
+#   imza_providers     src/providers    (on platform)
+#   imza_workspace     src/workspace    (on platform)
+#   imza_runtime       src/runtime      (on platform, protocols)
+#   imza_conversation  src/conversation (on providers, workspace, runtime)
+#   imza_permissions   src/permissions  (on conversation)
+#   imza_tools         src/tools        (on permissions, lua, treesitter)
+#   imza_turn          src/turn         (on tools)
+#   imza_app           src/app          (on turn, CLI11)
+#   imza_acp           src/acp          (on app)
+#   imza_ui            src/ui           (on app, ftxui, cmark, treesitter)
 # Support libraries: imza_lua, imza_cmark, imza_tree_sitter_grammars.
+
+# Common value types and compiled utilities (no curl, no ftxui, no cmark)
+imza_target(imza_common
+    src/common/sha256.cpp
+    src/common/shell_policy.cpp
+    src/common/text_edit.cpp
+    src/common/types.cpp
+    src/common/url.cpp
+    src/common/util.cpp
+)
+target_link_libraries(imza_common PUBLIC
+    glaze::glaze
+)
+
+# Tree-sitter query predicate engine (no ftxui, no curl)
+imza_target(imza_treesitter
+    src/common/ts_query.cpp
+)
+target_link_libraries(imza_treesitter PUBLIC
+    imza_common
+    imza_tree_sitter_grammars
+)
+
 # Network transport (no ftxui, no cmark)
 imza_target(imza_network
     src/network/aws_sign.cpp
@@ -116,8 +142,10 @@ imza_target(imza_network
     src/network/models.cpp
     src/network/web.cpp
 )
+target_link_libraries(imza_network PUBLIC
+    imza_common
+)
 target_link_libraries(imza_network PRIVATE
-    glaze::glaze
     CURL::libcurl
 )
 
@@ -128,31 +156,26 @@ imza_target(imza_protocols
 )
 target_link_libraries(imza_protocols PUBLIC
     imza_network
-    glaze::glaze
 )
-# Platform services and stateless domain support (no ftxui, no cmark)
-imza_target(imza_foundation
+if(WIN32)
+    target_link_libraries(imza_protocols PRIVATE bcrypt)
+endif()
+
+# Platform services (no ftxui, no cmark)
+imza_target(imza_platform
     src/platform/clipboard.cpp
     src/platform/command_runner.cpp
     src/platform/config.cpp
     src/platform/config_store.cpp
-    src/platform/credential_subsystem.cpp
     src/platform/console_mode.cpp
+    src/platform/credential_subsystem.cpp
     src/platform/file_lock.cpp
     src/platform/json_file.cpp
-    src/platform/migration.cpp
     src/platform/process.cpp
     src/platform/update.cpp
-    src/providers/catalog.cpp
-    src/providers/pricing.cpp
-    src/providers/subscriptions.cpp
-    src/workspace/files.cpp
-    src/workspace/git.cpp
 )
-target_link_libraries(imza_foundation PUBLIC
+target_link_libraries(imza_platform PUBLIC
     imza_network
-    imza_protocols
-    glaze::glaze
 )
 if(APPLE)
     # The keychain is reached through /usr/bin/security, never the native API:
@@ -160,100 +183,153 @@ if(APPLE)
 elseif(NOT WIN32)
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(LIBSECRET REQUIRED IMPORTED_TARGET libsecret-1)
-    target_link_libraries(imza_foundation PRIVATE PkgConfig::LIBSECRET)
+    target_link_libraries(imza_platform PRIVATE PkgConfig::LIBSECRET)
 endif()
-
 if(NOT WIN32)
-    target_compile_definitions(imza_foundation PRIVATE
+    target_compile_definitions(imza_platform PRIVATE
         "IMZA_INSTALL_PREFIX=\"${CMAKE_INSTALL_PREFIX}\""
         "IMZA_INSTALL_BINDIR=\"${CMAKE_INSTALL_BINDIR}\""
         "IMZA_INSTALL_DOCDIR=\"${CMAKE_INSTALL_DOCDIR}\""
     )
 endif()
 
-# Domain state and runtime infrastructure (no ftxui, no cmark)
-imza_target(imza_runtime
-    src/conversation/format.cpp
-    src/conversation/input_history.cpp
-    src/conversation/persistence.cpp
-    src/conversation/session.cpp
-    src/conversation/tool_format.cpp
-    src/conversation/session_store.cpp
+# Providers, catalog, pricing, subscriptions, and migration
+imza_target(imza_providers
+    src/providers/catalog.cpp
+    src/providers/migration.cpp
+    src/providers/pricing.cpp
     src/providers/provider_store.cpp
-    src/tools/mcp_catalog.cpp
-    src/runtime/mcp_subsystem.cpp
-    src/tools/web.cpp
-    src/workspace/review_subsystem.cpp
-    src/runtime/bg_process_subsystem.cpp
-    src/runtime/main_thread_queue.cpp
-    src/runtime/modal_queue.cpp
-    src/runtime/notification_store.cpp
-    src/runtime/subagent_subsystem.cpp
-    src/tools/skills.cpp
-    src/tools/skill_subsystem.cpp
+    src/providers/subscriptions.cpp
+)
+target_link_libraries(imza_providers PUBLIC
+    imza_platform
+)
+
+# Workspace discovery, git, files, skills, attachments, and review state
+imza_target(imza_workspace
     src/workspace/attachments.cpp
     src/workspace/environment.cpp
+    src/workspace/file_ops.cpp
+    src/workspace/files.cpp
+    src/workspace/git.cpp
+    src/workspace/review_subsystem.cpp
+    src/workspace/skills.cpp
+)
+target_link_libraries(imza_workspace PUBLIC
+    imza_platform
+)
+
+# Long-lived runtime infrastructure and queues
+imza_target(imza_runtime
+    src/runtime/bg_process_subsystem.cpp
+    src/runtime/main_thread_queue.cpp
+    src/runtime/mcp_catalog.cpp
+    src/runtime/mcp_subsystem.cpp
+    src/runtime/modal_queue.cpp
+    src/runtime/notification_store.cpp
+    src/runtime/skill_subsystem.cpp
+    src/runtime/subagent_subsystem.cpp
 )
 target_include_directories(imza_runtime PRIVATE
     ${PROMPTS_GENERATED_DIR}
 )
 target_link_libraries(imza_runtime PUBLIC
-    imza_foundation
-    imza_network
+    imza_platform
     imza_protocols
 )
 
-# Application composition, turns, and tools (ftxui-free)
-imza_target(imza_execution
-    src/acp/adapter.cpp
-    src/acp/protocol.cpp
-    src/acp/updates.cpp
-    src/acp/wire.cpp
-    src/app/acp_runner.cpp
-    src/app/application_state.cpp
-    src/app/cli.cpp
-    src/app/flows.cpp
-    src/app/one_shot.cpp
-    src/app/settings_tabs.cpp
-    src/app/slash_commands.cpp
+# Conversation transcript, persistence, formatting, and session store
+imza_target(imza_conversation
+    src/conversation/format.cpp
+    src/conversation/input_history.cpp
+    src/conversation/persistence.cpp
+    src/conversation/session.cpp
+    src/conversation/session_store.cpp
+    src/conversation/tool_format.cpp
+)
+target_link_libraries(imza_conversation PUBLIC
+    imza_providers
+    imza_workspace
+    imza_runtime
+)
+
+# Permission policy engine and session grants
+imza_target(imza_permissions
     src/permissions/evaluator.cpp
-    src/permissions/shell.cpp
-    src/permissions/permission_store.cpp
     src/permissions/filesystem.cpp
+    src/permissions/permission_store.cpp
+    src/permissions/shell.cpp
     src/permissions/shell_analysis.cpp
     src/permissions/verdict.cpp
-    src/tools/tool.cpp
-    src/tools/file_ops.cpp
-    src/tools/lua.cpp
+)
+target_link_libraries(imza_permissions PUBLIC
+    imza_conversation
+)
+
+# Model-facing tools and Lua sandbox bindings
+imza_target(imza_tools
     src/tools/bindings/bg.cpp
     src/tools/bindings/bindings.cpp
+    src/tools/bindings/build.cpp
     src/tools/bindings/canvas.cpp
     src/tools/bindings/core.cpp
     src/tools/bindings/fs.cpp
-    src/tools/bindings/plan.cpp
-    src/tools/bindings/build.cpp
-    src/tools/bindings/web.cpp
     src/tools/bindings/mcp.cpp
-    src/tools/bindings/subagent.cpp
+    src/tools/bindings/plan.cpp
     src/tools/bindings/session.cpp
+    src/tools/bindings/subagent.cpp
+    src/tools/bindings/web.cpp
+    src/tools/lua.cpp
+    src/tools/tool.cpp
+    src/tools/web.cpp
+)
+target_include_directories(imza_tools PRIVATE
+    ${TREE_SITTER_GENERATED_DIR}
+)
+target_link_libraries(imza_tools PUBLIC
+    imza_permissions
+    imza_lua
+    imza_treesitter
+)
+
+# Turn execution, delegation, streaming updates, and prompts
+imza_target(imza_turn
     src/turn/delegation.cpp
     src/turn/prompt_store.cpp
     src/turn/stream_updates.cpp
     src/turn/turn_runner.cpp
 )
-target_include_directories(imza_execution PRIVATE
+target_include_directories(imza_turn PRIVATE
     ${PROMPTS_GENERATED_DIR}
-    ${TREE_SITTER_GENERATED_DIR}
 )
-target_link_libraries(imza_execution PRIVATE
+target_link_libraries(imza_turn PUBLIC
+    imza_tools
+)
+
+# Application composition, CLI, flows, slash commands, and one-shot runner
+imza_target(imza_app
+    src/app/application_state.cpp
+    src/app/cli.cpp
+    src/app/flows.cpp
+    src/app/one_shot.cpp
+    src/app/slash_commands.cpp
+)
+target_link_libraries(imza_app PRIVATE
     CLI11::CLI11
 )
-target_link_libraries(imza_execution PUBLIC
-    imza_foundation
-    imza_network
-    imza_runtime
-    imza_lua
-    imza_tree_sitter_grammars
+target_link_libraries(imza_app PUBLIC
+    imza_turn
+)
+
+# ACP JSON-RPC stdio server and session adapter
+imza_target(imza_acp
+    src/acp/adapter.cpp
+    src/acp/protocol.cpp
+    src/acp/stdio_server.cpp
+    src/acp/updates.cpp
+)
+target_link_libraries(imza_acp PUBLIC
+    imza_app
 )
 
 # UI: ftxui components + renderers
@@ -296,12 +372,12 @@ target_include_directories(imza_ui PRIVATE
     ${CMAKE_CURRENT_BINARY_DIR}/generated
 )
 target_link_libraries(imza_ui PUBLIC
-    imza_execution
+    imza_app
     ftxui::ftxui
     imza_cmark
     libcmark-gfm-extensions_static
     libcmark-gfm_static
-    imza_tree_sitter_grammars
+    imza_treesitter
 )
 
 set(IMZA_MAIN_SOURCES src/main.cpp)
@@ -313,7 +389,7 @@ target_include_directories(imza PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 target_link_libraries(imza PRIVATE
-    imza_foundation
+    imza_acp
     imza_ui
 )
 # Do not add -static-libgcc alongside this: GCC 12+ pulls _dl_find_object
@@ -332,7 +408,7 @@ if (IMZA_BUILD_TESTS)
         "IMZA_PROMPT_SOURCE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/misc/prompts\""
     )
     target_link_libraries(imza_tests PRIVATE
-        imza_execution
+        imza_acp
         imza_ui
         imza_cmark
         doctest::doctest

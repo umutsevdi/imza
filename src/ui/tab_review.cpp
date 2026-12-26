@@ -1,6 +1,5 @@
 #include "app/flows.h"
 #include "common/types.h"
-#include "turn/delegation.h"
 #include "turn/prompt_store.h"
 #include "ui/annotations.h"
 #include "ui/ui.h"
@@ -602,8 +601,8 @@ namespace {
             const int content_width = std::max(1, review_width - 15);
             int height              = 0;
             _flush_spacer(rows);
-            rows.push_back(annotation_editor_card(
-                _editor.draft(), content_width, "Leave a comment", &height));
+            rows.push_back(annotation_editor_card(_editor.draft(),
+                content_width, "Leave a comment", &height, _editor.cursor()));
             _rendered_y += height;
         }
 

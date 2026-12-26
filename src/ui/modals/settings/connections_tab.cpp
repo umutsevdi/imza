@@ -353,7 +353,6 @@ namespace {
             // Only Test records the signature; Save already requires one.
             if (!persist) {
                 _tested_signature = _current_signature();
-                return;
             }
             imza::resolve_modal(*_state, ModalResult { res });
         }

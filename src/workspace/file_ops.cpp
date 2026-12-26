@@ -1,4 +1,4 @@
-#include "tools/file_ops.h"
+#include "workspace/file_ops.h"
 
 #include "platform/json_file.h"
 
@@ -65,14 +65,31 @@ bool save_text(
 bool transfer_file(const std::string& source, const std::string& target,
     bool move, std::string& err)
 {
-    // Copy-then-remove for a move: a failure at any point leaves the
-    // original in place rather than losing it to a half-completed rename
-    // across filesystems.
-    std::string content;
-    if (!load_text(source, content, err)) {
+    std::error_code ec;
+    const std::filesystem::path src(source);
+    const std::filesystem::path dst(target);
+    if (!std::filesystem::exists(src, ec)) {
+        err = "no such file: " + source;
         return false;
     }
-    if (!save_text(target, content, err)) {
+    if (!std::filesystem::is_regular_file(src, ec)) {
+        err = "not a file: " + source;
+        return false;
+    }
+    const std::filesystem::path parent = dst.parent_path();
+    if (!parent.empty()) {
+        std::filesystem::create_directories(parent, ec);
+        if (ec) {
+            err = "cannot create directory: " + target;
+            return false;
+        }
+    }
+    // Copy-then-remove for a move: binary-safe and leaves the original in
+    // place if the write fails across filesystems.
+    std::filesystem::copy_file(
+        src, dst, std::filesystem::copy_options::overwrite_existing, ec);
+    if (ec) {
+        err = "cannot write: " + target;
         return false;
     }
     if (move && !remove_path(source, err)) {

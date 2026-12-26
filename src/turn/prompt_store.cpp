@@ -1,11 +1,11 @@
 #include "turn/prompt_store.h"
 #include "common/util.h"
 #include "conversation/session.h"
-#include "network/json.h"
+#include "common/json.h"
 #include "platform/json_file.h"
 #include "providers/provider_store.h"
 #include "runtime/mcp_subsystem.h"
-#include "tools/skills.h"
+#include "workspace/skills.h"
 #include "workspace/git.h"
 
 #include <algorithm>

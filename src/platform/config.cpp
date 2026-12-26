@@ -1,11 +1,10 @@
 #include "platform/config.h"
 
-#include "network/web.h"
-#include "permissions/shell_analysis.h"
+#include "common/shell_policy.h"
+#include "common/url.h"
 #include "platform/credential_subsystem.h"
 #include "platform/file_lock.h"
 #include "platform/json_file.h"
-#include "protocols/mcp_oauth.h"
 
 #include <algorithm>
 #include <array>
@@ -536,7 +535,7 @@ Status load_config(
                     { "registration_endpoint", oauth.registration_endpoint }
                 };
                 for (const auto& [name, url] : checks) {
-                    if (url.empty() || mcp_oauth_endpoint_allowed(url)) {
+                    if (url.empty() || is_https_or_loopback_url(url)) {
                         continue;
                     }
                     return fail(Status::CONFIG_ERROR,
