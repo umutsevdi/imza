@@ -166,8 +166,12 @@ namespace {
             return binding_error(
                 L, "subagent.read: delegation is unavailable in this run");
         }
-        const auto reports
-            = run->host->collect_subagents(*run->request, ids, timeout);
+        std::vector<LuaHost::AgentReport> reports;
+        {
+            ScopedDeadlineCredit credit(*run);
+            reports
+                = run->host->collect_subagents(*run->request, ids, timeout);
+        }
         record_call(L, "subagent.read",
             std::to_string(reports.size()) + " agents", !reports.empty());
         lua_createtable(L, static_cast<int>(reports.size()), 0);

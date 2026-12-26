@@ -295,6 +295,21 @@ bool permission_outcome_rejects_always(const JsonValue& result)
     return permission_outcome_kind(result) == REJECT_ALWAYS;
 }
 
+namespace {
+
+    struct ModeSpec {
+        const char* id;
+        const char* name;
+        const char* description;
+    };
+
+    constexpr ModeSpec ACP_MODES[] = {
+        { "plan", "Plan", "Research and design without modifying files" },
+        { "build", "Build", "Write and modify code with full tool access" },
+    };
+
+} // namespace
+
 std::vector<ConfigOption> config_options(const std::string& mode,
     const std::string& model, const std::string& effort,
     const std::vector<std::pair<std::string, std::string>>& models,
@@ -309,9 +324,9 @@ std::vector<ConfigOption> config_options(const std::string& mode,
     mode_option.category      = "mode";
     mode_option.type          = "select";
     mode_option.current_value = mode;
-    mode_option.values = { { "plan", "Plan",
-                               "Research and design without modifying files" },
-        { "build", "Build", "Write and modify code with full tool access" } };
+    for (const ModeSpec& spec : ACP_MODES) {
+        mode_option.values.push_back({ spec.id, spec.name, spec.description });
+    }
     options.push_back(std::move(mode_option));
     if (!models.empty()) {
         ConfigOption model_option;
@@ -384,15 +399,11 @@ JsonValue dump_config_options(const std::vector<ConfigOption>& options)
 JsonValue dump_session_modes(const std::string& current_mode)
 {
     JsonValue::array_t modes;
-    for (const auto& [id, name, description] :
-        { std::tuple {
-              "plan", "Plan", "Research and design without modifying files" },
-            std::tuple { "build", "Build",
-                "Write and modify code with full tool access" } }) {
+    for (const ModeSpec& spec : ACP_MODES) {
         JsonValue mode;
-        mode["id"]          = std::string(id);
-        mode["name"]        = std::string(name);
-        mode["description"] = std::string(description);
+        mode["id"]          = std::string(spec.id);
+        mode["name"]        = std::string(spec.name);
+        mode["description"] = std::string(spec.description);
         modes.push_back(std::move(mode));
     }
     JsonValue state;

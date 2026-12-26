@@ -40,7 +40,7 @@ namespace {
         const std::string target = server + "." + tool;
         const auto fail          = [&](const std::string& message) {
             record_call(L, "mcp.call", target, false);
-            return binding_error(L, message);
+            return binding_error(L, message, true);
         };
 
         JsonValue arguments;
@@ -59,8 +59,11 @@ namespace {
 
         McpToolCallResult result;
         std::string detail;
-        const Status st
-            = manager->call(server, tool, arguments, result, detail);
+        Status st = Status::OK;
+        {
+            ScopedDeadlineCredit credit(*run);
+            st = manager->call(server, tool, arguments, result, detail);
+        }
         if (st != Status::OK) {
             return fail("mcp.call: " + detail);
         }

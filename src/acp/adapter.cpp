@@ -1156,49 +1156,29 @@ void AcpInterface::handle_set_config_option(
 
 void AcpInterface::send_usage_update_for(const std::string& session_id)
 {
-    std::string frame;
-    {
-        std::lock_guard lock(_mutex);
-        auto current = find_session(session_id);
-        if (current == nullptr) {
-            return;
-        }
-        const Session::StatusView view = current->state->session->status_view();
+    push(session_id, [](AcpSession& current) -> std::string {
+        const Session::StatusView view = current.state->session->status_view();
         std::uint64_t window           = 0;
         if (const auto selection
-            = current->state->providers->active_selection();
+            = current.state->providers->active_selection();
             selection != std::nullopt) {
-            window = current->state->providers->context_limit_for(
+            window = current.state->providers->context_limit_for(
                 selection->model, selection->connection_id);
         }
         const std::uint64_t used = view.totals.total;
         if (window == 0 && used == 0) {
-            return;
+            return { };
         }
-        frame = current->updates.usage_update(used, window, view.total_cost);
-    }
-    std::lock_guard lock(_mutex);
-    if (_write) {
-        _write(frame);
-    }
+        return current.updates.usage_update(used, window, view.total_cost);
+    });
 }
 
 void AcpInterface::send_notice_for(const std::string& session_id,
     const char* severity, const std::string& message)
 {
-    std::string frame;
-    {
-        std::lock_guard lock(_mutex);
-        auto current = find_session(session_id);
-        if (current == nullptr) {
-            return;
-        }
-        frame = current->updates.notice(severity, "Imza", message);
-    }
-    std::lock_guard lock(_mutex);
-    if (_write) {
-        _write(frame);
-    }
+    push(session_id, [severity, &message](AcpSession& current) {
+        return current.updates.notice(severity, "Imza", message);
+    });
 }
 
 void AcpInterface::install_observer(AcpSession& session)

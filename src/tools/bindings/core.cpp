@@ -334,14 +334,15 @@ namespace {
                 credit_deadline(
                     *run, std::chrono::steady_clock::now() - started);
                 record_call(L, "sleep", "", false);
-                return binding_error(L, "sleep: interrupted");
+                return binding_error(L, "sleep: interrupted", true);
             }
             if (std::chrono::steady_clock::now() > run->hard_deadline) {
                 credit_deadline(
                     *run, std::chrono::steady_clock::now() - started);
                 record_call(L, "sleep", "", false);
                 return binding_error(
-                    L, "sleep: script exceeded its maximum wall-clock time");
+                    L, "sleep: script exceeded its maximum wall-clock time",
+                    true);
             }
             const auto slice = std::min(remaining, SLICE);
             std::this_thread::sleep_for(slice);

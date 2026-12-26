@@ -56,7 +56,7 @@ namespace {
         if (const std::string error = run->host->create_plan(doc);
             !error.empty()) {
             record_call(L, "plan.create", "", false);
-            return binding_error(L, "plan.create: " + error);
+            return binding_error(L, "plan.create: " + error, true);
         }
         record_call(L, "plan.create", "", true);
         return 0;
@@ -85,7 +85,7 @@ namespace {
         if (const std::string error = run->host->edit_plan(old, fresh, count);
             !error.empty()) {
             record_call(L, "plan.edit", "", false);
-            return binding_error(L, error);
+            return binding_error(L, error, true);
         }
         record_call(L, "plan.edit", "", true);
         return 0;

@@ -5,6 +5,7 @@
 #include <string_view>
 #include <vector>
 
+#include "common/permission_request.h"
 #include "common/shell_policy.h"
 
 namespace imza {
@@ -50,5 +51,10 @@ bool shell_readonly_allowed(const ShellInvocation& invocation);
 // cover it.
 bool shell_program_option_denied(
     std::string_view program, std::string_view option);
+
+// Validates and parses a persistent/startup shell allow grant (shared by
+// --allow-cmd and the Permissions tab).
+bool validate_shell_command_grant(
+    std::string_view raw, ShellCommandGrant& out, std::string& error);
 
 } // namespace imza

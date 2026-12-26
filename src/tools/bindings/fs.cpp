@@ -119,7 +119,6 @@ namespace {
             const std::string type     = media->media_type;
             const std::uintmax_t bytes = std::filesystem::file_size(target);
             run_of(L)->media.push_back(std::move(*media));
-            record_call(L, "fs.read", target, true);
             lua_newtable(L);
             lua_pushliteral(L, "media");
             lua_setfield(L, -2, "kind");

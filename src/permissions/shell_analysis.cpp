@@ -802,4 +802,29 @@ bool shell_readonly_allowed(const ShellInvocation& invocation)
             });
 }
 
+bool validate_shell_command_grant(
+    std::string_view raw, ShellCommandGrant& out, std::string& error)
+{
+    const ShellAnalysis analysis = analyze_shell(raw);
+    if (analysis.reuse != ShellAnalysis::Reuse::SESSION
+        || analysis.invocations.size() != 1) {
+        error = "invalid --allow-cmd value: '" + std::string(raw) + "'";
+        return false;
+    }
+    const ShellInvocation& invocation = analysis.invocations.front();
+    if (shell_deletion_denied(invocation.program)) {
+        error = "cannot allow '" + invocation.program
+            + "': deletion runs through imza.fs.remove";
+        return false;
+    }
+    if (shell_launcher_denied(invocation.program)) {
+        error = "cannot allow '" + invocation.program
+            + "': it runs code that cannot be inspected, so a grant would "
+              "authorize every command it can run";
+        return false;
+    }
+    out = ShellCommandGrant { invocation.program, invocation.subcommand };
+    return true;
+}
+
 } // namespace imza

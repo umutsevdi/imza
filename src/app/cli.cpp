@@ -326,27 +326,13 @@ CliResult run_cli(int argc, char** argv)
     std::vector<ShellCommandGrant> command_grants;
     command_grants.reserve(allowed_commands.size());
     for (const std::string& command : allowed_commands) {
-        const ShellAnalysis analysis = analyze_shell(command);
-        if (analysis.reuse != ShellAnalysis::Reuse::SESSION
-            || analysis.invocations.size() != 1) {
-            std::println(stderr, "invalid --allow-cmd value: '{}'", command);
+        ShellCommandGrant grant;
+        std::string grant_error;
+        if (!validate_shell_command_grant(command, grant, grant_error)) {
+            std::println(stderr, "{}", grant_error);
             return finished(2);
         }
-        const ShellInvocation& invocation = analysis.invocations.front();
-        if (shell_deletion_denied(invocation.program)) {
-            std::println(stderr,
-                "cannot allow '{}': deletion runs through imza.fs.remove",
-                invocation.program);
-            return finished(2);
-        }
-        if (shell_launcher_denied(invocation.program)) {
-            std::println(stderr,
-                "cannot allow '{}': it runs code that cannot be inspected, "
-                "so a grant would authorize every command it can run",
-                invocation.program);
-            return finished(2);
-        }
-        command_grants.push_back({ invocation.program, invocation.subcommand });
+        command_grants.push_back(std::move(grant));
     }
 
     auto apply_runtime_options = [&](CliResult& result) {

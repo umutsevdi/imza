@@ -53,7 +53,7 @@ namespace {
             owner);
         if (handle.pid == 0) {
             record_call(L, "bg.shell", args.command, false);
-            return binding_error(L, "bg.shell: failed to start command");
+            return binding_error(L, "bg.shell: failed to start command", true);
         }
         record_call(L, "bg.shell", args.command, true);
         lua_createtable(L, 0, 2);
@@ -103,17 +103,20 @@ namespace {
         }
         const std::string owner
             = run->host->bg_owner ? run->host->bg_owner() : std::string { };
-        const auto started = std::chrono::steady_clock::now();
-        const auto status
-            = run->host->bg_wait(pid, std::chrono::milliseconds(timeout * 1000),
-                std::stop_token { }, owner);
-        credit_deadline(*run, std::chrono::steady_clock::now() - started);
+        std::optional<BackgroundProcessStatus> status;
+        {
+            ScopedDeadlineCredit credit(*run);
+            status = run->host->bg_wait(pid,
+                std::chrono::milliseconds(timeout * 1000), std::stop_token { },
+                owner);
+        }
         if (!status) {
             record_call(L, "bg.wait", std::to_string(pid), false);
             return binding_error(L,
                 "bg.wait: unknown pid " + std::to_string(pid)
                     + ": not started by imza.bg.shell, or its record was "
-                      "already cleaned up");
+                      "already cleaned up",
+                true);
         }
         record_call(L, "bg.wait", std::to_string(pid), !status->timed_out);
         push_status(L, *status);
@@ -129,15 +132,18 @@ namespace {
         }
         const std::string owner
             = run->host->bg_owner ? run->host->bg_owner() : std::string { };
-        const auto started = std::chrono::steady_clock::now();
-        const auto status  = run->host->bg_stop(pid, owner);
-        credit_deadline(*run, std::chrono::steady_clock::now() - started);
+        std::optional<BackgroundProcessStatus> status;
+        {
+            ScopedDeadlineCredit credit(*run);
+            status = run->host->bg_stop(pid, owner);
+        }
         if (!status) {
             record_call(L, "bg.stop", std::to_string(pid), false);
             return binding_error(L,
                 "bg.stop: unknown pid " + std::to_string(pid)
                     + ": not started by imza.bg.shell, or its record was "
-                      "already cleaned up");
+                      "already cleaned up",
+                true);
         }
         record_call(L, "bg.stop", std::to_string(pid), true);
         push_status(L, *status);

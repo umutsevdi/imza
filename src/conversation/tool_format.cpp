@@ -162,59 +162,51 @@ std::string tool_args_summary(const std::string& args)
     return out;
 }
 
+namespace {
+
+    struct ToolHeaderParts {
+        std::string label;
+        std::string arg;
+        std::string empty_fallback;
+        std::string separator = " ";
+    };
+
+    ToolHeaderParts split_tool_header(const ToolCall& call)
+    {
+        if (is_skill_call(call.name)) {
+            SkillToolArgs parsed;
+            (void)json_parse_checked(call.args, parsed);
+            return { "Load Skill", std::move(parsed.name), "Load Skill" };
+        }
+        if (call.name == "load_mcp") {
+            LoadMcpToolArgs parsed;
+            (void)json_parse_checked(call.args, parsed);
+            return { "Load MCP", std::move(parsed.server), "Load MCP" };
+        }
+        if (is_module_call(call.name)) {
+            LoadToolArgs parsed;
+            (void)json_parse_checked(call.args, parsed);
+            return { "Load Module", std::move(parsed.name), "Load Module" };
+        }
+        if (call.name == "lua") {
+            return { "Lua", lua_dispatch_counts(call), "Lua execution", " · " };
+        }
+        std::string name = tool_display_name(call.name);
+        return { name, tool_args_summary(call.args), name };
+    }
+
+} // namespace
+
 std::string tool_call_head(const ToolCall& call)
 {
-    if (is_skill_call(call.name)) {
-        SkillToolArgs parsed;
-        (void)json_parse_checked(call.args, parsed);
-        return parsed.name.empty() ? "Load Skill" : "Load Skill " + parsed.name;
-    }
-    if (call.name == "load_mcp") {
-        LoadMcpToolArgs parsed;
-        (void)json_parse_checked(call.args, parsed);
-        return parsed.server.empty() ? "Load MCP" : "Load MCP " + parsed.server;
-    }
-    if (is_module_call(call.name)) {
-        LoadToolArgs parsed;
-        (void)json_parse_checked(call.args, parsed);
-        return parsed.name.empty() ? "Load Module"
-                                   : "Load Module " + parsed.name;
-    }
-    if (call.name == "lua") {
-        const std::string counts = lua_dispatch_counts(call);
-        return counts.empty() ? "Lua execution" : "Lua · " + counts;
-    }
-    std::string head       = tool_display_name(call.name);
-    const std::string args = tool_args_summary(call.args);
-    if (!args.empty()) {
-        head += " " + args;
-    }
-    return head;
+    const ToolHeaderParts parts = split_tool_header(call);
+    return parts.arg.empty() ? parts.empty_fallback
+                             : parts.label + parts.separator + parts.arg;
 }
 
 std::string tool_header_args(const ToolCall& call)
 {
-    if (is_skill_call(call.name)) {
-        SkillToolArgs parsed;
-        (void)json_parse_checked(call.args, parsed);
-        return parsed.name;
-    }
-    if (call.name == "load_mcp") {
-        LoadMcpToolArgs parsed;
-        (void)json_parse_checked(call.args, parsed);
-        return parsed.server;
-    }
-    if (is_module_call(call.name)) {
-        LoadToolArgs parsed;
-        (void)json_parse_checked(call.args, parsed);
-        return parsed.name;
-    }
-    if (call.name == "lua") {
-        // The binding counts identify the run; echoing the script would
-        // spill it into the chat on failure.
-        return lua_dispatch_counts(call);
-    }
-    return tool_args_summary(call.args);
+    return split_tool_header(call).arg;
 }
 
 std::string lua_dispatch_counts(const ToolCall& call)

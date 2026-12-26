@@ -588,28 +588,10 @@ bool allow_add_command(
         error = "Enter a command to allow.";
         return false;
     }
-    // Same gate as --allow-cmd: only reusable, classifiable invocations
-    // may become persistent grants, so the two entry points never
-    // disagree on what is grantable.
-    const ShellAnalysis analysis = analyze_shell(trimmed);
-    if (analysis.reuse != ShellAnalysis::Reuse::SESSION
-        || analysis.invocations.size() != 1) {
-        error = "invalid --allow-cmd value: '" + trimmed + "'";
+    ShellCommandGrant grant;
+    if (!validate_shell_command_grant(trimmed, grant, error)) {
         return false;
     }
-    const ShellInvocation& invocation = analysis.invocations.front();
-    if (shell_deletion_denied(invocation.program)) {
-        error = "cannot allow '" + invocation.program
-            + "': deletion runs through imza.fs.remove";
-        return false;
-    }
-    if (shell_launcher_denied(invocation.program)) {
-        error = "cannot allow '" + invocation.program
-            + "': it runs code that cannot be inspected, so a grant would "
-              "authorize every command it can run";
-        return false;
-    }
-    const ShellCommandGrant grant { invocation.program, invocation.subcommand };
     const std::vector<PermissionGrant> existing = allow_grants_view(state);
     for (const PermissionGrant& stored : existing) {
         if (grant_covers(stored, grant)) {

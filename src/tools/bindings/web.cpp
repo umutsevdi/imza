@@ -21,12 +21,16 @@ namespace {
         const std::string url = luaL_checkstring(L, 1);
         FetchedPage page;
         std::string detail;
-        const Status st = fetch_url(url, page, detail);
+        Status st = Status::OK;
+        {
+            ScopedDeadlineCredit credit(*run_of(L));
+            st = fetch_url(url, page, detail);
+        }
         if (st != Status::OK) {
             record_call(L, "web.fetch", url, false);
             const std::string reason
                 = st == Status::NETWORK_ERROR ? "request failed" : detail;
-            return binding_error(L, "web.fetch: " + reason + ": " + url);
+            return binding_error(L, "web.fetch: " + reason + ": " + url, true);
         }
         record_call(L, "web.fetch", url, true);
 
@@ -60,14 +64,18 @@ namespace {
         const int num_results   = std::clamp<int>(
             static_cast<int>(opt_integer(L, 2).value_or(5)), 1, 10);
         std::string text;
-        const Status st = web_search(query, num_results, text);
+        Status st = Status::OK;
+        {
+            ScopedDeadlineCredit credit(*run_of(L));
+            st = web_search(query, num_results, text);
+        }
         if (st != Status::OK) {
             record_call(L, "web.search", query, false);
             const std::string reason = st == Status::NETWORK_ERROR
                 ? "request failed"
                 : "search request rejected";
             return binding_error(
-                L, "web.search: " + reason + " for '" + query + "'");
+                L, "web.search: " + reason + " for '" + query + "'", true);
         }
         record_call(L, "web.search", query, true);
         if (trim(text).empty()) {

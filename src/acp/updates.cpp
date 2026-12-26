@@ -1,5 +1,6 @@
 #include "acp/updates.h"
 
+#include "conversation/format.h"
 #include "conversation/tool_format.h"
 
 namespace imza::acp {
@@ -86,13 +87,14 @@ std::string UpdateBuilder::agent_message(
 std::string UpdateBuilder::document_chunk(std::string_view kind_label,
     std::string_view content, std::int64_t message_id)
 {
+    const std::string fence = code_fence(content);
     std::string text(kind_label);
-    text += "\n\n```markdown\n";
+    text += "\n\n" + fence + "markdown\n";
     text += content;
     if (!content.empty() && content.back() != '\n') {
         text += '\n';
     }
-    text += "```\n";
+    text += fence + "\n";
     return agent_message(text, message_id);
 }
 

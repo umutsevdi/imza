@@ -26,7 +26,7 @@ namespace {
         if (const std::string error = run->host->append_build_decision(entry);
             !error.empty()) {
             record_call(L, "build.decision", "", false);
-            return binding_error(L, "build.decision: " + error);
+            return binding_error(L, "build.decision: " + error, true);
         }
         record_call(L, "build.decision", "", true);
         return 0;

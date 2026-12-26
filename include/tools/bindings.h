@@ -107,10 +107,26 @@ ModalResult ask_with_deadline_credit(LuaRunContext& run, ModalPayload payload);
 void credit_deadline(
     LuaRunContext& run, std::chrono::steady_clock::duration paused);
 
-// Resolves an optional workspace argument against the session working
-// directory (the process cwd already tracks it). Returns 0 and fills
-// `workspace` (empty when absent) on success; raises the binding error and
-// returns the Lua return count on a bad directory.
+void credit_deadline(
+    LuaRunContext& run, std::chrono::steady_clock::duration elapsed);
+
+struct ScopedDeadlineCredit {
+    LuaRunContext& run;
+    std::chrono::steady_clock::time_point started
+        = std::chrono::steady_clock::now();
+
+    explicit ScopedDeadlineCredit(LuaRunContext& target)
+        : run(target)
+    {
+    }
+    ~ScopedDeadlineCredit()
+    {
+        credit_deadline(run, std::chrono::steady_clock::now() - started);
+    }
+    ScopedDeadlineCredit(const ScopedDeadlineCredit&)            = delete;
+    ScopedDeadlineCredit& operator=(const ScopedDeadlineCredit&) = delete;
+};
+
 int resolve_workspace(lua_State* L, const std::optional<std::string>& given,
     std::string& workspace);
 
