@@ -420,28 +420,39 @@ std::string mcp_as_metadata_url(std::string_view issuer)
         + std::string(rest) + std::string(query);
 }
 
+namespace {
+
+    template <typename T>
+    Status fetch_json(const McpOauthGet& get, const std::string& url,
+        std::string_view label, T& out, std::string& detail)
+    {
+        std::string body;
+        long code           = 0;
+        const Status status = resolve_get(get)(url,
+            { "Accept: application/json" }, METADATA_TIMEOUT_SECS, body, &code);
+        if (status != Status::OK) {
+            detail = std::string(label) + " request failed";
+            return Status::NETWORK_ERROR;
+        }
+        if (!http_ok(code)) {
+            detail = "HTTP " + std::to_string(code) + " fetching "
+                + std::string(label);
+            return Status::API_ERROR;
+        }
+        if (const glz::error_ctx error = json_parse_checked(body, out)) {
+            detail = json_parse_error(body, error);
+            return Status::JSON_ERROR;
+        }
+        return Status::OK;
+    }
+
+} // namespace
+
 Status mcp_fetch_protected_resource(const std::string& url,
     const McpOauthGet& get, McpProtectedResourceMetadata& out,
     std::string& detail)
 {
-    std::string body;
-    long code           = 0;
-    const Status status = resolve_get(get)(url, { "Accept: application/json" },
-        METADATA_TIMEOUT_SECS, body, &code);
-    if (status != Status::OK) {
-        detail = "protected-resource metadata request failed";
-        return Status::NETWORK_ERROR;
-    }
-    if (!http_ok(code)) {
-        detail = "HTTP " + std::to_string(code)
-            + " fetching protected-resource metadata";
-        return Status::API_ERROR;
-    }
-    if (const glz::error_ctx error = json_parse_checked(body, out)) {
-        detail = json_parse_error(body, error);
-        return Status::JSON_ERROR;
-    }
-    return Status::OK;
+    return fetch_json(get, url, "protected-resource metadata", out, detail);
 }
 
 Status mcp_fetch_authorization_server(const std::string& issuer,
@@ -453,22 +464,10 @@ Status mcp_fetch_authorization_server(const std::string& issuer,
         detail = "authorization server issuer is not a valid URL";
         return Status::CONFIG_ERROR;
     }
-    std::string body;
-    long code           = 0;
-    const Status status = resolve_get(get)(url, { "Accept: application/json" },
-        METADATA_TIMEOUT_SECS, body, &code);
+    const Status status = fetch_json(
+        get, url, "authorization-server metadata", out, detail);
     if (status != Status::OK) {
-        detail = "authorization-server metadata request failed";
-        return Status::NETWORK_ERROR;
-    }
-    if (!http_ok(code)) {
-        detail = "HTTP " + std::to_string(code)
-            + " fetching authorization-server metadata";
-        return Status::API_ERROR;
-    }
-    if (const glz::error_ctx error = json_parse_checked(body, out)) {
-        detail = json_parse_error(body, error);
-        return Status::JSON_ERROR;
+        return status;
     }
     if (out.authorization_endpoint.empty() || out.token_endpoint.empty()) {
         detail = "authorization-server metadata is missing an endpoint";

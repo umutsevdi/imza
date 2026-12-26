@@ -359,17 +359,17 @@ private:
     void _finalize_reasoning(AssistantTurn& a);
     void _finish_session_locked(const std::string& error);
     void _cancel_dangling_tools_locked();
+    void _accumulate_usage_locked(const Usage& usage, double cost);
     void _update_usage(
         const StreamEvent& usage_event, const ModelPricing& pricing);
     void _apply_locked(const StreamEvent& ev, const ModelPricing& pricing);
     void _notify_title_change();
-    static void _ensure_unique(
-        std::shared_ptr<std::vector<ConversationItem>>& items);
-    static void _ensure_unique(std::shared_ptr<TodoList>& todo);
-    static void _ensure_unique(
-        std::shared_ptr<std::vector<QueuedMessage>>& queued);
-    static void _ensure_unique(
-        std::shared_ptr<std::vector<SessionDoc>>& documents);
+    template <typename T> static void _ensure_unique(std::shared_ptr<T>& ptr)
+    {
+        if (ptr.use_count() > 1) {
+            ptr = std::make_shared<T>(*ptr);
+        }
+    }
 
     mutable std::mutex _mutex;
 

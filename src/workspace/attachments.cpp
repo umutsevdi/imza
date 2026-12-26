@@ -1,5 +1,6 @@
 #include "workspace/attachments.h"
 #include "common/util.h"
+#include "platform/file_io.h"
 #include "workspace/files.h"
 
 #include <algorithm>
@@ -45,18 +46,48 @@ std::optional<std::pair<Attachment::Type, std::string>> sniff_media_type(
     return std::nullopt;
 }
 
+namespace {
+
+    constexpr std::size_t MAX_INSPECTED_ENTRIES = 2000;
+
+    std::optional<std::pair<Attachment::Type, std::string>> sniff_file_media(
+        const std::filesystem::path& path)
+    {
+        std::ifstream file(path, std::ios::binary);
+        char signature[16];
+        file.read(signature, sizeof signature);
+        return sniff_media_type(std::string_view(
+            signature, static_cast<std::size_t>(file.gcount())));
+    }
+
+    template <typename Fn>
+    void scan_directory_bounded(const std::filesystem::path& dir, Fn&& on_entry)
+    {
+        std::error_code ec;
+        std::filesystem::directory_iterator it(
+            dir, std::filesystem::directory_options::skip_permission_denied,
+            ec);
+        std::size_t inspected = 0;
+        for (const auto& entry : it) {
+            if (ec || inspected++ >= MAX_INSPECTED_ENTRIES) {
+                break;
+            }
+            if (!on_entry(entry)) {
+                break;
+            }
+        }
+    }
+
+} // namespace
+
 std::optional<Attachment> load_media_file(
     const std::filesystem::path& path, std::string& error)
 {
-    std::error_code ec;
-    std::ifstream file(path, std::ios::binary);
-    char signature[16];
-    file.read(signature, sizeof signature);
-    const auto native = sniff_media_type(
-        std::string_view(signature, static_cast<std::size_t>(file.gcount())));
+    const auto native = sniff_file_media(path);
     if (!native) {
         return std::nullopt;
     }
+    std::error_code ec;
     const std::uintmax_t size = std::filesystem::file_size(path, ec);
     if (ec || size > MAX_BINARY_ATTACHMENT_BYTES) {
         error = "media file exceeds the "
@@ -65,15 +96,12 @@ std::optional<Attachment> load_media_file(
             + std::to_string(size / (1024 * 1024)) + " MiB)";
         return std::nullopt;
     }
-    file.clear();
-    file.seekg(0);
-    std::ostringstream buffer;
-    buffer << file.rdbuf();
-    if (!file && !file.eof()) {
+    std::string content;
+    std::string read_err;
+    if (!read_file_bytes(path, MAX_BINARY_ATTACHMENT_BYTES, content, read_err)) {
         error = "cannot read media file: " + utf8_from_path(path.filename());
         return std::nullopt;
     }
-    std::string content = buffer.str();
     Attachment media;
     media.path       = utf8_from_path(path);
     media.type       = native->first;
@@ -156,35 +184,28 @@ std::vector<AttachmentCandidate> attachment_candidates(
         return { };
     }
     std::vector<AttachmentCandidate> out;
-    std::filesystem::directory_iterator it(search_dir,
-        std::filesystem::directory_options::skip_permission_denied, ec);
-    constexpr std::size_t MAX_INSPECTED = 2000;
-    std::size_t inspected               = 0;
-    for (const auto& entry : it) {
-        if (ec || inspected++ >= MAX_INSPECTED) {
-            break;
-        }
+    scan_directory_bounded(search_dir, [&](const auto& entry) {
+        std::error_code entry_ec;
         const std::string name = entry.path().filename().string();
         if (!needle.empty()
             && to_lower(name).find(needle) == std::string::npos) {
-            continue;
+            return true;
         }
-        const bool is_dir = entry.is_directory(ec) && !entry.is_symlink(ec);
+        const bool is_dir
+            = entry.is_directory(entry_ec) && !entry.is_symlink(entry_ec);
         if (is_dir && ignored_directory(name)) {
-            continue;
+            return true;
         }
-        if (!is_dir && !entry.is_regular_file(ec)) {
-            continue;
+        if (!is_dir && !entry.is_regular_file(entry_ec)) {
+            return true;
         }
         std::string path = portable_string(directory / name);
         if (is_dir) {
             path += '/';
         }
         out.push_back({ std::move(path), is_dir });
-        if (out.size() >= limit) {
-            break;
-        }
-    }
+        return out.size() < limit;
+    });
     std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) {
         if (a.directory != b.directory) {
             return a.directory > b.directory;
@@ -225,26 +246,18 @@ std::vector<std::string> directory_candidates(const std::filesystem::path& base,
     }
     const std::string key = to_lower(needle);
     std::vector<std::string> out;
-    std::filesystem::directory_iterator it(
-        search, std::filesystem::directory_options::skip_permission_denied, ec);
-    constexpr std::size_t MAX_INSPECTED = 2000;
-    std::size_t inspected               = 0;
-    for (const auto& entry : it) {
-        if (ec || inspected++ >= MAX_INSPECTED) {
-            break;
-        }
-        if (!entry.is_directory(ec) || ec) {
-            continue;
+    scan_directory_bounded(search, [&](const auto& entry) {
+        std::error_code entry_ec;
+        if (!entry.is_directory(entry_ec) || entry_ec) {
+            return true;
         }
         const std::string name = utf8_from_path(entry.path().filename());
         if (!key.empty() && !to_lower(name).starts_with(key)) {
-            continue;
+            return true;
         }
         out.push_back(prefix + name + '/');
-        if (out.size() >= limit) {
-            break;
-        }
-    }
+        return out.size() < limit;
+    });
     std::sort(out.begin(), out.end());
     return out;
 }
@@ -265,11 +278,7 @@ AttachmentResult load_attachment(
             "Attachment is not a readable file: " + std::string(relative_path)
                 + "." };
     }
-    std::ifstream file(path, std::ios::binary);
-    char signature[16];
-    file.read(signature, sizeof signature);
-    const auto native = sniff_media_type(
-        std::string_view(signature, static_cast<std::size_t>(file.gcount())));
+    const auto native         = sniff_file_media(path);
     const std::uintmax_t size = std::filesystem::file_size(path, ec);
     const std::uintmax_t limit
         = native ? MAX_BINARY_ATTACHMENT_BYTES : MAX_ATTACHMENT_BYTES;
@@ -278,21 +287,19 @@ AttachmentResult load_attachment(
             "Attachment exceeds the " + std::to_string(limit / (1024 * 1024))
                 + " MiB limit: " + std::string(relative_path) + "." };
     }
-    file.clear();
-    file.seekg(0);
-    std::ostringstream buffer;
-    buffer << file.rdbuf();
-    if (!file && !file.eof()) {
+    std::string content;
+    std::string read_err;
+    if (!read_file_bytes(path, static_cast<std::size_t>(limit), content,
+            read_err)) {
         return { Status::CONFIG_ERROR, std::nullopt,
             "Could not read attachment: " + std::string(relative_path) + "." };
     }
-    std::string content   = buffer.str();
     Attachment::Type type = Attachment::Type::TEXT;
     std::string media_type;
     if (native) {
         type       = native->first;
         media_type = native->second;
-    } else if (content.find('\0') != std::string::npos) {
+    } else if (is_binary_content(content)) {
         return { Status::CONFIG_ERROR, std::nullopt,
             "Unsupported attachment: Imza supports text, images, and PDFs: "
                 + std::string(relative_path) + "." };

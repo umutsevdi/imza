@@ -390,7 +390,7 @@ void Delegation::spawn_title(std::string input, TurnSettings settings)
             const Route route = _deps.providers->authenticated_route_for(
                 settings.connection_id, settings.route.dialect,
                 _deps.session->session_id());
-            const Status status = stream(route, req, cb, nullptr);
+            const Status status = _runner.run_stream(req, route, cb);
             if (status != Status::OK) {
                 return SubagentResult { status, { } };
             }

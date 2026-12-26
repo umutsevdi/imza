@@ -286,37 +286,51 @@ bool git_index_locked(
     return age < max_age;
 }
 
+namespace {
+
+    // Parses one git `--numstat` row ("added\tdeleted\tpath"); binary files
+    // report "-" and leave both counts at 0.
+    bool parse_numstat_line(std::string_view line, std::size_t& additions,
+        std::size_t& deletions)
+    {
+        const std::size_t first_tab = line.find('\t');
+        if (first_tab == std::string_view::npos) {
+            return false;
+        }
+        const std::size_t second_tab = line.find('\t', first_tab + 1);
+        if (second_tab == std::string_view::npos) {
+            return false;
+        }
+        additions         = 0;
+        deletions         = 0;
+        const auto added  = line.substr(0, first_tab);
+        const auto del    = line.substr(first_tab + 1, second_tab - first_tab - 1);
+        const auto a_res  = std::from_chars(
+            added.data(), added.data() + added.size(), additions);
+        const auto d_res  = std::from_chars(
+            del.data(), del.data() + del.size(), deletions);
+        if (a_res.ec != std::errc { } || d_res.ec != std::errc { }) {
+            additions = 0;
+            deletions = 0;
+        }
+        return true;
+    }
+
+} // namespace
+
 ChangeSummary summarize_git_diff(std::string_view diff)
 {
     ChangeSummary summary;
     summary.signature = FNV_OFFSET;
     hash_bytes(summary.signature, diff);
     for (const std::string& line : split_lines(diff)) {
-        if (line.empty()) {
+        std::size_t additions = 0;
+        std::size_t deletions = 0;
+        if (line.empty() || !parse_numstat_line(line, additions, deletions)) {
             break;
         }
-        const std::size_t first_tab = line.find('\t');
-        if (first_tab == std::string::npos) {
-            break;
-        }
-        const std::size_t second_tab = line.find('\t', first_tab + 1);
-        if (second_tab == std::string::npos) {
-            break;
-        }
-        std::size_t additions   = 0;
-        std::size_t deletions   = 0;
-        const std::string added = line.substr(0, first_tab);
-        const std::string deleted
-            = line.substr(first_tab + 1, second_tab - first_tab - 1);
-        const auto added_result = std::from_chars(
-            added.data(), added.data() + added.size(), additions);
-        const auto deleted_result = std::from_chars(
-            deleted.data(), deleted.data() + deleted.size(), deletions);
-        if (added_result.ec == std::errc { }
-            && deleted_result.ec == std::errc { }) {
-            summary.additions += additions;
-            summary.deletions += deletions;
-        }
+        summary.additions += additions;
+        summary.deletions += deletions;
     }
     return summary;
 }
@@ -730,22 +744,15 @@ StagedStat git_staged_stat(const std::filesystem::path& root)
     if (!numstat.has_value()) {
         return stat;
     }
-    // "added<TAB>deleted<TAB>path"; binary files report "-" for both.
-    const auto count = [](std::string_view field) -> std::size_t {
-        std::size_t value = 0;
-        std::from_chars(field.data(), field.data() + field.size(), value);
-        return value;
-    };
     for (const std::string& line : split_lines(*numstat)) {
-        const std::size_t first_tab  = line.find('\t');
-        const std::size_t second_tab = line.find('\t', first_tab + 1);
-        if (first_tab == std::string::npos || second_tab == std::string::npos) {
+        std::size_t additions = 0;
+        std::size_t deletions = 0;
+        if (!parse_numstat_line(line, additions, deletions)) {
             continue;
         }
         ++stat.files;
-        stat.additions += count(std::string_view(line).substr(0, first_tab));
-        stat.deletions += count(std::string_view(line).substr(
-            first_tab + 1, second_tab - first_tab - 1));
+        stat.additions += additions;
+        stat.deletions += deletions;
     }
     return stat;
 }

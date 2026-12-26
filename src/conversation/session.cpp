@@ -146,36 +146,6 @@ std::vector<SubmissionUsage> submission_usage(
     });
     return groups;
 }
-void Session::_ensure_unique(
-    std::shared_ptr<std::vector<ConversationItem>>& items)
-{
-    if (items.use_count() > 1) {
-        items = std::make_shared<std::vector<ConversationItem>>(*items);
-    }
-}
-
-void Session::_ensure_unique(std::shared_ptr<TodoList>& todo)
-{
-    if (todo.use_count() > 1) {
-        todo = std::make_shared<TodoList>(*todo);
-    }
-}
-
-void Session::_ensure_unique(
-    std::shared_ptr<std::vector<QueuedMessage>>& queued)
-{
-    if (queued.use_count() > 1) {
-        queued = std::make_shared<std::vector<QueuedMessage>>(*queued);
-    }
-}
-
-void Session::_ensure_unique(
-    std::shared_ptr<std::vector<SessionDoc>>& documents)
-{
-    if (documents.use_count() > 1) {
-        documents = std::make_shared<std::vector<SessionDoc>>(*documents);
-    }
-}
 
 std::shared_ptr<const std::vector<ConversationItem>> Session::items() const
 {
@@ -1479,16 +1449,20 @@ void Session::_cancel_dangling_tools_locked()
     }
 }
 
+void Session::_accumulate_usage_locked(const Usage& usage, double cost)
+{
+    _totals.prompt += usage.prompt;
+    _totals.completion += usage.completion;
+    _totals.total += usage.total;
+    _total_cost += cost;
+}
+
 void Session::_update_usage(
     const StreamEvent& usage_event, const ModelPricing& pricing)
 {
-    _last = usage_event.usage;
-    _totals.prompt += usage_event.usage.prompt;
-    _totals.completion += usage_event.usage.completion;
-    _totals.total += usage_event.usage.total;
+    _last             = usage_event.usage;
     const double cost = compute_cost(usage_event.usage, pricing);
-    _total_cost += cost;
-    // The trailing assistant turn carries this turn's requests.
+    _accumulate_usage_locked(usage_event.usage, cost);
     if (AssistantTurn* turn = _last_assistant_locked()) {
         UsageEntry entry;
         entry.provider    = _entry_provider;
@@ -1537,12 +1511,7 @@ void Session::add_usage(std::vector<UsageEntry> entries)
         _ensure_unique(_items);
         AssistantTurn* turn = _last_assistant_locked();
         for (UsageEntry& entry : entries) {
-            _totals.prompt += entry.usage.prompt;
-            _totals.completion += entry.usage.completion;
-            _totals.total += entry.usage.total;
-            _total_cost += entry.cost;
-            // The spawning turn carries the child's requests too, so turn
-            // views include subagent spend.
+            _accumulate_usage_locked(entry.usage, entry.cost);
             if (turn != nullptr) {
                 entry.model = entry.model.empty() ? turn->model : entry.model;
                 turn->usage.push_back(entry);
