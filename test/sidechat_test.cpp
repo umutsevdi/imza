@@ -31,7 +31,7 @@ TEST_CASE("sidechat status reports no modal when the pane is open without one")
     CHECK_FALSE(status.has_modal());
 
     enqueue_user_modal(
-        *state->sidechat, ConnectModal { ConnectModal::Entry::MANAGE });
+        *state->sidechat, SettingsModal::on(SettingsTabId::CONNECTIONS));
     CHECK(status.has_modal());
 
     close_sidechat(*state);
@@ -53,23 +53,24 @@ TEST_CASE("sidechat toggle hides and reopens without discarding the session")
     CHECK(sidechat->session->snapshot().compacted_summary.empty());
 
     sidechat->session->append_item(UserTurn { "sidechat question", { } });
-    enqueue_user_modal(*sidechat, ConnectModal { ConnectModal::Entry::MANAGE });
+    enqueue_user_modal(
+        *sidechat, SettingsModal::on(SettingsTabId::CONNECTIONS));
     REQUIRE(sidechat->session->items()->size() == 1);
-    CHECK(std::holds_alternative<ConnectModal>(sidechat->session->modal()));
+    CHECK(std::holds_alternative<SettingsModal>(sidechat->session->modal()));
 
     close_sidechat(*state);
     CHECK_FALSE(state->sidechat_open);
     REQUIRE(state->sidechat == sidechat);
     const SessionSnapshot hidden = sidechat->session->snapshot();
     CHECK(hidden.items->size() == 1);
-    CHECK(std::holds_alternative<ConnectModal>(sidechat->session->modal()));
+    CHECK(std::holds_alternative<SettingsModal>(sidechat->session->modal()));
 
     open_sidechat(*state);
     CHECK(state->sidechat_open);
     REQUIRE(state->sidechat == sidechat);
     const SessionSnapshot reshown = sidechat->session->snapshot();
     CHECK(reshown.items->size() == 1);
-    CHECK(std::holds_alternative<ConnectModal>(sidechat->session->modal()));
+    CHECK(std::holds_alternative<SettingsModal>(sidechat->session->modal()));
 }
 
 TEST_CASE("sidechat loads its context lazily on the first prompt")

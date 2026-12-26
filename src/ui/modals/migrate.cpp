@@ -74,7 +74,7 @@ namespace {
             imza::close_modal(*_state);
             if (_state->config->snapshot()->providers.empty()) {
                 imza::enqueue_user_modal(
-                    *_state, ConnectModal { ConnectModal::Entry::MANAGE });
+                    *_state, SettingsModal::on(SettingsTabId::CONNECTIONS));
             }
         }
 

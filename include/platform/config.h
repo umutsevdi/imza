@@ -149,7 +149,8 @@ struct Preferences {
     enum class UpdateChecks { DAILY, WEEKLY, OFF };
     UpdateChecks update_checks = UpdateChecks::DAILY;
     // Retention age of saved sessions, swept at every startup: sessions
-    // older than the period are deleted. `never` keeps everything.
+    // older than the period are deleted, except the newest
+    // TRIM_KEEP_MIN, which are always kept. `never` keeps everything.
     enum class TrimFrequency { NEVER, WEEKLY, MONTHLY };
     TrimFrequency trim_frequency = TrimFrequency::MONTHLY;
 };

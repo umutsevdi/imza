@@ -1,5 +1,7 @@
+#include "ui/modals/settings/row_list.h"
+#include "ui/modals/settings/settings.h"
+
 #include "app/flows.h"
-#include "common/modal.h"
 #include "common/types.h"
 #include "common/util.h"
 #include "network/web.h"
@@ -12,12 +14,12 @@
 #include <ftxui/component/component_base.hpp>
 #include <ftxui/component/event.hpp>
 #include <ftxui/dom/elements.hpp>
-#include <ftxui/screen/screen.hpp>
 
 #include <algorithm>
 #include <cctype>
 #include <charconv>
 #include <map>
+#include <memory>
 #include <string>
 
 namespace imza {
@@ -140,9 +142,9 @@ namespace {
         return sanitize_id(host);
     }
 
-    class McpView : public ComponentBase {
+    class McpTab : public ComponentBase {
     public:
-        explicit McpView(std::shared_ptr<ApplicationState> state)
+        explicit McpTab(std::shared_ptr<ApplicationState> state)
             : _state(std::move(state))
             , _session(_state->session)
             , _catalog(load_mcp_catalog())
@@ -156,6 +158,7 @@ namespace {
                               [state] { state->session->bump_modal_serial(); });
                       });
             }
+            Add(_container = Container::Vertical({ }));
         }
 
         Element OnRender() override
@@ -166,72 +169,52 @@ namespace {
 
         bool OnEvent(Event event) override
         {
+            _maybe_rebuild();
             if (_picker.open) {
-                if (event == Event::ArrowDown || event == Event::ArrowUp) {
-                    move_list_cursor(event, _picker.selected,
-                        static_cast<int>(_picker.ids.size()));
+                return handle_picker_event(
+                    _picker, _container, event, [this] { _commit_picker(); });
+            }
+            if (_rows.confirming()) {
+                if (_rows.handle_confirm_key(event)) {
                     return true;
                 }
                 if (event == Event::Escape) {
-                    _close_picker();
-                    return true;
-                }
-                if (event == Event::Return) {
-                    _commit_picker();
+                    on_escape();
                     return true;
                 }
                 return _container ? _container->OnEvent(event) : false;
             }
-
-            if (_confirming()) {
-                if (event == Event::Character('y')) {
-                    _confirm_remove(_cursor.selected);
-                    return true;
-                }
-                if (event == Event::Character('n') || event == Event::Escape) {
-                    _confirm.clear();
-                    _maybe_rebuild();
-                    return true;
-                }
-                return _container ? _container->OnEvent(event) : false;
-            }
-
             const bool focus_in_add
                 = _add_container && _add_container->Focused();
-            if (!_cursor.in_add && !focus_in_add) {
-                if (event == Event::ArrowDown) {
-                    _row_move(1);
-                    return true;
-                }
-                if (event == Event::ArrowUp) {
-                    _row_move(-1);
+            if (!_rows.in_add() && !focus_in_add) {
+                if (_rows.handle_navigation(event)) {
                     return true;
                 }
                 if (event == Event::Delete) {
-                    if (_cursor.selected >= 0
-                        && _cursor.selected
-                            < static_cast<int>(_servers().size())) {
-                        _confirm.arm(_cursor.selected);
-                        _maybe_rebuild();
+                    if (_rows.selected() >= 0) {
+                        _rows.arm(_rows.selected());
                     }
                     return true;
                 }
             } else if (event == Event::ArrowUp && _picker_input
                 && _picker_input->Focused()) {
-                _cursor.in_add = false;
-                const auto all = _servers();
-                _cursor.selected
-                    = all.empty() ? 0 : static_cast<int>(all.size()) - 1;
-                if (_cursor.selected < static_cast<int>(_row_buttons.size())) {
-                    _row_buttons[static_cast<std::size_t>(_cursor.selected)]
-                        ->TakeFocus();
-                }
+                _rows.leave_add();
                 return true;
             }
             return _container ? _container->OnEvent(event) : false;
         }
 
+        std::string hint() { return _chrome().hint(); }
+        EscapeResult on_escape() { return _chrome().on_escape(); }
+
     private:
+        RowTabChrome _chrome()
+        {
+            return RowTabChrome { &_rows, &_picker,
+                "↑↓ navigate · DEL remove · Enter/Space activate",
+                [this] { _maybe_rebuild(); } };
+        }
+
         std::vector<McpServerSnapshot> _servers()
         {
             return _state->mcp ? _state->mcp->snapshot()
@@ -266,22 +249,15 @@ namespace {
             return entry != nullptr && entry->auth_kind == "token";
         }
 
-        std::string _selected_name() const
-        {
-            if (_is_custom()) {
-                return "Custom server";
-            }
-            const McpCatalogEntry* entry = _selected_entry();
-            return entry != nullptr ? entry->label : std::string { };
-        }
-
+        // Every input the rows and the form depend on; a change in any
+        // triggers a rebuild.
         std::string _current_serial()
         {
             std::string serial = std::to_string(_session->modal_serial()) + "/"
                 + std::to_string(_servers().size()) + "/" + _selected + "/"
-                + std::to_string(_confirming()) + "/" + std::to_string(_stdio)
-                + "/" + std::to_string(_cursor.in_add) + "/"
-                + std::to_string(_autoload);
+                + std::to_string(_rows.confirming()) + "/"
+                + std::to_string(_stdio) + "/" + std::to_string(_rows.in_add())
+                + "/" + std::to_string(_autoload);
             // Sign-in transitions and phase text re-render the rows.
             for (const McpServerSnapshot& server : _servers()) {
                 serial += "/" + server.id + ":"
@@ -292,8 +268,6 @@ namespace {
             return serial;
         }
 
-        bool _confirming() const { return _confirm.any(); }
-
         void _maybe_rebuild()
         {
             const std::string serial = _current_serial();
@@ -303,26 +277,6 @@ namespace {
             _built  = true;
             _serial = serial;
             _rebuild();
-        }
-
-        void _row_move(int delta)
-        {
-            const int count = static_cast<int>(_servers().size());
-            switch (_cursor.move(delta, count)) {
-            case RowCursor::Move::ENTER_ADD:
-                if (_picker_input) {
-                    _picker_input->TakeFocus();
-                }
-                break;
-            case RowCursor::Move::LEAVE_ADD:
-            case RowCursor::Move::ROW:
-                if (_cursor.selected < static_cast<int>(_row_buttons.size())) {
-                    _row_buttons[static_cast<std::size_t>(_cursor.selected)]
-                        ->TakeFocus();
-                }
-                break;
-            case RowCursor::Move::NONE: break;
-            }
         }
 
         void _refill_picker()
@@ -366,8 +320,6 @@ namespace {
             }
         }
 
-        void _close_picker() { _picker.close(); }
-
         void _rebuild()
         {
             _refill_picker();
@@ -378,14 +330,14 @@ namespace {
                     _refill_picker();
                 },
                 [this] { _commit_picker(); });
+            _rows.set_add_input(_picker_input);
 
             const bool custom = _is_custom();
             const bool oauth  = _is_oauth();
             const bool stdio  = custom && _stdio;
 
             _label_input = make_input(field_option(&_label_buf, &_label_cursor,
-                custom ? "label (optional)" : "label (optional)",
-                [this] { _row_error.clear(); }));
+                "label (optional)", [this] { _row_error.clear(); }));
 
             if (custom && !stdio) {
                 _url_input = make_input(field_option(&_url_buf, &_url_cursor,
@@ -449,9 +401,9 @@ namespace {
                         });
                     },
                     [this] {
-                        _stdio             = !_stdio;
-                        _cursor.in_add     = true;
-                        _refocus_transport = true;
+                        _stdio                = !_stdio;
+                        _rows.cursor().in_add = true;
+                        _refocus_transport    = true;
                         _row_error.clear();
                     });
             } else {
@@ -459,18 +411,18 @@ namespace {
             }
             _autoload_button = Checkbox("autoload", &_autoload);
 
-            Components rows;
-            const auto all = _servers();
-            _row_buttons.clear();
-            for (int i = 0; i < static_cast<int>(all.size()); ++i) {
-                rows.push_back(_make_row(i));
-            }
+            _rows.set_changed([this] { _maybe_rebuild(); });
+            const auto all  = _servers();
+            _rows_container = _rows.rebuild(
+                static_cast<int>(all.size()),
+                [this](int i) { return _row_label(i); },
+                [this](int i) { return _row_controls(i); },
+                [this](int i) { _confirm_remove(i); });
             std::erase_if(_row_autoload, [&all](const auto& entry) {
                 return std::ranges::none_of(all, [&entry](const auto& server) {
                     return server.id == entry.first;
                 });
             });
-            _rows_container = Container::Vertical(std::move(rows));
 
             Components add_parts;
             add_parts.push_back(_picker_input);
@@ -498,146 +450,119 @@ namespace {
             }
             _add_container = Container::Vertical(std::move(add_parts));
 
-            _container
-                = Container::Vertical({ _rows_container, _add_container });
+            _container->DetachAllChildren();
+            _container->Add(_rows_container);
+            _container->Add(_add_container);
 
             if (_refocus_transport && _transport_button) {
                 // The toggle rebuilds the form; keep focus on it instead of
                 // dropping back to the rows at the top.
                 _refocus_transport = false;
                 _transport_button->TakeFocus();
-            } else if (_cursor.in_add) {
-                if (_picker_input) {
-                    _picker_input->TakeFocus();
-                }
-            } else if (!_row_buttons.empty()) {
-                _row_buttons[static_cast<std::size_t>(std::min(_cursor.selected,
-                                 static_cast<int>(_row_buttons.size()) - 1))]
-                    ->TakeFocus();
+            } else {
+                _rows.refocus();
             }
         }
 
-        Component _make_row(int index)
+        Element _row_label(int index)
         {
-            const bool is_confirm = _confirm.armed_at(index);
-
-            Component label = Renderer([this, index] {
-                const auto all = _servers();
-                if (index < 0 || index >= static_cast<int>(all.size())) {
-                    return text("");
-                }
-                const McpServerSnapshot& server
-                    = all[static_cast<std::size_t>(index)];
-                const bool highlighted
-                    = index == _cursor.selected && !_cursor.in_add;
-                std::string name = server.id;
-                if (!server.label.empty() && server.label != server.id) {
-                    name += " (" + server.label + ")";
-                }
-                Element name_el = text(fit(name, COL_NAME));
-                if (highlighted) {
-                    name_el = std::move(name_el) | bold;
-                }
-                Element state_el
-                    = state_glyph(server.state) | size(WIDTH, EQUAL, COL_STATE);
-                Element detail;
-                if (server.state == McpServerState::FAILED
-                    || server.sign_in == McpSignInStatus::FAILED) {
-                    detail = status_text(
-                        fit(state_text(server), COL_DETAIL), false);
-                } else {
-                    detail = text(fit(state_text(server), COL_DETAIL)) | dim;
-                }
-                return hbox({ std::move(name_el), std::move(state_el),
-                    text(" "), std::move(detail) });
-            });
-
-            Component right;
-            if (is_confirm) {
-                right = Container::Horizontal(confirm_buttons(
-                    true, { }, [this, index] { _confirm_remove(index); },
-                    [this, index] {
-                        _confirm.disarm(index);
-                        _maybe_rebuild();
-                    }));
-            } else {
-                const McpServerSnapshot server
-                    = _servers()[static_cast<std::size_t>(index)];
-                Components buttons;
-                if (server.sign_in == McpSignInStatus::RUNNING) {
-                    buttons.push_back(
-                        action_button("Cancel", [this, id = server.id] {
-                            if (_state->mcp) {
-                                _state->mcp->cancel_sign_in(id);
-                            }
-                        }));
-                } else if (server.oauth
-                    && (server.state == McpServerState::INACTIVE
-                        || server.state == McpServerState::FAILED)) {
-                    buttons.push_back(
-                        action_button("Sign in", [this, id = server.id] {
-                            if (_state->mcp) {
-                                _state->mcp->sign_in(id);
-                            }
-                        }));
-                }
-                if (server.state == McpServerState::CONNECTED
-                    || server.state == McpServerState::FAILED) {
-                    buttons.push_back(
-                        action_button("Disconnect", [this, id = server.id] {
-                            if (_state->mcp) {
-                                _state->mcp->disconnect(id);
-                            }
-                        }));
-                } else if (server.state != McpServerState::CONNECTING
-                    && server.state != McpServerState::INACTIVE) {
-                    buttons.push_back(
-                        action_button("Connect", [this, id = server.id] {
-                            if (_state->mcp) {
-                                _state->mcp->connect(id);
-                            }
-                        }));
-                }
-                buttons.push_back(action_button("Remove", [this, index] {
-                    _confirm.arm(index);
-                    _maybe_rebuild();
-                }));
-                bool& autoload = _row_autoload[server.id];
-                autoload       = server.autoload;
-                CheckboxOption autoload_option;
-                autoload_option.label   = "Autoload";
-                autoload_option.checked = &autoload;
-                autoload_option.on_change
-                    = [this, id = server.id, flag = &autoload] {
-                          imza::mcp_set_server_autoload(*_state, id, *flag);
-                      };
-                buttons.push_back(Checkbox(std::move(autoload_option)));
-                Components spaced;
-                for (std::size_t i = 0; i < buttons.size(); ++i) {
-                    if (i != 0) {
-                        spaced.push_back(Renderer([] { return text("  "); }));
-                    }
-                    spaced.push_back(std::move(buttons[i]));
-                }
-                right = Container::Horizontal(std::move(spaced));
+            const auto all = _servers();
+            if (index < 0 || index >= static_cast<int>(all.size())) {
+                return text("");
             }
+            const McpServerSnapshot& server
+                = all[static_cast<std::size_t>(index)];
+            const bool highlighted
+                = index == _rows.selected() && !_rows.in_add();
+            std::string name = server.id;
+            if (!server.label.empty() && server.label != server.id) {
+                name += " (" + server.label + ")";
+            }
+            Element name_el = text(fit(name, COL_NAME));
+            if (highlighted) {
+                name_el = std::move(name_el) | bold;
+            }
+            Element state_el
+                = state_glyph(server.state) | size(WIDTH, EQUAL, COL_STATE);
+            Element detail;
+            if (server.state == McpServerState::FAILED
+                || server.sign_in == McpSignInStatus::FAILED) {
+                detail
+                    = status_text(fit(state_text(server), COL_DETAIL), false);
+            } else {
+                detail = text(fit(state_text(server), COL_DETAIL)) | dim;
+            }
+            return hbox({ std::move(name_el), std::move(state_el), text(" "),
+                std::move(detail) });
+        }
 
-            Component row = Container::Horizontal({ label, right });
-            row->SetActiveChild(right);
-            _row_buttons.push_back(right);
-            return Renderer(row, [row, index, is_confirm, this] {
-                Element e = row->Render() | xflex;
-                if (is_confirm
-                    || (index == _cursor.selected && !_cursor.in_add)) {
-                    e |= bgcolor(PANEL_COLOR_FOCUS);
+        Components _row_controls(int index)
+        {
+            const auto all = _servers();
+            if (index < 0 || index >= static_cast<int>(all.size())) {
+                return { };
+            }
+            const McpServerSnapshot server
+                = all[static_cast<std::size_t>(index)];
+            Components buttons;
+            if (server.sign_in == McpSignInStatus::RUNNING) {
+                buttons.push_back(
+                    action_button("Cancel", [this, id = server.id] {
+                        if (_state->mcp) {
+                            _state->mcp->cancel_sign_in(id);
+                        }
+                    }));
+            } else if (server.oauth
+                && (server.state == McpServerState::INACTIVE
+                    || server.state == McpServerState::FAILED)) {
+                buttons.push_back(
+                    action_button("Sign in", [this, id = server.id] {
+                        if (_state->mcp) {
+                            _state->mcp->sign_in(id);
+                        }
+                    }));
+            }
+            if (server.state == McpServerState::CONNECTED
+                || server.state == McpServerState::FAILED) {
+                buttons.push_back(
+                    action_button("Disconnect", [this, id = server.id] {
+                        if (_state->mcp) {
+                            _state->mcp->disconnect(id);
+                        }
+                    }));
+            } else if (server.state != McpServerState::CONNECTING
+                && server.state != McpServerState::INACTIVE) {
+                buttons.push_back(
+                    action_button("Connect", [this, id = server.id] {
+                        if (_state->mcp) {
+                            _state->mcp->connect(id);
+                        }
+                    }));
+            }
+            buttons.push_back(
+                action_button("Remove", [this, index] { _rows.arm(index); }));
+            bool& autoload = _row_autoload[server.id];
+            autoload       = server.autoload;
+            CheckboxOption autoload_option;
+            autoload_option.label   = "Autoload";
+            autoload_option.checked = &autoload;
+            autoload_option.on_change
+                = [this, id = server.id, flag = &autoload] {
+                      imza::mcp_set_server_autoload(*_state, id, *flag);
+                  };
+            buttons.push_back(Checkbox(std::move(autoload_option)));
+            Components spaced;
+            for (std::size_t i = 0; i < buttons.size(); ++i) {
+                if (i != 0) {
+                    spaced.push_back(Renderer([] { return text("  "); }));
                 }
-                return e;
-            });
+                spaced.push_back(std::move(buttons[i]));
+            }
+            return spaced;
         }
 
         void _confirm_remove(int index)
         {
-            _confirm.disarm(index);
             const auto all = _servers();
             if (index < 0 || index >= static_cast<int>(all.size())) {
                 return;
@@ -648,8 +573,7 @@ namespace {
             } else {
                 _row_error = "Could not save the configuration.";
             }
-            _cursor.selected = 0;
-            _maybe_rebuild();
+            _rows.reset_selection();
         }
 
         void _add_server()
@@ -740,7 +664,7 @@ namespace {
             _workdir_buf.clear();
             _stdio    = false;
             _autoload = false;
-            _close_picker();
+            _picker.close();
             _maybe_rebuild();
         }
 
@@ -774,20 +698,16 @@ namespace {
             _selected.clear();
             _label_buf.clear();
             _autoload = false;
-            _close_picker();
-            _cursor.in_add = false;
+            _picker.close();
+            _rows.leave_add();
             const auto all = _servers();
             for (int i = 0; i < static_cast<int>(all.size()); ++i) {
                 if (all[static_cast<std::size_t>(i)].id == added_id) {
-                    _cursor.selected = i;
+                    _rows.cursor().selected = i;
                     break;
                 }
             }
             _maybe_rebuild();
-            if (_cursor.selected < static_cast<int>(_row_buttons.size())) {
-                _row_buttons[static_cast<std::size_t>(_cursor.selected)]
-                    ->TakeFocus();
-            }
         }
 
         Element _picker_area()
@@ -816,8 +736,7 @@ namespace {
 
         Element _render()
         {
-            Elements rows = modal_header("MCP Servers");
-
+            Elements rows;
             const auto servers = _servers();
             if (servers.empty()) {
                 rows.push_back(text("  (none - add one below)") | dim);
@@ -825,7 +744,6 @@ namespace {
             if (_rows_container != nullptr) {
                 rows.push_back(_rows_container->Render() | yflex);
             }
-
             rows.push_back(separator() | color(PANEL_BORDER));
             rows.push_back(hbox({
                 section_title("Add Server"),
@@ -880,12 +798,6 @@ namespace {
                     }));
                 }
             }
-            rows.push_back(separatorEmpty());
-            std::string hint = "↑↓ navigate · Enter/DEL remove · Esc close";
-            if (!_confirm.empty()) {
-                hint = "y confirm · n cancel";
-            }
-            rows.push_back(hint_bar(hint));
             return vbox(std::move(rows)) | xflex;
         }
 
@@ -897,8 +809,7 @@ namespace {
         Component _container;
         Component _rows_container;
         Component _add_container;
-        std::vector<Component> _row_buttons;
-        ConfirmState _confirm;
+        RowList _rows;
         std::string _row_error;
         std::string _serial;
         bool _built = false;
@@ -907,7 +818,6 @@ namespace {
         PickerList _picker;
         Component _picker_input;
 
-        RowCursor _cursor;
         bool _refocus_transport = false;
 
         Component _label_input;
@@ -946,9 +856,12 @@ namespace {
 
 } // namespace
 
-ftxui::Component make_mcp(std::shared_ptr<ApplicationState> state)
+SettingsTabBody make_mcp_tab(std::shared_ptr<ApplicationState> state)
 {
-    return ftxui::Make<McpView>(std::move(state));
+    auto view   = ftxui::Make<McpTab>(std::move(state));
+    McpTab* raw = view.get();
+    return { view, [raw] { return raw->hint(); },
+        [raw] { return raw->on_escape(); } };
 }
 
 } // namespace imza

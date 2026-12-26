@@ -285,8 +285,10 @@ TEST_CASE(
 
         REQUIRE(modal->OnEvent(ftxui::Event::Escape));
         CHECK(state->config->snapshot()->providers.empty());
-        REQUIRE(std::holds_alternative<imza::ConnectModal>(
+        REQUIRE(std::holds_alternative<imza::SettingsModal>(
             state->session->modal()));
+        CHECK(std::get<imza::SettingsModal>(state->session->modal()).tab
+            == imza::SettingsTabId::CONNECTIONS);
     }
 
     SUBCASE("Escape after an import closes without reopening connect")

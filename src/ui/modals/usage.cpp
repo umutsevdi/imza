@@ -248,7 +248,7 @@ namespace {
         {
             _tab_names = { "Session", "Total" };
             // Rendered directly, so no parent decides focus; style without
-            // the inverted focus state (same as the skills modal).
+            // the inverted focus state (same as the Settings tabs).
             MenuOption tab_option = MenuOption::HorizontalAnimated();
             tab_option.entries_option.transform = [](const EntryState& state) {
                 Element e = text(state.label);

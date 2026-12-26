@@ -32,7 +32,7 @@ namespace {
                 [] { animation::RequestAnimationFrame(); });
             _filter_input = make_input(field_option(
                 &_filter_text, &_filter_cursor, "filter sessions", [this] {
-                    _selected = 0;
+                    _cursor.selected = 0;
                     _refill();
                 }));
             _refresh();
@@ -48,7 +48,7 @@ namespace {
                 rows.push_back(text("Loading sessions…") | dim);
             } else if (_sessions.empty()) {
                 rows.push_back(text("No saved sessions") | dim);
-            } else if (_confirming) {
+            } else if (_confirm.any()) {
                 rows.push_back(text("Delete “" + _row().title + "”?") | bold);
                 rows.push_back(separatorEmpty());
                 rows.push_back(hint_bar("Enter delete · Esc cancel"));
@@ -62,7 +62,7 @@ namespace {
                     const SavedSession& entry = _sessions[_visible[i]];
                     const bool locked         = _locked.contains(entry.path);
                     Element row               = hbox({
-                        text(i == _selected ? "› " : "  "),
+                        text(i == _cursor.selected ? "› " : "  "),
                         text(entry.title),
                         filler(),
                         text(locked ? "locked" : entry.saved_at)
@@ -71,13 +71,13 @@ namespace {
                     if (locked) {
                         row = std::move(row) | dim;
                     }
-                    if (i == _selected) {
+                    if (i == _cursor.selected) {
                         row = std::move(row) | bold;
                     }
                     list.push_back(std::move(row));
                 }
                 keep_selection_visible(
-                    _view, _selected, static_cast<int>(_visible.size()));
+                    _view, _cursor.selected, static_cast<int>(_visible.size()));
                 rows.push_back(scroll_viewport(vbox(std::move(list)), _view)
                     | xflex | size(HEIGHT, LESS_THAN, SESSIONS_MAX_ROWS));
                 rows.push_back(separatorEmpty());
@@ -97,9 +97,9 @@ namespace {
         bool OnEvent(Event event) override
         {
             _refresh();
-            if (_confirming) {
+            if (_confirm.any()) {
                 if (event == Event::Escape) {
-                    _confirming = false;
+                    _confirm.clear();
                     return true;
                 }
                 if (event == Event::Return) {
@@ -108,24 +108,25 @@ namespace {
                 }
                 return true;
             }
+            // Escape with nothing to back out of declines to the host,
+            // which closes the modal.
             if (event == Event::Escape) {
-                imza::close_modal(*_state);
-                return true;
+                return false;
             }
             if (event == Event::ArrowDown || event == Event::ArrowUp) {
                 move_list_cursor(
-                    event, _selected, static_cast<int>(_visible.size()));
+                    event, _cursor.selected, static_cast<int>(_visible.size()));
                 return true;
             }
-            if (const std::optional<int> step = pane_navigation(
-                    event, _selected, static_cast<int>(_visible.size()))) {
-                _selected = *step;
+            if (const std::optional<int> step = pane_navigation(event,
+                    _cursor.selected, static_cast<int>(_visible.size()))) {
+                _cursor.selected = *step;
                 return true;
             }
             if (event.is_mouse()
                 && (event.mouse().button == Mouse::WheelUp
                     || event.mouse().button == Mouse::WheelDown)) {
-                _selected = std::clamp(_selected
+                _cursor.selected = std::clamp(_cursor.selected
                         + (event.mouse().button == Mouse::WheelDown
                                 ? SCROLL_WHEEL_STEP
                                 : -SCROLL_WHEEL_STEP),
@@ -136,7 +137,7 @@ namespace {
                 return false;
             }
             if (event == Event::Delete && !_visible.empty()) {
-                _confirming = true;
+                _confirm.arm(_cursor.selected);
                 return true;
             }
             if (event == Event::Return && !_visible.empty()) {
@@ -152,7 +153,8 @@ namespace {
     private:
         const SavedSession& _row() const
         {
-            return _sessions[_visible[static_cast<std::size_t>(_selected)]];
+            return _sessions[_visible[static_cast<std::size_t>(
+                _cursor.selected)]];
         }
 
         bool _row_locked() const { return _locked.contains(_row().path); }
@@ -184,7 +186,7 @@ namespace {
                     _locked.insert(entry.path);
                 }
             }
-            _selected = 0;
+            _cursor.selected = 0;
             _refill();
         }
 
@@ -197,10 +199,10 @@ namespace {
         std::set<std::filesystem::path> _locked;
         std::string _filter_text;
         int _filter_cursor = 0;
-        int _selected      = 0;
+        RowCursor _cursor;
+        ConfirmState _confirm;
         Component _filter_input;
         ScrollView _view;
-        bool _confirming = false;
     };
 
 } // namespace

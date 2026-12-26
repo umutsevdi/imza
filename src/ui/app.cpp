@@ -794,7 +794,7 @@ int run_repl(std::shared_ptr<ApplicationState> state)
         imza::enqueue_user_modal(*state, std::move(wizard));
     } else if (state->providers->config().providers.empty()) {
         imza::enqueue_user_modal(
-            *state, ConnectModal { ConnectModal::Entry::MANAGE });
+            *state, SettingsModal::on(SettingsTabId::CONNECTIONS));
     }
     auto app = normalize_keys(make_repl_root(state, &screen));
     // The pulse keeps frames arriving at spinner-step rate while anything

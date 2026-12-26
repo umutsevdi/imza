@@ -180,7 +180,7 @@ TEST_CASE("skill registry searches and installs through the loopback server")
     CHECK(mutations >= 2);
 }
 
-TEST_CASE("skills modal searches as you type and installs the choice")
+TEST_CASE("Settings Skills tab searches as you type and installs the choice")
 {
     imza::test::allow_loopback_direct();
     imza::test::LoopbackHttpServer server;
@@ -209,16 +209,18 @@ TEST_CASE("skills modal searches as you type and installs the choice")
     imza::test::IsolatedConfigHome config_home;
 
     imza::test::AgentEnv env;
-    imza::SkillsModal payload;
-    payload.entries.push_back(
+    imza::SettingsModal payload
+        = imza::SettingsModal::on(imza::SettingsTabId::SKILLS);
+    payload.skills.push_back(
         { "docs", "Write documentation", "", imza::SkillPolicy::ASK });
     imza::enqueue_user_modal(*env.state, payload);
     REQUIRE(env.pump.wait_for([&] {
-        return std::holds_alternative<imza::SkillsModal>(env.session->modal());
+        return std::holds_alternative<imza::SettingsModal>(
+            env.session->modal());
     }));
 
     ftxui::Component modal = imza::make_modal(env.state);
-    REQUIRE(modal->OnEvent(ftxui::Event::Tab)); // to the search tab
+    // The search box sits at the top of the Skills tab.
     imza::test::type(modal, "demo");
 
     bool listed = false;
@@ -253,6 +255,13 @@ TEST_CASE("skills modal searches as you type and installs the choice")
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     CHECK(installed);
+    bool marked = false;
+    for (int i = 0; i < 200 && !marked; ++i) {
+        marked = imza::test::to_text(modal->Render(), 80, 20).find("installed")
+            != std::string::npos;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    CHECK(marked);
     imza::close_modal(*env.state);
 }
 

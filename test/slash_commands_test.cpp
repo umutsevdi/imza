@@ -51,6 +51,9 @@ TEST_CASE("harness aliases resolve to their canonical commands")
         { "/reasoning-effort", SlashCommand::Action::VARIANT },
         { "/directory", SlashCommand::Action::CHDIR },
         { "/approvals", SlashCommand::Action::AUTO },
+        { "/prefs", SlashCommand::Action::PREFERENCES },
+        { "/settings", SlashCommand::Action::PREFERENCES },
+        { "/preferences", SlashCommand::Action::PREFERENCES },
     };
     for (const Case& c : cases) {
         const SlashCommand* command = find_command(c.alias);
@@ -434,8 +437,8 @@ TEST_CASE("run_slash emits application effects")
 
     run_slash(*state, "/connect");
     const ModalPayload modal = state->session->modal();
-    REQUIRE(std::holds_alternative<ConnectModal>(modal));
-    CHECK(std::get<ConnectModal>(modal).entry == ConnectModal::Entry::MANAGE);
+    REQUIRE(std::holds_alternative<SettingsModal>(modal));
+    CHECK(std::get<SettingsModal>(modal).tab == SettingsTabId::CONNECTIONS);
 
     run_slash(*state, "/missing");
     CHECK(state->session->error() == "Unknown command: /missing.");
@@ -633,8 +636,41 @@ TEST_CASE("/permissions opens the grants modal, not the /auto toggle")
 
     auto state = imza::test::make_test_state();
     run_slash(*state, "/permissions");
-    CHECK(std::holds_alternative<PermissionsModal>(state->session->modal()));
+    REQUIRE(std::holds_alternative<SettingsModal>(state->session->modal()));
+    CHECK(std::get<SettingsModal>(state->session->modal()).tab
+        == SettingsTabId::PERMISSIONS);
     CHECK_FALSE(state->permissions->skip_permissions());
+    CHECK(state->session->error().empty());
+}
+
+TEST_CASE("each settings command opens Settings on its own tab")
+{
+    struct Case {
+        const char* command;
+        SettingsTabId tab;
+    };
+    const Case cases[] = {
+        { "/preferences", SettingsTabId::PREFERENCES },
+        { "/prefs", SettingsTabId::PREFERENCES },
+        { "/settings", SettingsTabId::PREFERENCES },
+        { "/permissions", SettingsTabId::PERMISSIONS },
+        { "/connect", SettingsTabId::CONNECTIONS },
+        { "/mcp", SettingsTabId::MCP },
+        { "/skills", SettingsTabId::SKILLS },
+        { "/subagents", SettingsTabId::SUBAGENTS },
+        { "/agents", SettingsTabId::SUBAGENTS },
+    };
+    auto state = imza::test::make_test_state();
+    for (const Case& c : cases) {
+        resolve_modal(*state, std::monostate { });
+        run_slash(*state, c.command);
+        REQUIRE_MESSAGE(
+            std::holds_alternative<SettingsModal>(state->session->modal()),
+            c.command);
+        CHECK_MESSAGE(
+            std::get<SettingsModal>(state->session->modal()).tab == c.tab,
+            c.command);
+    }
     CHECK(state->session->error().empty());
 }
 

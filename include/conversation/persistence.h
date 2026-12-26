@@ -81,10 +81,16 @@ struct TrimResult {
     std::size_t skipped_invalid    = 0;
 };
 
+// The newest this many regular sessions are never swept, whatever their
+// age.
+inline constexpr std::size_t TRIM_KEEP_MIN = 30;
+
 // Startup sweep: deletes every regular session and unattended transcript
-// whose save time is older than `age` before `now`. The active session's
-// file (`keep`) and any file another imza process holds are left alone;
-// an unparseable save time keeps the file. A zero `age` trims nothing.
+// whose save time is older than `age` before `now`. The newest
+// TRIM_KEEP_MIN regular sessions are always kept; unattended transcripts
+// stay purely age-based. The active session's file (`keep`) and any file
+// another imza process holds are left alone; an unparseable save time
+// keeps the file. A zero `age` trims nothing.
 TrimResult trim_saved_sessions(std::chrono::days age,
     std::chrono::system_clock::time_point now,
     const std::filesystem::path& keep = { });

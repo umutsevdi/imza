@@ -1,4 +1,5 @@
 #include "app/slash_commands.h"
+#include "app/settings_tabs.h"
 #include "common/types.h"
 #include "common/util.h"
 
@@ -20,9 +21,6 @@ namespace {
     constexpr std::array<std::string_view, 1> MODEL_ALIASES { "models" };
     constexpr std::array<std::string_view, 2> SESSIONS_ALIASES { "resume",
         "continue" };
-    constexpr std::array<std::string_view, 1> SUBAGENTS_ALIASES { "agents" };
-    constexpr std::array<std::string_view, 2> CONNECT_ALIASES { "login",
-        "auth" };
     constexpr std::array<std::string_view, 3> CHDIR_ALIASES { "dir", "chdir",
         "directory" };
     constexpr std::array<std::string_view, 1> AUTO_ALIASES { "approvals" };
@@ -74,42 +72,48 @@ namespace {
 
 std::span<const SlashCommand> slash_commands()
 {
-    static constexpr SlashCommand commands[] = {
-        { "/new", "save this session and start a new one",
-            SlashCommand::Action::NEW, false, NEW_ALIASES },
-        { "/cd", "change the session working directory",
-            SlashCommand::Action::CHDIR, true, CHDIR_ALIASES },
-        { "/auto", "turn permission auto-approval on or off",
-            SlashCommand::Action::AUTO, true, AUTO_ALIASES, AUTO_CHOICES },
-        { "/permissions", "manage persistent permission grants",
-            SlashCommand::Action::PERMISSIONS },
-        { "/sessions", "load or delete saved sessions",
-            SlashCommand::Action::SESSIONS, false, SESSIONS_ALIASES },
-        { "/connect", "manage provider connections",
-            SlashCommand::Action::CONNECT, false, CONNECT_ALIASES },
-        { "/model", "pick the active model", SlashCommand::Action::MODEL, false,
-            MODEL_ALIASES },
-        { "/variant", "set reasoning effort", SlashCommand::Action::VARIANT,
-            true, VARIANT_ALIASES, REASONING_EFFORT_CHOICES },
-        { "/mcp", "manage MCP servers", SlashCommand::Action::MCP },
-        { "/subagents", "configure subagent models",
-            SlashCommand::Action::SUBAGENTS, false, SUBAGENTS_ALIASES },
-        { "/skills", "manage or browse skills", SlashCommand::Action::SKILLS },
-        { "/compact", "summarize and compact the conversation",
-            SlashCommand::Action::COMPACT, false, COMPACT_ALIASES },
-        { "/make-skill", "draft a skill from a workflow description",
-            SlashCommand::Action::MAKE_SKILL, true },
-        { "/undo", "revert the last file change the agent made",
-            SlashCommand::Action::UNDO, false, UNDO_ALIASES },
-        { "/usage", "show session and lifetime token/cost analytics",
-            SlashCommand::Action::USAGE, false, USAGE_ALIASES },
-        { "/commit", "write a commit message and push the staged changes",
-            SlashCommand::Action::COMMIT },
-        { "/changelog", "show the version history",
-            SlashCommand::Action::CHANGELOG },
-        { "/exit", "quit imza", SlashCommand::Action::EXIT, false,
-            EXIT_ALIASES },
-    };
+    // The settings commands come from the Settings tab specs, so the
+    // command table and the tab bar share one list.
+    static const std::vector<SlashCommand> commands = [] {
+        const std::span<const SettingsTabSpec> settings = settings_tab_specs();
+        const auto command_for = [&](SettingsTabId id) -> const SlashCommand& {
+            return settings[static_cast<std::size_t>(id)].command;
+        };
+        return std::vector<SlashCommand> {
+            { "/new", "save this session and start a new one",
+                SlashCommand::Action::NEW, false, NEW_ALIASES },
+            { "/cd", "change the session working directory",
+                SlashCommand::Action::CHDIR, true, CHDIR_ALIASES },
+            { "/auto", "turn permission auto-approval on or off",
+                SlashCommand::Action::AUTO, true, AUTO_ALIASES, AUTO_CHOICES },
+            command_for(SettingsTabId::PERMISSIONS),
+            { "/sessions", "load or delete saved sessions",
+                SlashCommand::Action::SESSIONS, false, SESSIONS_ALIASES },
+            command_for(SettingsTabId::CONNECTIONS),
+            { "/model", "pick the active model", SlashCommand::Action::MODEL,
+                false, MODEL_ALIASES },
+            { "/variant", "set reasoning effort", SlashCommand::Action::VARIANT,
+                true, VARIANT_ALIASES, REASONING_EFFORT_CHOICES },
+            command_for(SettingsTabId::MCP),
+            command_for(SettingsTabId::SKILLS),
+            command_for(SettingsTabId::SUBAGENTS),
+            { "/compact", "summarize and compact the conversation",
+                SlashCommand::Action::COMPACT, false, COMPACT_ALIASES },
+            { "/make-skill", "draft a skill from a workflow description",
+                SlashCommand::Action::MAKE_SKILL, true },
+            { "/undo", "revert the last file change the agent made",
+                SlashCommand::Action::UNDO, false, UNDO_ALIASES },
+            { "/usage", "show session and lifetime token/cost analytics",
+                SlashCommand::Action::USAGE, false, USAGE_ALIASES },
+            { "/commit", "write a commit message and push the staged changes",
+                SlashCommand::Action::COMMIT },
+            { "/changelog", "show the version history",
+                SlashCommand::Action::CHANGELOG },
+            { "/exit", "quit imza", SlashCommand::Action::EXIT, false,
+                EXIT_ALIASES },
+            command_for(SettingsTabId::PREFERENCES),
+        };
+    }();
     return commands;
 }
 

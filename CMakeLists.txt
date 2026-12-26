@@ -74,6 +74,7 @@ set(IMZA_VERSIONED_SOURCES
     src/ui/app.cpp
     src/app/cli.cpp
     src/acp/protocol.cpp
+    src/ui/modals/settings/preferences_tab.cpp
 )
 set_source_files_properties(${IMZA_VERSIONED_SOURCES} PROPERTIES
     COMPILE_DEFINITIONS IMZA_VERSION="${PROJECT_VERSION}"
@@ -213,6 +214,7 @@ imza_target(imza_execution
     src/app/cli.cpp
     src/app/flows.cpp
     src/app/one_shot.cpp
+    src/app/settings_tabs.cpp
     src/app/slash_commands.cpp
     src/permissions/evaluator.cpp
     src/permissions/shell.cpp
@@ -264,14 +266,18 @@ imza_target(imza_ui
     src/ui/greeting.cpp
     src/ui/markdown.cpp
     src/ui/modals/commit.cpp
-    src/ui/modals/connect.cpp
-    src/ui/modals/mcp.cpp
     src/ui/modals/migrate.cpp
-    src/ui/modals/permissions.cpp
-    src/ui/modals/signin.cpp
+    src/ui/modals/model_picker.cpp
     src/ui/modals/sessions.cpp
-    src/ui/modals/skills.cpp
-    src/ui/modals/subagents.cpp
+    src/ui/modals/settings/connections_tab.cpp
+    src/ui/modals/settings/mcp_tab.cpp
+    src/ui/modals/settings/permissions_tab.cpp
+    src/ui/modals/settings/preferences_tab.cpp
+    src/ui/modals/settings/row_list.cpp
+    src/ui/modals/settings/settings_modal.cpp
+    src/ui/modals/settings/skills_tab.cpp
+    src/ui/modals/settings/subagents_tab.cpp
+    src/ui/modals/signin.cpp
     src/ui/modals/tools.cpp
     src/ui/modals/usage.cpp
     src/ui/one_shot_output.cpp

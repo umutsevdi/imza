@@ -1406,14 +1406,38 @@ TrimResult trim_saved_sessions(std::chrono::days age,
             regular.push_back(std::move(*metadata));
         }
     }
+    // Newest first for the keep floor; undatable entries sort last.
+    std::stable_sort(regular.begin(), regular.end(),
+        [](const SavedSession& left, const SavedSession& right) {
+            const auto left_saved  = parse_local_time(
+                left.saved_at, "%Y-%m-%d %H:%M:%S");
+            const auto right_saved = parse_local_time(
+                right.saved_at, "%Y-%m-%d %H:%M:%S");
+            if (!left_saved || !right_saved) {
+                if (left_saved == right_saved) {
+                    return false;
+                }
+                return static_cast<bool>(left_saved);
+            }
+            if (*left_saved != *right_saved) {
+                return *left_saved > *right_saved;
+            }
+            return left.path.filename() > right.path.filename();
+        });
+    std::size_t kept = 0;
     for (const SavedSession& session : regular) {
-        if (same_file(session.path, keep)) {
-            continue;
-        }
         const auto saved
             = parse_local_time(session.saved_at, "%Y-%m-%d %H:%M:%S");
         if (!saved) {
             ++out.skipped_invalid;
+            continue;
+        }
+        // The active session never spends a keep-floor slot.
+        if (same_file(session.path, keep)) {
+            continue;
+        }
+        if (kept < TRIM_KEEP_MIN) {
+            ++kept;
             continue;
         }
         if (*saved >= cutoff) {

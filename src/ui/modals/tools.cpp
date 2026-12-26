@@ -305,20 +305,12 @@ namespace {
             }
             _ensure_built(st, *payload);
             if (event == Event::Escape) {
-                if (std::holds_alternative<ConnectModal>(*payload)) {
-                    if (_body && _body->OnEvent(event)) {
-                        return true;
-                    }
-                    imza::close_modal(*_state);
-                    return true;
+                // The settings modal owns its Escape layering (tab first,
+                // then close), so the host passes the key straight through.
+                if (std::holds_alternative<SettingsModal>(*payload)) {
+                    return _body && _body->OnEvent(event);
                 }
                 if (std::holds_alternative<SessionsModal>(*payload) && _body
-                    && _body->OnEvent(event)) {
-                    return true;
-                }
-                // The skills view uses Escape to close an open policy list
-                // or cancel a removal before the modal itself closes.
-                if (std::holds_alternative<SkillsModal>(*payload) && _body
                     && _body->OnEvent(event)) {
                     return true;
                 }
@@ -411,6 +403,13 @@ namespace {
             // data from the payload and survive a rebuild.
             if (_built && std::holds_alternative<MigrateModal>(payload)
                 && std::holds_alternative<MigrateModal>(st.modal())) {
+                _serial = st.modal_serial();
+                return;
+            }
+            // The settings tabs keep draft state for the modal's lifetime;
+            // a serial bump (a manager refresh, a finished connect) must
+            // not rebuild them.
+            if (_built && std::holds_alternative<SettingsModal>(payload)) {
                 _serial = st.modal_serial();
                 return;
             }
@@ -547,33 +546,22 @@ namespace {
             }
         }
 
-        void _build(const ConnectModal& modal)
-        {
-            if (modal.entry == ConnectModal::Entry::SUBAGENTS) {
-                _body = make_subagents(_state);
-            } else {
-                _body = make_connect(_state);
-            }
-        }
-
         void _build(const SessionsModal&) { _body = make_sessions(_state); }
 
         void _build(const UsageModal&) { _body = make_usage(_state); }
 
         void _build(const CommitModal&) { _body = make_commit(_state); }
 
-        void _build(const SkillsModal&) { _body = make_skills(_state); }
-
         void _build(const MigrateModal& modal)
         {
             _body = make_migrate(_state, modal);
         }
 
-        void _build(const McpModal&) { _body = make_mcp(_state); }
+        void _build(const SettingsModal&) { _body = make_settings(_state); }
 
-        void _build(const PermissionsModal&)
+        void _build(const ModelPickerModal&)
         {
-            _body = make_permissions(_state);
+            _body = make_model_picker(_state);
         }
 
         void _build(const ViewerModal& payload)

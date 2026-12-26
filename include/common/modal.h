@@ -58,11 +58,6 @@ struct SkillPolicyChanges {
     std::vector<SkillPolicyChange> entries;
 };
 
-struct ConnectModal {
-    enum class Entry { MANAGE, PICK_MODEL, SUBAGENTS };
-    Entry entry = Entry::MANAGE;
-};
-
 struct ViewerModal {
     std::string title;
     std::string content;
@@ -82,9 +77,37 @@ struct SessionsModal { };
 // owns the draft message and its own error line.
 struct CommitModal { };
 
-struct McpModal { };
+// The one settings surface: a tab per configuration area, opened on
+// `tab`. `on(tab)` is the single way other code reaches a settings tab.
+enum class SettingsTabId {
+    PREFERENCES, PERMISSIONS, CONNECTIONS, MCP, SKILLS, SUBAGENTS
+};
 
-struct PermissionsModal { };
+// What the Skills tab lists when it opens; the view refreshes it from
+// the live catalogue afterwards.
+struct SkillsEntry {
+    std::string name;
+    std::string description;
+    std::string project_root;
+    SkillPolicy policy = SkillPolicy::ASK;
+    // Shipped with the application: no policy chip, not removable.
+    bool bundled = false;
+
+    bool operator==(const SkillsEntry&) const = default;
+};
+
+struct SettingsModal {
+    SettingsTabId tab = SettingsTabId::PREFERENCES;
+    std::vector<SkillsEntry> skills;
+
+    static SettingsModal on(SettingsTabId id)
+    {
+        return SettingsModal { id, { } };
+    }
+};
+
+// The quick model chooser behind /model.
+struct ModelPickerModal { };
 
 // First-launch import from another tool. The sources are what detection
 // found; the view re-parses the chosen one at commit time, so the payload
@@ -99,23 +122,9 @@ struct MigrateModal {
 
 struct UsageModal { };
 
-struct SkillsModal {
-    struct Entry {
-        std::string name;
-        std::string description;
-        std::string project_root;
-        SkillPolicy policy = SkillPolicy::ASK;
-        // Shipped with the application: no policy chip, not removable.
-        bool bundled = false;
-
-        bool operator==(const Entry&) const = default;
-    };
-    std::vector<Entry> entries;
-};
-
 using ModalPayload = std::variant<std::monostate, ViewerModal, PermissionPrompt,
-    QuestionForm, ConnectModal, SessionsModal, SkillsModal, McpModal,
-    PermissionsModal, UsageModal, CommitModal, MigrateModal>;
+    QuestionForm, SessionsModal, UsageModal, CommitModal, MigrateModal,
+    SettingsModal, ModelPickerModal>;
 
 struct CommitResult {
     std::string message;

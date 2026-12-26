@@ -33,7 +33,7 @@ namespace {
         "You can add the same provider twice and switch \nwhen one is rate "
         "limited.",
         "Keep up to date with imza --update.",
-        "Name extra instruction files in your config to \nload house rules.",
+        "Add extra instruction files from /preferences.",
         "You can pre-approve directories and commands in\nyour config.",
     };
 

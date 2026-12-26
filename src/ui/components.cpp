@@ -337,6 +337,29 @@ ftxui::Element picker_area(
     return ftxui::vbox(std::move(rows));
 }
 
+bool handle_picker_event(PickerList& picker, ftxui::Component container,
+    const ftxui::Event& event, std::function<void()> on_commit)
+{
+    if (event == ftxui::Event::ArrowDown || event == ftxui::Event::ArrowUp) {
+        move_list_cursor(
+            event, picker.selected, static_cast<int>(picker.ids.size()));
+        return true;
+    }
+    if (event == ftxui::Event::Escape) {
+        picker.close();
+        return true;
+    }
+    if (event == ftxui::Event::Return) {
+        if (on_commit) {
+            on_commit();
+        } else {
+            picker.close();
+        }
+        return true;
+    }
+    return container && container->OnEvent(event);
+}
+
 std::optional<int> pane_navigation(
     const ftxui::Event& event, int selected, int count)
 {

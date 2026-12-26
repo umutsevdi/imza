@@ -8,6 +8,17 @@ ISSUES & SUPPORT: <https://github.com/umutsevdi/imza/issues>
 
 CHANGELOG
 -------------------------------------------------------------------------------
+Unreleased
+-------------------------------------------------------------------------------
+- Redesigned all Settings panels. Configuration now lives in one Settings modal
+with six tabs: Preferences, Permissions, Connections, MCP, Skills and Subagents.
+- Added new Preferences panel that can configure update checks,
+session retention, web access and extra instruction files without editing config.json.
+- `/subagents` now opens the Subagents tab, which also holds the subagent limit.
+- The startup session cleanup now always keeps the newest 30 sessions,
+whatever their age, so coming back after a long time never wipes the history.
+
+-------------------------------------------------------------------------------
 0.8.3 - 2026-12-13
 -------------------------------------------------------------------------------
 - Various UI improvements.

@@ -350,7 +350,7 @@ std::vector<std::size_t> filter_visible(const std::string& filter,
     std::size_t row_count,
     const std::function<std::string(std::size_t)>& match);
 
-// Filterable id/label picker shared by the connection and MCP modals: type
+// Filterable id/label picker shared by the Connections and MCP tabs: type
 // to narrow, arrows to choose, Enter to commit. The host owns what a
 // committed id means; the kit owns the buffer, the visible rows, and the
 // open/closed state.
@@ -384,6 +384,11 @@ ftxui::Component make_picker_input(PickerList& picker, std::string placeholder,
 // the pluralized row noun ("provider"/"server").
 ftxui::Element picker_area(
     const PickerList& picker, int label_width, std::string_view noun);
+// Key handling for an open picker overlay: arrows move, Escape closes
+// it, Return calls `on_commit`, everything else reaches `container`.
+// Returns false when the event is none of those and `container` is null.
+bool handle_picker_event(PickerList& picker, ftxui::Component container,
+    const ftxui::Event& event, std::function<void()> on_commit);
 
 // Armed inline-removal state for a row list: which rows are asking "remove
 // this?", plus the two derived queries every host needs.
@@ -799,9 +804,6 @@ ftxui::Component make_side_panel(std::shared_ptr<ApplicationState> state,
 
 ftxui::Component make_status_line(std::shared_ptr<ApplicationState> state,
     LayoutFn layout, WorkflowFn workflow);
-ftxui::Component make_connect(std::shared_ptr<ApplicationState> state);
-ftxui::Component make_mcp(std::shared_ptr<ApplicationState> state);
-ftxui::Component make_permissions(std::shared_ptr<ApplicationState> state);
 struct SubscriptionSigninView {
     enum class Phase { IDLE, STARTING, WAITING, FAILED };
     Phase phase = Phase::IDLE;
@@ -813,11 +815,13 @@ ftxui::Element subscription_signin_element(const SubscriptionSigninView& view);
 ftxui::Component make_subscription_signin(
     std::shared_ptr<ApplicationState> state, std::string connection_id,
     std::function<std::string()> label = { });
-ftxui::Component make_subagents(std::shared_ptr<ApplicationState> state);
 ftxui::Component make_sessions(std::shared_ptr<ApplicationState> state);
 ftxui::Component make_usage(std::shared_ptr<ApplicationState> state);
 ftxui::Component make_commit(std::shared_ptr<ApplicationState> state);
-ftxui::Component make_skills(std::shared_ptr<ApplicationState> state);
+// The Settings modal (one tab per configuration area) and the standalone
+// model picker behind /model.
+ftxui::Component make_settings(std::shared_ptr<ApplicationState> state);
+ftxui::Component make_model_picker(std::shared_ptr<ApplicationState> state);
 // First-launch import wizard: pick a detected source, then show what landed.
 ftxui::Component make_migrate(
     std::shared_ptr<ApplicationState> state, const MigrateModal& modal);

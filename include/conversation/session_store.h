@@ -36,7 +36,8 @@ public:
     bool activate(const std::filesystem::path& path);
     void deactivate();
     // Background sweep of sessions older than `age` (see
-    // trim_saved_sessions). The active session's file is never trimmed;
+    // trim_saved_sessions); the newest TRIM_KEEP_MIN survive it. The
+    // active session's file is never trimmed;
     // the listing republishes once the sweep finishes. One sweep at a
     // time: a second call while one runs is refused.
     bool trim(std::chrono::days age);

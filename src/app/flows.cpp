@@ -262,12 +262,11 @@ namespace {
                 state.session->set_connect_status(
                     "✓ " + std::to_string(outcome.model_count) + " models");
                 if (outcome.persisted
-                    && std::holds_alternative<ConnectModal>(
+                    && std::holds_alternative<SettingsModal>(
                         state.session->modal())) {
-                    state.session->set_modal(
-                        ConnectModal { outcome.first_connection
-                                ? ConnectModal::Entry::PICK_MODEL
-                                : ConnectModal::Entry::MANAGE });
+                    if (outcome.first_connection) {
+                        state.session->set_modal(ModelPickerModal { });
+                    }
                     state.session->bump_modal_serial();
                 }
             });
@@ -355,9 +354,9 @@ void wait_for_environment_ready(ApplicationState& state, int timeout_ms)
     }
 }
 
-SkillsModal skills_modal(const ApplicationState& state)
+std::vector<SkillsEntry> skills_entries(const ApplicationState& state)
 {
-    SkillsModal modal;
+    std::vector<SkillsEntry> entries;
     const std::vector<Skill> catalog = state.environment->skills();
     const Config config              = state.providers->config();
     for (const Skill& skill : catalog) {
@@ -365,11 +364,27 @@ SkillsModal skills_modal(const ApplicationState& state)
             = skill.scope == Skill::Scope::PROJECT && skill.project_root
             ? skill.project_root->string()
             : std::string { };
-        modal.entries.push_back({ skill.name, skill.description, root,
+        entries.push_back({ skill.name, skill.description, root,
             skill_policy(config, skill), skill.bundled });
     }
-    return modal;
+    return entries;
 }
+
+namespace {
+
+    // The Settings modal opened on `tab`, with the Skills payload filled
+    // when that tab is the one showing.
+    SettingsModal settings_modal_for(
+        const ApplicationState& state, SettingsTabId tab)
+    {
+        SettingsModal modal = SettingsModal::on(tab);
+        if (tab == SettingsTabId::SKILLS) {
+            modal.skills = skills_entries(state);
+        }
+        return modal;
+    }
+
+} // namespace
 
 void submit(ApplicationState& state, std::string text,
     std::vector<Attachment> attachments)
@@ -640,6 +655,12 @@ bool allow_remove_directory(ApplicationState& state, std::size_t index)
 bool allow_remove_command(ApplicationState& state, std::size_t index)
 {
     return allow_remove(state, &AllowConfig::commands, index);
+}
+
+bool save_preferences(
+    ApplicationState& state, const std::function<bool(Config&)>& mutate)
+{
+    return state.config->update(mutate) != ConfigUpdateResult::FAILURE;
 }
 
 std::future<ModalResult> request_modal(
@@ -936,9 +957,9 @@ void resolve_modal(ApplicationState& state, ModalResult result)
         switch_session(state, *path);
     }
     if (auto* connect = std::get_if<ConnectResult>(&result)) {
-        // Unlike other results the connect modal stays open: begin_connect
-        // morphs it to PICK_MODEL/MANAGE once the async connect completes, so
-        // the entry must not be popped or cleared here.
+        // Unlike other results Settings stays open: begin_connect bumps its
+        // serial once the async connect completes, so the entry must not be
+        // popped or cleared here.
         begin_connect(state, *connect);
         return;
     }
@@ -1026,25 +1047,26 @@ void run_slash(ApplicationState& state, std::string_view command)
         state.session->set_error(std::move(message));
         return;
     }
+    if (found->settings_tab) {
+        enqueue_user_modal(
+            state, settings_modal_for(state, *found->settings_tab));
+        return;
+    }
     switch (found->action) {
     case SlashCommand::Action::EXIT: state.on_exit(); break;
     case SlashCommand::Action::NEW: new_session(state); break;
     case SlashCommand::Action::CONNECT:
-        enqueue_user_modal(state, ConnectModal { ConnectModal::Entry::MANAGE });
-        break;
+    case SlashCommand::Action::PREFERENCES:
     case SlashCommand::Action::MCP:
-        enqueue_user_modal(state, McpModal { });
-        break;
     case SlashCommand::Action::PERMISSIONS:
-        enqueue_user_modal(state, PermissionsModal { });
-        break;
+    case SlashCommand::Action::SKILLS:
+    case SlashCommand::Action::SUBAGENTS: break;
     case SlashCommand::Action::MODEL:
         if (state.providers->connections().empty()) {
             state.session->set_error("No connections - run /connect first.");
             break;
         }
-        enqueue_user_modal(
-            state, ConnectModal { ConnectModal::Entry::PICK_MODEL });
+        enqueue_user_modal(state, ModelPickerModal { });
         break;
     case SlashCommand::Action::VARIANT: {
         const std::string effort = to_lower(args);
@@ -1056,15 +1078,8 @@ void run_slash(ApplicationState& state, std::string_view command)
         state.providers->set_reasoning_effort(std::move(effort));
         break;
     }
-    case SlashCommand::Action::SUBAGENTS:
-        enqueue_user_modal(
-            state, ConnectModal { ConnectModal::Entry::SUBAGENTS });
-        break;
     case SlashCommand::Action::SESSIONS:
         enqueue_user_modal(state, sessions_modal());
-        break;
-    case SlashCommand::Action::SKILLS:
-        enqueue_user_modal(state, skills_modal(state));
         break;
     case SlashCommand::Action::COMPACT:
         if (state.session->has_pending_work()) {

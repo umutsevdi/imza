@@ -6,6 +6,7 @@
 #include <string_view>
 #include <vector>
 
+#include "common/modal.h"
 #include "common/types.h"
 
 namespace imza {
@@ -16,6 +17,7 @@ struct SlashCommand {
         NEW,
         CHANGELOG,
         CONNECT,
+        PREFERENCES,
         MODEL,
         VARIANT,
         SUBAGENTS,
@@ -45,6 +47,8 @@ struct SlashCommand {
     // Closed argument vocabulary, offered by the autocomplete popup after
     // the command and a space; empty when the argument is free-form.
     std::span<const std::string_view> argument_choices { };
+    // The Settings tab this command opens; nullopt for every other command.
+    std::optional<SettingsTabId> settings_tab;
 };
 
 // One autocomplete hit: the command to run and the alias that matched it,

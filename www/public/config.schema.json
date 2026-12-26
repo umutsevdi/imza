@@ -27,7 +27,7 @@
           "type": "string",
           "enum": ["never", "weekly", "monthly"],
           "default": "monthly",
-          "description": "How long saved sessions are kept. At every startup imza deletes, in the background, every regular session and one-shot (`--ask` / `--exec`) transcript older than this period: `weekly` keeps 7 days, `monthly` keeps 30, `never` keeps everything. A session open in another imza process, and the session being opened, are never deleted."
+          "description": "How long saved sessions are kept. At every startup imza deletes, in the background, every regular session and one-shot (`--ask` / `--exec`) transcript older than this period: `weekly` keeps 7 days, `monthly` keeps 30, `never` keeps everything. The newest 30 regular sessions are never deleted whatever their age, so a long absence never empties the history. A session open in another imza process, and the session being opened, are never deleted."
         }
       }
     },
@@ -298,7 +298,7 @@
         },
         "timeout_secs": {
           "type": "integer",
-          "description": "Per-request timeout in seconds, applied to HTTP requests and to reads from a stdio server's process. 0 uses the client default of 25 seconds; negative values are rejected. The /mcp form offers this field only for custom http servers.",
+          "description": "Per-request timeout in seconds, applied to HTTP requests and to reads from a stdio server's process. 0 uses the client default of 25 seconds; negative values are rejected. The MCP tab of Settings offers this field only for custom http servers.",
           "minimum": 0
         }
       }

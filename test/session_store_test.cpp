@@ -1142,7 +1142,20 @@ TEST_CASE("unattended saves write outside the index and stay loadable")
     CHECK(loaded.title() == "Unattended run");
 }
 
-TEST_CASE("trim removes regular and unattended sessions past the retention age")
+// Fills the store with `count` regular sessions all `age_days` old.
+void seed_stale_sessions(int count, int age_days)
+{
+    for (int i = 0; i < count; ++i) {
+        imza::Session session;
+        session.set_title("Stale session " + std::to_string(i));
+        session.begin_send("hello");
+        REQUIRE(imza::save_session(session) == imza::Status::OK);
+        backdate(session, age_days);
+    }
+}
+
+TEST_CASE("trim keeps a stale regular session under the keep floor and "
+          "still removes a stale unattended transcript")
 {
     DataHome home;
     imza::Session fresh;
@@ -1177,17 +1190,34 @@ TEST_CASE("trim removes regular and unattended sessions past the retention age")
 
     const imza::TrimResult result = imza::trim_saved_sessions(
         std::chrono::days { 30 }, std::chrono::system_clock::now());
-    CHECK(result.regular_removed == 1);
+    CHECK(result.regular_removed == 0);
     CHECK(result.unattended_removed == 1);
 
-    CHECK_FALSE(std::filesystem::exists(stale_path));
+    CHECK(std::filesystem::exists(stale_path));
     CHECK_FALSE(std::filesystem::exists(unattended_stale_path));
     CHECK(std::filesystem::exists(saved_path_of(fresh)));
     CHECK(std::filesystem::exists(
         imza::unattended_dir() / (unattended_fresh.session_id() + ".json")));
-    const auto remaining = imza::saved_sessions();
-    REQUIRE(remaining.size() == 1);
-    CHECK(remaining.front().path == saved_path_of(fresh));
+    REQUIRE(imza::saved_sessions().size() == 2);
+}
+
+TEST_CASE("trim past the keep floor removes the oldest sessions only")
+{
+    DataHome home;
+    // 32 stale + 1 fresh: the floor keeps the newest 30 (the fresh one
+    // included), which drops exactly the 3 oldest stale ones.
+    seed_stale_sessions(32, 40);
+    imza::Session fresh;
+    fresh.set_title("Fresh session");
+    fresh.begin_send("hello");
+    REQUIRE(imza::save_session(fresh) == imza::Status::OK);
+
+    const imza::TrimResult result = imza::trim_saved_sessions(
+        std::chrono::days { 30 }, std::chrono::system_clock::now());
+    CHECK(result.regular_removed == 3);
+    CHECK(result.unattended_removed == 0);
+    CHECK(imza::saved_sessions().size() == imza::TRIM_KEEP_MIN);
+    CHECK(std::filesystem::exists(saved_path_of(fresh)));
 }
 
 TEST_CASE("trim keeps locked, active, and undatable sessions")
@@ -1195,12 +1225,16 @@ TEST_CASE("trim keeps locked, active, and undatable sessions")
     DataHome home;
     CurrentDirectory directory;
 
+    // The keep floor is filled by newer stale sessions, so the three
+    // below rank past it and only their own protection keeps them.
+    seed_stale_sessions(static_cast<int>(imza::TRIM_KEEP_MIN), 40);
+
     imza::Session locked;
     locked.set_title("Locked elsewhere");
     locked.begin_send("hello");
     REQUIRE(imza::save_session(locked) == imza::Status::OK);
     const std::filesystem::path locked_path = saved_path_of(locked);
-    backdate(locked, 40);
+    backdate(locked, 60);
     imza::test::ForeignLock foreign(locked_path);
 
     imza::Session active;
@@ -1208,7 +1242,7 @@ TEST_CASE("trim keeps locked, active, and undatable sessions")
     active.begin_send("hello");
     REQUIRE(imza::save_session(active) == imza::Status::OK);
     const std::filesystem::path active_path = saved_path_of(active);
-    backdate(active, 40);
+    backdate(active, 60);
 
     imza::Session undatable;
     undatable.set_title("No date");
@@ -1249,18 +1283,16 @@ TEST_CASE("trim with a zero age removes nothing and never creates the "
 TEST_CASE("SessionStore::trim republishes the listing once the sweep finishes")
 {
     DataHome home;
-    imza::Session stale;
-    stale.set_title("Stale session");
-    stale.begin_send("hello");
-    REQUIRE(imza::save_session(stale) == imza::Status::OK);
-    backdate(stale, 40);
+    seed_stale_sessions(static_cast<int>(imza::TRIM_KEEP_MIN) + 1, 40);
 
     imza::SessionStore store;
     CHECK_FALSE(store.trim(std::chrono::days { 0 }));
     REQUIRE(store.trim(std::chrono::days { 30 }));
     CHECK_FALSE(store.trim(std::chrono::days { 30 }));
-    REQUIRE(imza::test::wait_until(
-        [&] { return store.ready() && store.sessions().empty(); }));
+    REQUIRE(imza::test::wait_until([&] {
+        return store.ready()
+            && store.sessions().size() == imza::TRIM_KEEP_MIN;
+    }));
     store.stop();
     CHECK_FALSE(store.trim(std::chrono::days { 30 }));
 }

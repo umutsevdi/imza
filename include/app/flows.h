@@ -100,12 +100,13 @@ void install_session(ApplicationState& state, SessionSnapshot snapshot);
 void wait_for_environment_ready(ApplicationState& state, int timeout_ms);
 // Starts the background sweep of sessions older than the configured
 // retention age (preferences.trim_frequency); a no-op when set to `never`.
+// The newest TRIM_KEEP_MIN sessions always survive the sweep.
 // Call once the startup session, if any, has been restored, so the sweep
 // sees it as active and skips it.
 void start_session_trim(ApplicationState& state);
-// The current skill catalogue as the skills modal renders it, bundled
+// The current skill catalogue as the Skills tab renders it, bundled
 // entries flagged.
-SkillsModal skills_modal(const ApplicationState& state);
+std::vector<SkillsEntry> skills_entries(const ApplicationState& state);
 RuntimeFlag runtime_flags_for(const CliResult& result);
 // Serve ACP over stdio until the client disconnects or stdin closes;
 // saves the active session on the way out.
@@ -138,6 +139,11 @@ bool allow_add_command(
 // False when the index is out of range or nothing was committed.
 bool allow_remove_directory(ApplicationState& state, std::size_t index);
 bool allow_remove_command(ApplicationState& state, std::size_t index);
+// Persists one change from the Settings modal's Preferences tab. False
+// only when the write failed. The mutator runs under the config store's
+// lock: it must not take a config snapshot inside.
+bool save_preferences(
+    ApplicationState& state, const std::function<bool(Config&)>& mutate);
 
 // MCP server persistence: validate-then-commit through the locked config
 // read-modify-write, then apply to the live manager (reload, and connect
