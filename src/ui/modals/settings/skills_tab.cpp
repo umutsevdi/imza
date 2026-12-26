@@ -232,7 +232,12 @@ namespace {
                 changes.entries.push_back(
                     { entry.name, entry.project_root, entry.policy });
             }
-            if (!_state->providers->set_skill_policies(changes)) {
+            const ConfigUpdateResult updated
+                = _state->config->update([&changes](Config& config) {
+                      apply_skill_policies(config, changes);
+                      return true;
+                  });
+            if (updated == ConfigUpdateResult::FAILURE) {
                 _state->session->set_error("Failed to save skill policies.");
             }
         }

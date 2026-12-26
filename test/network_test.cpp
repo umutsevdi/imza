@@ -395,22 +395,21 @@ TEST_CASE("OpenAI accumulates fragmented tool calls and flushes")
             { "",
                 R"({"choices":[{"delta":{},"finish_reason":"tool_calls"}]})" } });
 
-    REQUIRE(outs.size() == 6);
+    REQUIRE(outs.size() == 5);
     CHECK(outs[0].kind == imza::StreamEvent::Kind::TOOL_CALL_START);
     CHECK(outs[0].tool_call.id == "call_a");
     CHECK(outs[0].tool_call.name == "read");
-    CHECK(outs[1].kind == imza::StreamEvent::Kind::CONTENT_DELTA);
-    CHECK(outs[2].kind == imza::StreamEvent::Kind::TOOL_CALL_START);
-    CHECK(outs[2].tool_call.id == "call_b");
-    CHECK(outs[2].tool_call.name == "grep");
+    CHECK(outs[1].kind == imza::StreamEvent::Kind::TOOL_CALL_START);
+    CHECK(outs[1].tool_call.id == "call_b");
+    CHECK(outs[1].tool_call.name == "grep");
+    CHECK(outs[2].kind == imza::StreamEvent::Kind::TOOL_CALL);
+    CHECK(outs[2].tool_call.id == "call_a");
+    CHECK(outs[2].tool_call.name == "read");
+    CHECK(outs[2].tool_call.args == R"({"path":"src/main.cpp"})");
     CHECK(outs[3].kind == imza::StreamEvent::Kind::TOOL_CALL);
-    CHECK(outs[3].tool_call.id == "call_a");
-    CHECK(outs[3].tool_call.name == "read");
-    CHECK(outs[3].tool_call.args == R"({"path":"src/main.cpp"})");
-    CHECK(outs[4].kind == imza::StreamEvent::Kind::TOOL_CALL);
-    CHECK(outs[4].tool_call.id == "call_b");
-    CHECK(outs[4].tool_call.name == "grep");
-    CHECK(outs[5].kind == imza::StreamEvent::Kind::DONE);
+    CHECK(outs[3].tool_call.id == "call_b");
+    CHECK(outs[3].tool_call.name == "grep");
+    CHECK(outs[4].kind == imza::StreamEvent::Kind::DONE);
 
     imza::ParseState drained;
     const auto after = parse_all(p, drained, { { "", "[DONE]" } });

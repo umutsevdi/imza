@@ -83,6 +83,14 @@ namespace anthropic {
         std::optional<std::vector<ToolSpecWire>> tools;
     };
 
+    MediaBlock to_media_block(const Attachment& media)
+    {
+        return MediaBlock {
+            media.type == Attachment::Type::IMAGE ? "image" : "document",
+            { "base64", media.media_type, media.encoded_or_compute() }
+        };
+    }
+
     std::string build(const ChatRequest& req)
     {
         RequestBody body;
@@ -128,11 +136,7 @@ namespace anthropic {
                         blocks.push_back(TextBlock { "text", m.content });
                     }
                     for (const Attachment& media : m.media) {
-                        blocks.push_back(MediaBlock {
-                            media.type == Attachment::Type::IMAGE ? "image"
-                                                                  : "document",
-                            { "base64", media.media_type,
-                                media.encoded_or_compute() } });
+                        blocks.push_back(to_media_block(media));
                     }
                     block.content = glz::raw_json { json_dump_array(blocks) };
                 }
@@ -153,11 +157,7 @@ namespace anthropic {
                 }
                 if (m.type == Message::Type::USER) {
                     for (const Attachment& media : m.media) {
-                        blocks.push_back(MediaBlock {
-                            media.type == Attachment::Type::IMAGE ? "image"
-                                                                  : "document",
-                            { "base64", media.media_type,
-                                media.encoded_or_compute() } });
+                        blocks.push_back(to_media_block(media));
                     }
                 }
                 for (const auto& tc : m.tool_calls) {
@@ -336,14 +336,12 @@ namespace anthropic {
             return;
         }
         if (event == "message_stop") {
-            state.terminal = true;
-            flush_tool_accums(state, outs);
             emit_usage_once(state, state.usage, outs);
             if (state.stop_reason == "max_tokens") {
-                outs.push_back(make_error_event(Status::TRUNCATED,
-                    "response cut off at the output token limit"));
+                finish_truncated(state, outs);
+            } else {
+                finish_stream(state, outs);
             }
-            outs.push_back(make_done_event());
             return;
         }
     }

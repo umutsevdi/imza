@@ -228,18 +228,9 @@ void AcpInterface::reply_error(const JsonValue& id, int code,
 {
     std::string line;
     if (!session_id.empty()) {
-        // -32002 carries data.sessionId per the spec.
-        JsonValue error   = json_object();
-        error["code"]     = static_cast<double>(code);
-        error["message"]  = std::string(message);
         JsonValue data    = json_object();
         data["sessionId"] = session_id;
-        error["data"]     = data;
-        JsonValue frame;
-        frame["jsonrpc"] = "2.0";
-        frame["id"]      = id;
-        frame["error"]   = error;
-        line             = json_dump(frame);
+        line              = rpc_error(id, code, message, &data);
     } else {
         line = rpc_error(id, code, message);
     }

@@ -34,40 +34,6 @@ namespace {
             });
     }
 
-    bool equals_insensitive(std::string_view text, std::string_view literal)
-    {
-        if (text.size() != literal.size()) {
-            return false;
-        }
-        for (std::size_t i = 0; i < text.size(); ++i) {
-            const char a = text[i] >= 'A' && text[i] <= 'Z'
-                ? static_cast<char>(text[i] - 'A' + 'a')
-                : text[i];
-            const char b = literal[i] >= 'A' && literal[i] <= 'Z'
-                ? static_cast<char>(literal[i] - 'A' + 'a')
-                : literal[i];
-            if (a != b) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    bool starts_with_insensitive(std::string_view text, std::string_view prefix)
-    {
-        return text.size() >= prefix.size()
-            && equals_insensitive(text.substr(0, prefix.size()), prefix);
-    }
-
-    bool ends_with_insensitive(std::string_view text, std::string_view suffix)
-    {
-        return text.size() >= suffix.size()
-            && equals_insensitive(
-                text.substr(text.size() - suffix.size()), suffix);
-    }
-
-    // The `.`-prefixed forms require a following character so names like
-    // `.envrc` are not swallowed.
     bool filename_is_sensitive(std::string_view name)
     {
         if (name.empty()) {
@@ -80,21 +46,21 @@ namespace {
         static constexpr std::array<std::string_view, 4> key_prefixes
             = { "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa" };
         for (const std::string_view candidate : exact) {
-            if (equals_insensitive(name, candidate)) {
+            if (iequal(name, candidate)) {
                 return true;
             }
         }
         for (const std::string_view prefix : dot_prefixes) {
-            if (starts_with_insensitive(name, prefix)) {
+            if (istarts_with(name, prefix)) {
                 return true;
             }
         }
-        if (ends_with_insensitive(name, ".pem")
-            || ends_with_insensitive(name, ".key")) {
+        if (iends_with(name, ".pem")
+            || iends_with(name, ".key")) {
             return true;
         }
         for (const std::string_view prefix : key_prefixes) {
-            if (starts_with_insensitive(name, prefix)) {
+            if (istarts_with(name, prefix)) {
                 return true;
             }
         }
@@ -113,7 +79,7 @@ namespace {
         }
         const std::filesystem::path candidate(part);
         for (const auto& component : candidate) {
-            if (equals_insensitive(component.string(), ".git")) {
+            if (iequal(component.string(), ".git")) {
                 return true;
             }
         }
@@ -436,7 +402,7 @@ bool path_is_sensitive(const std::filesystem::path& path)
         return false;
     }
     for (const auto& component : path) {
-        if (equals_insensitive(component.string(), ".git")) {
+        if (iequal(component.string(), ".git")) {
             return true;
         }
     }

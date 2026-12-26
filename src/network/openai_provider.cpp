@@ -81,6 +81,20 @@ namespace openai {
         std::vector<RequestMessage> messages;
     };
 
+    void append_media_parts(
+        std::vector<ContentPart>& parts, const std::vector<Attachment>& media)
+    {
+        for (const Attachment& item : media) {
+            if (item.type == Attachment::Type::IMAGE) {
+                parts.push_back(MediaPart { "image_url",
+                    ImageUrl { media_data_url(item) }, std::nullopt });
+            } else {
+                parts.push_back(MediaPart { "file", std::nullopt,
+                    FileContent { item.path, media_data_url(item) } });
+            }
+        }
+    }
+
     std::string build(const ChatRequest& req)
     {
         RequestBody body;
@@ -113,16 +127,7 @@ namespace openai {
                 if (!m.content.empty()) {
                     parts.push_back(TextPart { "text", m.content });
                 }
-                for (const Attachment& media : m.media) {
-                    if (media.type == Attachment::Type::IMAGE) {
-                        parts.push_back(MediaPart { "image_url",
-                            ImageUrl { media_data_url(media) }, std::nullopt });
-                    } else {
-                        parts.push_back(MediaPart { "file", std::nullopt,
-                            FileContent {
-                                media.path, media_data_url(media) } });
-                    }
-                }
+                append_media_parts(parts, m.media);
                 message.content = glz::raw_json { json_dump_array(parts) };
             } else {
                 message.content = raw_content(m.content);
@@ -141,24 +146,12 @@ namespace openai {
             }
             body.messages.push_back(std::move(message));
             if (m.type == Message::Type::TOOL && !m.media.empty()) {
-                // Chat-completions tool messages are text-only; the media
-                // follows as a user turn naming the tool call it belongs
-                // to, so the model can pair it with the result.
                 RequestMessage follow;
                 follow.role = "user";
                 std::vector<ContentPart> parts;
-                parts.push_back(TextPart { "text",
-                    "Media returned by tool call " + m.tool_call_id + ":" });
-                for (const Attachment& media : m.media) {
-                    if (media.type == Attachment::Type::IMAGE) {
-                        parts.push_back(MediaPart { "image_url",
-                            ImageUrl { media_data_url(media) }, std::nullopt });
-                    } else {
-                        parts.push_back(MediaPart { "file", std::nullopt,
-                            FileContent {
-                                media.path, media_data_url(media) } });
-                    }
-                }
+                parts.push_back(TextPart {
+                    "text", tool_media_followup_prompt(m.tool_call_id) });
+                append_media_parts(parts, m.media);
                 follow.content = glz::raw_json { json_dump_array(parts) };
                 body.messages.push_back(std::move(follow));
             }
@@ -289,16 +282,10 @@ namespace openai {
             }
             if (first.finish_reason) {
                 if (*first.finish_reason == "length") {
-                    flush_tool_accums(state, outs);
                     emit_usage_once(state, u.value_or(Usage { }), outs);
-                    outs.push_back(make_error_event(Status::TRUNCATED,
-                        "response cut off at the output "
-                        "token limit"));
-                    state.terminal = true;
-                    outs.push_back(make_done_event());
+                    finish_truncated(state, outs);
                     return;
                 }
-                flush_tool_accums(state, outs);
                 done = true;
             }
             if (first.usage) {
@@ -309,10 +296,7 @@ namespace openai {
             emit_usage_once(state, *u, outs);
         }
         if (done) {
-            state.terminal = true;
-            outs.push_back(make_done_event());
-        } else if (outs.empty()) {
-            outs.push_back(make_delta_event(""));
+            finish_stream(state, outs);
         }
     }
 

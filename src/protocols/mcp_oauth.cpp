@@ -795,13 +795,8 @@ McpSignInOutcome mcp_oauth_sign_in(std::string_view server_url,
     };
 
     phase("checking the server");
-    JsonValue client_info;
-    client_info["name"] = "imza";
-    JsonValue params;
-    params["protocolVersion"] = MCP_PROTOCOL_VERSION;
-    params["capabilities"]    = json_object();
-    params["clientInfo"]      = std::move(client_info);
-    const std::string probe   = mcp_rpc_request(1, "initialize", params);
+    const std::string probe
+        = mcp_rpc_request(1, "initialize", mcp_initialize_params());
 
     std::string body;
     long code = 0;

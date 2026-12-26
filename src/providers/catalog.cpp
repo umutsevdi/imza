@@ -437,11 +437,14 @@ void inject_local_providers(Catalog& catalog)
     catalog.providers[std::string(EVREN_PROVIDER_ID)] = std::move(evren);
 }
 
+constexpr std::string_view OPENAI_CODEX_ENDPOINT
+    = "https://chatgpt.com/backend-api/codex";
+
 void inject_subscription_providers(Catalog& catalog)
 {
     CachedProvider openai;
     openai.name = std::string(OPENAI_SUBSCRIPTION_NAME);
-    openai.api  = "https://chatgpt.com/backend-api/codex";
+    openai.api  = std::string(OPENAI_CODEX_ENDPOINT);
     openai.npm  = "@ai-sdk/openai";
     for (std::string_view id :
         { "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5" }) {
@@ -634,7 +637,7 @@ Route resolve_route(const Connection& conn, const Catalog& catalog,
     }
 
     if (conn.id == OPENAI_SUBSCRIPTION_ID) {
-        route.api      = "https://chatgpt.com/backend-api/codex";
+        route.api      = std::string(OPENAI_CODEX_ENDPOINT);
         route.endpoint = route.api + std::string(RESPONSES_SUFFIX);
         route.dialect  = ApiStandard::OPENAI_RESPONSES;
         route.auth     = AuthType::OPENAI_SUBSCRIPTION;

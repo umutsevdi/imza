@@ -128,7 +128,10 @@ TEST_CASE("Settings Skills tab marks bundled skills and skips their policies")
                 { entry.name, entry.project_root, entry.policy });
         }
     }
-    CHECK(state->providers->set_skill_policies(changes));
+    CHECK(state->config->update([&changes](imza::Config& config) {
+        imza::apply_skill_policies(config, changes);
+        return true;
+    }) != imza::ConfigUpdateResult::FAILURE);
     const imza::Config config = state->providers->config();
     CHECK(config.global_skills.find("imza-docs") == config.global_skills.end());
 }

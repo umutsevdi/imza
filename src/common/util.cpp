@@ -302,6 +302,32 @@ bool iequal(std::string_view a, std::string_view b)
            });
 }
 
+bool istarts_with(std::string_view text, std::string_view prefix)
+{
+    return text.size() >= prefix.size()
+        && iequal(text.substr(0, prefix.size()), prefix);
+}
+
+bool iends_with(std::string_view text, std::string_view suffix)
+{
+    return text.size() >= suffix.size()
+        && iequal(text.substr(text.size() - suffix.size()), suffix);
+}
+
+bool icontains(std::string_view haystack, std::string_view needle)
+{
+    if (needle.empty()) {
+        return true;
+    }
+    const auto eq = [](char x, char y) {
+        return std::tolower(static_cast<unsigned char>(x))
+            == std::tolower(static_cast<unsigned char>(y));
+    };
+    return std::search(
+               haystack.begin(), haystack.end(), needle.begin(), needle.end(), eq)
+        != haystack.end();
+}
+
 std::size_t utf8_sequence_length(unsigned char lead)
 {
     if ((lead & 0xE0) == 0xC0) {

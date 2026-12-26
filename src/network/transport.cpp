@@ -39,7 +39,8 @@ std::vector<std::string> auth_headers(
 }
 
 std::vector<std::string> request_headers(const Route& route,
-    std::vector<std::string> base, const RequestContext& context)
+    std::vector<std::string> base, const RequestContext& context,
+    std::string* error_out)
 {
     if (!route.user_agent.empty()) {
         base.push_back(route.user_agent);
@@ -48,8 +49,9 @@ std::vector<std::string> request_headers(const Route& route,
         AwsCredentials credentials;
         std::string message;
         if (resolve_aws_credentials(credentials, &message) != Status::OK) {
-            // Fail closed: drop every header so no unauthenticated request
-            // leaves; the caller surfaces the route error instead.
+            if (error_out != nullptr) {
+                *error_out = std::move(message);
+            }
             return { };
         }
         for (auto& h : sigv4_headers(credentials,
@@ -63,6 +65,21 @@ std::vector<std::string> request_headers(const Route& route,
         base.push_back(std::move(h));
     }
     return base;
+}
+
+std::optional<std::string> find_http_header(
+    const std::vector<std::string>& headers, std::string_view name)
+{
+    for (const std::string& raw : headers) {
+        const std::size_t colon = raw.find(':');
+        if (colon == std::string::npos) {
+            continue;
+        }
+        if (iequal(std::string_view(raw).substr(0, colon), name)) {
+            return std::string(trim(std::string_view(raw).substr(colon + 1)));
+        }
+    }
+    return std::nullopt;
 }
 
 namespace {
@@ -421,45 +438,65 @@ namespace {
     };
 
     // Incremental SSE parser for the notification stream.
-    struct SseStreamCtx {
-        const std::atomic_bool* stop     = nullptr;
-        const SseEventCallback* on_event = nullptr;
+    struct SseLineBuffer {
         std::string buf;
         std::size_t consumed = 0;
         SseLineState line;
+
+        template <typename OnBlock>
+        void feed(const char* ptr, std::size_t n, OnBlock&& on_block)
+        {
+            buf.append(ptr, n);
+            consumed = consume_sse_lines(
+                buf, consumed, [&](std::string_view raw_line) {
+                    if (line.feed(raw_line)) {
+                        const bool keep_going = on_block(line);
+                        line.reset();
+                        return keep_going;
+                    }
+                    return true;
+                });
+            if (consumed > buf.size() / 2) {
+                buf.erase(0, consumed);
+                consumed = 0;
+            }
+        }
     };
 
-    void sse_dispatch(SseStreamCtx& ctx)
+    void configure_stream_curl(
+        CURL* curl, const std::string& url, curl_slist* headers)
     {
-        SseLineState& line = ctx.line;
-        if (line.empty()) {
-            return;
-        }
-        const SseEvent event { line.event.empty()
-                ? std::string_view("message")
-                : std::string_view(line.event),
-            line.data, line.id, line.retry_ms, line.has_retry };
-        if (ctx.on_event != nullptr) {
-            (*ctx.on_event)(event);
-        }
-        line.reset();
+        curl_easy_reset(curl);
+        curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, CONNECT_TIMEOUT_SECS);
+        curl_easy_setopt(
+            curl, CURLOPT_LOW_SPEED_LIMIT, STALL_LIMIT_BYTES_PER_S);
+        curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, STALL_WINDOW_SECS);
+        curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+        curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+        curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
     }
+
+    struct SseStreamCtx {
+        const std::atomic_bool* stop     = nullptr;
+        const SseEventCallback* on_event = nullptr;
+        std::uint64_t generation         = 0;
+        SseLineBuffer buffer;
+    };
 
     size_t sse_write_callback(char* ptr, size_t, size_t n, void* userdata)
     {
         auto* ctx = static_cast<SseStreamCtx*>(userdata);
-        ctx->buf.append(ptr, n);
-        ctx->consumed = consume_sse_lines(
-            ctx->buf, ctx->consumed, [ctx](std::string_view line) {
-                if (ctx->line.feed(line)) {
-                    sse_dispatch(*ctx);
-                }
-                return true;
-            });
-        if (ctx->consumed > ctx->buf.size() / 2) {
-            ctx->buf.erase(0, ctx->consumed);
-            ctx->consumed = 0;
-        }
+        ctx->buffer.feed(ptr, n, [ctx](const SseLineState& line) {
+            if (!line.empty() && ctx->on_event != nullptr) {
+                const SseEvent event { line.event.empty()
+                        ? std::string_view("message")
+                        : std::string_view(line.event),
+                    line.data, line.id, line.retry_ms, line.has_retry };
+                (*ctx->on_event)(event);
+            }
+            return true;
+        });
         return n;
     }
 
@@ -467,7 +504,10 @@ namespace {
         void* userdata, curl_off_t, curl_off_t, curl_off_t, curl_off_t)
     {
         const auto* ctx = static_cast<const SseStreamCtx*>(userdata);
-        return ctx->stop != nullptr && ctx->stop->load() ? 1 : 0;
+        return (ctx->stop != nullptr && ctx->stop->load())
+                || transfer_generation.load() != ctx->generation
+            ? 1
+            : 0;
     }
 
 } // namespace
@@ -491,22 +531,14 @@ Status http_sse_get(const std::string& url,
     }
     const SlistGuard list { build_header_list(header_strs) };
     SseStreamCtx ctx;
-    ctx.stop     = &stop;
-    ctx.on_event = &on_event;
+    ctx.stop       = &stop;
+    ctx.on_event   = &on_event;
+    ctx.generation = transfer_generation.load();
 
-    curl_easy_reset(curl);
-    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, CONNECT_TIMEOUT_SECS);
-    // Streams sit idle between server messages; stall (5 min of silence)
-    // instead of a hard total timeout.
-    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, STALL_LIMIT_BYTES_PER_S);
-    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, STALL_WINDOW_SECS);
-    curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
-    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, list.value);
+    configure_stream_curl(curl, url, list.value);
     curl_easy_setopt(curl, CURLOPT_HTTPGET, 1L);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, sse_write_callback);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &ctx);
-    curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
     curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, sse_progress_callback);
     curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &ctx);
 
@@ -540,15 +572,14 @@ namespace {
         const Provider* provider = nullptr;
         StreamCallback cb;
         ParseState parse_state;
-        std::string buf;
-        std::size_t consumed = 0;
-        SseLineState line;
+        SseLineBuffer buffer;
         std::string raw;
         std::vector<StreamEvent> outs;
-        const ChatRequest* req = nullptr;
-        int retry_after        = 0;
-        int http_status        = 0;
-        bool connected         = false;
+        const ChatRequest* req   = nullptr;
+        std::uint64_t generation = 0;
+        int retry_after          = 0;
+        int http_status          = 0;
+        bool connected           = false;
     };
 
     void mark_connected(StreamCtx& ctx)
@@ -567,34 +598,13 @@ namespace {
         std::string_view line(ptr, total);
         parse_status_line(line, ctx->http_status);
         constexpr std::string_view key = "retry-after:";
-        if (line.size() > key.size()
-            && std::equal(
-                key.begin(), key.end(), line.begin(), [](char a, char b) {
-                    return a == std::tolower(static_cast<unsigned char>(b));
-                })) {
-            std::string_view v = line.substr(key.size());
-            while (!v.empty() && v.front() == ' ') {
-                v.remove_prefix(1);
-            }
-            ctx->retry_after = 0;
+        if (istarts_with(line, key)) {
+            std::string_view v = trim(line.substr(key.size()));
+            ctx->retry_after   = 0;
             std::from_chars(v.data(), v.data() + v.size(), ctx->retry_after);
         }
         mark_connected(*ctx);
         return total;
-    }
-
-    void dispatch_block(StreamCtx& ctx)
-    {
-        SseLineState& line = ctx.line;
-        if (line.empty()) {
-            return;
-        }
-        ctx.outs.clear();
-        ctx.provider->parse(ctx.parse_state, line.event, line.data, ctx.outs);
-        for (auto& ev : ctx.outs) {
-            ctx.cb(ev);
-        }
-        line.reset();
     }
 
     size_t write_callback(char* ptr, size_t, size_t n, void* userdata)
@@ -607,18 +617,17 @@ namespace {
             ctx->raw.append(ptr, std::min(n, RAW_CAP - ctx->raw.size()));
         }
         mark_connected(*ctx);
-        ctx->buf.append(ptr, n);
-        ctx->consumed = consume_sse_lines(
-            ctx->buf, ctx->consumed, [ctx](std::string_view line) {
-                if (ctx->line.feed(line)) {
-                    dispatch_block(*ctx);
+        ctx->buffer.feed(ptr, n, [ctx](const SseLineState& line) {
+            if (!line.empty()) {
+                ctx->outs.clear();
+                ctx->provider->parse(
+                    ctx->parse_state, line.event, line.data, ctx->outs);
+                for (auto& ev : ctx->outs) {
+                    ctx->cb(ev);
                 }
-                return !ctx->parse_state.terminal;
-            });
-        if (ctx->consumed > ctx->buf.size() / 2) {
-            ctx->buf.erase(0, ctx->consumed);
-            ctx->consumed = 0;
-        }
+            }
+            return !ctx->parse_state.terminal;
+        });
         return n;
     }
 
@@ -628,6 +637,7 @@ namespace {
         const auto* ctx = static_cast<const StreamCtx*>(userdata);
         return (ctx->req && ctx->req->interrupted && ctx->req->interrupted())
                 || ctx->parse_state.terminal
+                || transfer_generation.load() != ctx->generation
             ? 1
             : 0;
     }
@@ -665,30 +675,30 @@ Status stream(const Route& route, const ChatRequest& req, StreamCallback cb,
     const std::string body   = provider.build(req);
     const std::string& url   = route.endpoint;
 
+    std::string auth_error;
     std::vector<std::string> header_strs = request_headers(
-        route, stream_headers(), { "POST", route.endpoint, body });
+        route, stream_headers(), { "POST", route.endpoint, body }, &auth_error);
+    if (!auth_error.empty()) {
+        cb(make_error_event(Status::CONFIG_ERROR, auth_error));
+        return Status::CONFIG_ERROR;
+    }
     if (!route.opencode_session.empty()) {
         header_strs.push_back("x-opencode-session: " + route.opencode_session);
     }
     const SlistGuard list { build_header_list(header_strs) };
 
     StreamCtx ctx;
-    ctx.provider = &provider;
-    ctx.cb       = std::move(cb);
-    ctx.req      = &req;
-    CURL* curl   = reuse_handle();
+    ctx.provider   = &provider;
+    ctx.cb         = std::move(cb);
+    ctx.req        = &req;
+    ctx.generation = transfer_generation.load();
+    CURL* curl     = reuse_handle();
     if (!curl) {
         return Status::NETWORK_ERROR;
     }
 
     char errbuf[CURL_ERROR_SIZE] = { };
-    curl_easy_reset(curl);
-    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
-    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, CONNECT_TIMEOUT_SECS);
-    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, STALL_LIMIT_BYTES_PER_S);
-    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, STALL_WINDOW_SECS);
-    curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
-    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, list.value);
+    configure_stream_curl(curl, url, list.value);
     curl_easy_setopt(curl, CURLOPT_POST, 1L);
     curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body.c_str());
     curl_easy_setopt(
@@ -741,31 +751,38 @@ Status stream(const Route& route, const ChatRequest& req, StreamCallback cb,
 
 Provider get_provider(const Route& route)
 {
-    if (route.dialect == ApiStandard::ANTHROPIC) {
-        return anthropic_provider;
-    }
-    if (route.dialect == ApiStandard::OPENAI_RESPONSES) {
-        return openai_responses_provider;
+    struct Entry {
+        ApiStandard dialect;
+        const Provider* provider;
+    };
+    static constexpr Entry TABLE[] = {
+        { ApiStandard::ANTHROPIC, &anthropic_provider },
+        { ApiStandard::OPENAI_RESPONSES, &openai_responses_provider },
+        { ApiStandard::OPENAI, &openai_provider },
+    };
+    for (const Entry& entry : TABLE) {
+        if (entry.dialect == route.dialect) {
+            return *entry.provider;
+        }
     }
     return openai_provider;
 }
 
-namespace {
-
-    // ASCII case-insensitive substring test; neither argument is copied.
-    bool icontains(std::string_view hay, std::string_view needle)
-    {
-        if (needle.empty()) {
-            return true;
-        }
-        const auto eq = [](char x, char y) {
-            return std::tolower(static_cast<unsigned char>(x))
-                == std::tolower(static_cast<unsigned char>(y));
-        };
-        return std::search(
-                   hay.begin(), hay.end(), needle.begin(), needle.end(), eq)
-            != hay.end();
+void apply_reasoning_dialect(
+    ChatRequest& request, ApiStandard dialect, std::string_view effort)
+{
+    if (dialect == ApiStandard::ANTHROPIC) {
+        request.reasoning_effort.reset();
+        request.thinking_budget = effort == "low" ? 2000
+            : effort == "high"                    ? 16000
+                                                  : 8000;
+    } else {
+        request.thinking_budget.reset();
+        request.reasoning_effort = to_wire_effort(effort);
     }
+}
+
+namespace {
 
     bool icontains_joined(
         std::string_view kind, std::string_view msg, std::string_view needle)

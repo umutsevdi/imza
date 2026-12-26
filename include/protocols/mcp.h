@@ -98,13 +98,8 @@ bool mcp_version_supported(std::string_view version);
 // carrying one. The matched message is copied into `out`.
 bool mcp_find_rpc_response(std::string_view body, std::string& out);
 
-// Value of the "MCP-Session-Id" header among raw response header lines
-// (case-insensitive); "" when absent.
 std::string mcp_session_id(const std::vector<std::string>& headers);
-
-// Runs the initialize handshake and sends notifications/initialized;
-// fills session_id and the negotiated protocol_version. Fails closed on
-// an unsupported version.
+JsonValue mcp_initialize_params();
 Status mcp_initialize(McpSession& session, std::string& detail);
 
 // tools/call. Tool execution errors (isError) are reported through the

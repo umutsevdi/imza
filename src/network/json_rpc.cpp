@@ -84,7 +84,8 @@ std::string rpc_notification(std::string_view method, const JsonValue& params)
     return json_dump(frame);
 }
 
-std::string rpc_error(const JsonValue& id, int code, std::string_view message)
+std::string rpc_error(const JsonValue& id, int code, std::string_view message,
+    const JsonValue* data)
 {
     JsonValue frame;
     frame["jsonrpc"] = std::string(JSONRPC);
@@ -92,7 +93,10 @@ std::string rpc_error(const JsonValue& id, int code, std::string_view message)
     JsonValue error;
     error["code"]    = static_cast<double>(code);
     error["message"] = std::string(message);
-    frame["error"]   = std::move(error);
+    if (data != nullptr && !data->is_null()) {
+        error["data"] = *data;
+    }
+    frame["error"] = std::move(error);
     return json_dump(frame);
 }
 

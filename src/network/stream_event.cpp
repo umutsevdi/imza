@@ -103,6 +103,31 @@ void finish_stream(ParseState& state, std::vector<StreamEvent>& outs)
     outs.push_back(make_done_event());
 }
 
+void finish_truncated(ParseState& state, std::vector<StreamEvent>& outs,
+    std::string_view detail)
+{
+    state.terminal = true;
+    flush_tool_accums(state, outs);
+    outs.push_back(make_error_event(Status::TRUNCATED, std::string(detail)));
+    outs.push_back(make_done_event());
+}
+
+std::string tool_media_followup_prompt(std::string_view tool_call_id)
+{
+    return "Media returned by tool call " + std::string(tool_call_id) + ":";
+}
+
+const char* role_str(Message::Type type)
+{
+    switch (type) {
+    case Message::Type::SYSTEM: return "system";
+    case Message::Type::USER: return "user";
+    case Message::Type::ASSISTANT: return "assistant";
+    case Message::Type::TOOL: return "tool";
+    }
+    return "user";
+}
+
 void emit_ready_tool_start(ToolAccum& acc, std::vector<StreamEvent>& outs)
 {
     if (acc.started || acc.name.empty()) {

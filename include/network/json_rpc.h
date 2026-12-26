@@ -41,6 +41,17 @@ std::string rpc_request(
     const JsonValue& id, std::string_view method, const JsonValue& params);
 std::string rpc_response(const JsonValue& id, const JsonValue& result);
 std::string rpc_notification(std::string_view method, const JsonValue& params);
-std::string rpc_error(const JsonValue& id, int code, std::string_view message);
+struct RpcError {
+    int code = 0;
+    std::string message;
+};
+
+template <typename T> struct RpcEnvelope {
+    std::optional<T> result;
+    std::optional<RpcError> error;
+};
+
+std::string rpc_error(const JsonValue& id, int code, std::string_view message,
+    const JsonValue* data = nullptr);
 
 } // namespace imza

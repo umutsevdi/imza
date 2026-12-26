@@ -148,27 +148,58 @@ namespace {
         return http_ok(accept_code) ? Status::OK : Status::API_ERROR;
     }
 
-    // Exact id match first, else the longest prefix match: a decorated id
-    // (a fine-tune, a dated snapshot) resolves to its base row, while a
-    // short id cannot match an unrelated model. Returns nullptr when
-    // nothing matches. `keys` holds the pre-lowered ids in items order so
-    // the scan never re-lowercases the list per call.
+    template <typename Item, typename KeyFn>
+    const Item* resolve_by_prefix(
+        std::size_t count, const auto& item_at, KeyFn&& key_at,
+        std::string_view key)
+    {
+        const Item* best     = nullptr;
+        std::size_t best_len = 0;
+        for (std::size_t i = 0; i < count; ++i) {
+            const std::string_view id = key_at(i);
+            if (id == key) {
+                return &item_at(i);
+            }
+            if (id.size() > best_len && key.starts_with(id)) {
+                best     = &item_at(i);
+                best_len = id.size();
+            }
+        }
+        return best;
+    }
+
     template <typename Item>
     const Item* resolve_model(const std::vector<Item>& items,
         const std::vector<std::string>& keys, std::string_view key)
     {
-        for (std::size_t i = 0; i < items.size(); ++i) {
-            if (keys[i] == key) {
-                return &items[i];
-            }
+        return resolve_by_prefix<Item>(
+            items.size(),
+            [&](std::size_t i) -> const Item& { return items[i]; },
+            [&](std::size_t i) -> std::string_view { return keys[i]; }, key);
+    }
+
+    template <typename Item>
+    const Item* resolve_map_prefix(const std::map<std::string, Item>& items,
+        std::string_view key, bool already_lowered)
+    {
+        if (const auto exact = items.find(std::string(key));
+            exact != items.end()) {
+            return &exact->second;
         }
         const Item* best     = nullptr;
         std::size_t best_len = 0;
-        for (std::size_t i = 0; i < items.size(); ++i) {
-            const std::string& id = keys[i];
-            if (id.size() > best_len && key.starts_with(id)) {
-                best     = &items[i];
-                best_len = id.size();
+        for (const auto& [id, item] : items) {
+            if (already_lowered) {
+                if (id.size() > best_len && key.starts_with(id)) {
+                    best     = &item;
+                    best_len = id.size();
+                }
+            } else {
+                const std::string lowered = to_lower(id);
+                if (lowered.size() > best_len && key.starts_with(lowered)) {
+                    best     = &item;
+                    best_len = lowered.size();
+                }
             }
         }
         return best;
@@ -178,40 +209,13 @@ namespace {
     const Item* resolve_model(
         const std::map<std::string, Item>& items, std::string_view key)
     {
-        const auto exact = items.find(std::string(key));
-        if (exact != items.end()) {
-            return &exact->second;
-        }
-        const Item* best     = nullptr;
-        std::size_t best_len = 0;
-        for (const auto& [id, item] : items) {
-            const std::string lowered = to_lower(id);
-            if (lowered.size() > best_len && key.starts_with(lowered)) {
-                best     = &item;
-                best_len = lowered.size();
-            }
-        }
-        return best;
+        return resolve_map_prefix(items, key, false);
     }
 
-    // Pricing rows are stored with pre-lowered keys, so the scan compares
-    // bytes directly instead of lowering every key per call.
     const ModelPricing* resolve_pricing_row(
         const std::map<std::string, ModelPricing>& items, std::string_view key)
     {
-        const auto exact = items.find(std::string(key));
-        if (exact != items.end()) {
-            return &exact->second;
-        }
-        const ModelPricing* best = nullptr;
-        std::size_t best_len     = 0;
-        for (const auto& [id, pricing] : items) {
-            if (id.size() > best_len && key.starts_with(id)) {
-                best     = &pricing;
-                best_len = id.size();
-            }
-        }
-        return best;
+        return resolve_map_prefix(items, key, true);
     }
 
 } // namespace
@@ -873,14 +877,6 @@ bool ProviderStore::set_subagent_model(
             selection.variant = subagent_default_variant(role);
         }
         candidate.subagents[role] = std::move(selection);
-        return true;
-    });
-}
-
-bool ProviderStore::set_skill_policies(const SkillPolicyChanges& changes)
-{
-    return _update_config([&](Config& candidate) {
-        apply_skill_policies(candidate, changes);
         return true;
     });
 }

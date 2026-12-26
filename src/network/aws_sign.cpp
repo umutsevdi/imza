@@ -120,22 +120,16 @@ namespace {
         return rest;
     }
 
-    std::mutex& credential_mutex()
-    {
-        static std::mutex mutex;
-        return mutex;
-    }
+    struct AwsCredentialCache {
+        std::mutex mutex;
+        AwsCredentials credentials;
+        std::int64_t expiry = 0;
+    };
 
-    AwsCredentials& cached_credentials()
+    AwsCredentialCache& credential_cache()
     {
-        static AwsCredentials cached;
-        return cached;
-    }
-
-    std::int64_t& cached_expiry()
-    {
-        static std::int64_t expiry = 0;
-        return expiry;
+        static AwsCredentialCache cache;
+        return cache;
     }
 
     std::int64_t now_unix()
@@ -263,7 +257,7 @@ namespace {
             }
             return false;
         }
-        cached_expiry() = expires;
+        credential_cache().expiry = expires;
         return true;
     }
 
@@ -296,7 +290,7 @@ namespace {
         }
         // The agent refreshes credentials in the background; treat them as
         // an hour so we re-read rather than holding them forever.
-        cached_expiry() = now_unix() + 3600;
+        credential_cache().expiry = now_unix() + 3600;
         return true;
     }
 
@@ -384,23 +378,23 @@ std::vector<std::string> sigv4_headers(const AwsCredentials& credentials,
 
 Status resolve_aws_credentials(AwsCredentials& out, std::string* message)
 {
-    std::lock_guard lock(credential_mutex());
+    auto& cache = credential_cache();
+    std::lock_guard lock(cache.mutex);
 
     const std::int64_t now = now_unix();
-    if (!cached_credentials().access_key.empty()
-        && (cached_expiry() == 0
-            || now < cached_expiry() - EXPIRY_SLACK_SECS)) {
-        out = cached_credentials();
+    if (!cache.credentials.access_key.empty()
+        && (cache.expiry == 0 || now < cache.expiry - EXPIRY_SLACK_SECS)) {
+        out = cache.credentials;
         return Status::OK;
     }
 
     const std::string access = env_or_empty("AWS_ACCESS_KEY_ID");
     const std::string secret = env_or_empty("AWS_SECRET_ACCESS_KEY");
     if (!access.empty() && !secret.empty()) {
-        cached_credentials()
+        cache.credentials
             = { access, secret, env_or_empty("AWS_SESSION_TOKEN") };
-        cached_expiry() = 0;
-        out             = cached_credentials();
+        cache.expiry = 0;
+        out          = cache.credentials;
         return Status::OK;
     }
 
@@ -410,8 +404,8 @@ Status resolve_aws_credentials(AwsCredentials& out, std::string* message)
         AwsCredentials resolved;
         if (assume_role_with_web_identity(
                 token_file, role_arn, resolved, message)) {
-            cached_credentials() = resolved;
-            out                  = resolved;
+            cache.credentials = resolved;
+            out               = resolved;
             return Status::OK;
         }
         return Status::CONFIG_ERROR;
@@ -422,8 +416,8 @@ Status resolve_aws_credentials(AwsCredentials& out, std::string* message)
     if (!relative.empty()) {
         AwsCredentials resolved;
         if (container_credentials(resolved, message)) {
-            cached_credentials() = resolved;
-            out                  = resolved;
+            cache.credentials = resolved;
+            out               = resolved;
             return Status::OK;
         }
         return Status::CONFIG_ERROR;
@@ -439,9 +433,10 @@ Status resolve_aws_credentials(AwsCredentials& out, std::string* message)
 
 void invalidate_aws_credentials()
 {
-    std::lock_guard lock(credential_mutex());
-    cached_credentials() = { };
-    cached_expiry()      = 0;
+    auto& cache = credential_cache();
+    std::lock_guard lock(cache.mutex);
+    cache.credentials = { };
+    cache.expiry      = 0;
 }
 
 } // namespace imza

@@ -95,8 +95,11 @@ std::size_t word_begin(std::string_view text, std::size_t cursor);
 std::size_t mention_end(std::string_view text, std::size_t hash);
 
 std::string to_lower(std::string_view s);
-// Allocation-free ASCII case-insensitive equality.
+// Allocation-free ASCII case-insensitive comparisons.
 bool iequal(std::string_view a, std::string_view b);
+bool istarts_with(std::string_view text, std::string_view prefix);
+bool iends_with(std::string_view text, std::string_view suffix);
+bool icontains(std::string_view haystack, std::string_view needle);
 
 // Length in bytes of the UTF-8 sequence whose lead byte is `lead`.
 std::size_t utf8_sequence_length(unsigned char lead);

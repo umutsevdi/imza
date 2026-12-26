@@ -79,7 +79,11 @@ struct RequestContext {
 };
 
 std::vector<std::string> request_headers(const Route& route,
-    std::vector<std::string> base, const RequestContext& context = { });
+    std::vector<std::string> base, const RequestContext& context = { },
+    std::string* error_out = nullptr);
+
+std::optional<std::string> find_http_header(
+    const std::vector<std::string>& headers, std::string_view name);
 
 // Resolves ambient AWS credentials (static env keys, then the IRSA
 // web-identity exchange, then the container credentials endpoint) with a

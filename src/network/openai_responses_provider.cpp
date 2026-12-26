@@ -81,30 +81,32 @@ namespace openai_responses {
         std::vector<InputItem> input;
     };
 
+    void append_media_parts(
+        std::vector<InputContent>& parts, const std::vector<Attachment>& media)
+    {
+        for (const Attachment& item : media) {
+            if (item.type == Attachment::Type::IMAGE) {
+                parts.push_back(MediaPart { "input_image", media_data_url(item),
+                    std::nullopt, std::nullopt });
+            } else {
+                parts.push_back(MediaPart { "input_file", std::nullopt,
+                    item.path, media_data_url(item) });
+            }
+        }
+    }
+
     void append_message(std::vector<InputItem>& input, const Message& message)
     {
         if (message.type == Message::Type::TOOL) {
             input.push_back(CallOutput { "function_call_output",
                 message.tool_call_id, message.content });
             if (!message.media.empty()) {
-                // function_call_output is text-only; the media follows as a
-                // user turn naming the tool call it belongs to.
                 InputMessage follow;
                 follow.role = "user";
                 std::vector<InputContent> parts;
                 parts.push_back(TextPart { "input_text",
-                    "Media returned by tool call " + message.tool_call_id
-                        + ":" });
-                for (const Attachment& media : message.media) {
-                    if (media.type == Attachment::Type::IMAGE) {
-                        parts.push_back(
-                            MediaPart { "input_image", media_data_url(media),
-                                std::nullopt, std::nullopt });
-                    } else {
-                        parts.push_back(MediaPart { "input_file", std::nullopt,
-                            media.path, media_data_url(media) });
-                    }
-                }
+                    tool_media_followup_prompt(message.tool_call_id) });
+                append_media_parts(parts, message.media);
                 follow.content = glz::raw_json { json_dump_array(parts) };
                 input.push_back(std::move(follow));
             }
@@ -133,16 +135,7 @@ namespace openai_responses {
                 if (!message.content.empty()) {
                     parts.push_back(TextPart { "input_text", message.content });
                 }
-                for (const Attachment& media : message.media) {
-                    if (media.type == Attachment::Type::IMAGE) {
-                        parts.push_back(
-                            MediaPart { "input_image", media_data_url(media),
-                                std::nullopt, std::nullopt });
-                    } else {
-                        parts.push_back(MediaPart { "input_file", std::nullopt,
-                            media.path, media_data_url(media) });
-                    }
-                }
+                append_media_parts(parts, message.media);
                 item.content = glz::raw_json { json_dump_array(parts) };
             } else {
                 item.content = raw_content(message.content);
@@ -326,15 +319,21 @@ namespace openai_responses {
         if (type == "response.failed" || type == "error") {
             state.terminal = true;
             std::string message;
-            if (type == "response.failed") {
-                if (ev.response && ev.response->error
-                    && ev.response->error->message) {
-                    message = *ev.response->error->message;
+            Status classified = parse_api_error(data, message);
+            if (message.empty()) {
+                if (type == "response.failed") {
+                    if (ev.response && ev.response->error
+                        && ev.response->error->message) {
+                        message = *ev.response->error->message;
+                    }
+                } else if (ev.message) {
+                    message = *ev.message;
                 }
-            } else if (ev.message) {
-                message = *ev.message;
             }
-            outs.push_back(make_error_event(Status::API_ERROR, message));
+            if (classified == Status::OK) {
+                classified = Status::API_ERROR;
+            }
+            outs.push_back(make_error_event(classified, message));
         }
     }
 

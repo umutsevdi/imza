@@ -11,22 +11,6 @@
 
 namespace imza {
 
-// Glaze-reflected: must have external linkage (Clang/MSVC requirement).
-struct McpInitializeResponse {
-    std::optional<McpInitializeResult> result;
-    std::optional<McpRpcError> error;
-};
-
-struct McpCallToolResponse {
-    std::optional<McpToolCallResult> result;
-    std::optional<McpRpcError> error;
-};
-
-struct McpListToolsResponse {
-    std::optional<McpListToolsResult> result;
-    std::optional<McpRpcError> error;
-};
-
 namespace {
 
     // Versions this client can speak; MCP_PROTOCOL_VERSION is proposed and
@@ -273,34 +257,11 @@ bool mcp_find_rpc_response(std::string_view body, std::string& out)
 
 std::string mcp_session_id(const std::vector<std::string>& headers)
 {
-    constexpr std::string_view SESSION_KEY = "mcp-session-id";
-    for (const std::string& header : headers) {
-        const std::size_t colon = header.find(':');
-        if (colon == std::string::npos) {
-            continue;
-        }
-        const std::string_view name(header.data(), colon);
-        if (name.size() != SESSION_KEY.size()) {
-            continue;
-        }
-        if (!iequal(name, SESSION_KEY)) {
-            continue;
-        }
-        const std::string value(trim(std::string_view(
-            header.data() + colon + 1, header.size() - colon - 1)));
-        if (!value.empty()) {
-            return value;
-        }
-    }
-    return "";
+    return find_http_header(headers, "mcp-session-id").value_or("");
 }
 
-Status mcp_initialize(McpSession& session, std::string& detail)
+JsonValue mcp_initialize_params()
 {
-    session.session_id.clear();
-    session.protocol_version = std::string(MCP_PROTOCOL_VERSION);
-    session.initialized      = false;
-
     JsonValue client_info;
     client_info["name"]    = "imza";
     client_info["version"] = IMZA_VERSION;
@@ -309,6 +270,16 @@ Status mcp_initialize(McpSession& session, std::string& detail)
     params["protocolVersion"] = MCP_PROTOCOL_VERSION;
     params["capabilities"]    = json_object();
     params["clientInfo"]      = std::move(client_info);
+    return params;
+}
+
+Status mcp_initialize(McpSession& session, std::string& detail)
+{
+    session.session_id.clear();
+    session.protocol_version = std::string(MCP_PROTOCOL_VERSION);
+    session.initialized      = false;
+
+    const JsonValue params = mcp_initialize_params();
 
     long code = 0;
     std::string body;
@@ -332,7 +303,7 @@ Status mcp_initialize(McpSession& session, std::string& detail)
         detail = "initialize response carried no JSON-RPC message";
         return Status::JSON_ERROR;
     }
-    McpInitializeResponse response;
+    RpcEnvelope<McpInitializeResult> response;
     if (const glz::error_ctx error = json_parse_checked(message, response)) {
         detail = json_parse_error(message, error);
         return Status::JSON_ERROR;
@@ -380,7 +351,7 @@ Status mcp_call_tool(McpSession& session, const std::string& name,
     params["name"]      = name;
     params["arguments"] = arguments;
 
-    McpCallToolResponse response;
+    RpcEnvelope<McpToolCallResult> response;
     const Status st
         = mcp_sessioned_rpc(session, "tools/call", params, response, detail);
     if (st != Status::OK) {
@@ -405,7 +376,7 @@ Status mcp_list_tools(McpSession& session, std::vector<McpToolDefinition>& out,
         if (cursor) {
             params["cursor"] = *cursor;
         }
-        McpListToolsResponse response;
+        RpcEnvelope<McpListToolsResult> response;
         const Status st = mcp_sessioned_rpc(
             session, "tools/list", params, response, detail);
         if (st != Status::OK) {
