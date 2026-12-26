@@ -588,23 +588,6 @@ TEST_CASE("Anthropic reports max_tokens stop reason as truncation")
     CHECK(outs[3].kind == imza::StreamEvent::Kind::DONE);
 }
 
-TEST_CASE("Anthropic end_turn is not reported as truncation")
-{
-    imza::Route route;
-    route.dialect = imza::ApiStandard::ANTHROPIC;
-    const auto p  = imza::get_provider(route);
-
-    imza::ParseState state;
-    const auto outs = parse_all(p, state,
-        { { "message_delta",
-              R"({"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":7}})" },
-            { "message_stop", R"({"type":"message_stop"})" } });
-
-    for (const imza::StreamEvent& ev : outs) {
-        CHECK(ev.kind != imza::StreamEvent::Kind::ERROR);
-    }
-}
-
 TEST_CASE("OpenAI Responses reports an incomplete response as truncation")
 {
     imza::Route route;

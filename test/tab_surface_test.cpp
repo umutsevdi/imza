@@ -61,28 +61,7 @@ TEST_CASE("plan tab is chat-only until a plan exists")
     CHECK(with_plan.find("plan this") != std::string::npos);
     CHECK(with_plan.find("Initial Plan") != std::string::npos);
 }
-TEST_CASE("plan tab moves focus to the doc pane on click")
-{
-    auto state = imza::test::make_test_state();
-    REQUIRE(state->session
-            ->create_plan(
-                "# Requirements\nsecret source\n# Approach\nx\n# Changes\nx\n"
-                "# Verification\nx")
-            .empty());
-
-    auto plan = plan_tab_with_chat(state);
-    plan->TakeFocus();
-
-    const std::string chat_focused
-        = imza::test::to_text(plan->Render(), 100, 40);
-    CHECK(chat_focused.find("Initial Plan") != std::string::npos);
-
-    REQUIRE(imza::test::click_label(plan, "Initial Plan"));
-    const std::string doc_focused
-        = imza::test::to_text(plan->Render(), 100, 40);
-    CHECK(doc_focused.find("Enter note") != std::string::npos);
-}
-TEST_CASE("plan tab moves focus back to the chat pane on click")
+TEST_CASE("plan tab moves focus between doc and chat panes on click")
 {
     auto state = imza::test::make_test_state();
     REQUIRE(state->session->create_plan(imza::test::PLAN_SKELETON).empty());
