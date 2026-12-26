@@ -114,6 +114,8 @@ std::string take_lines(std::string_view text, std::size_t max);
 std::vector<std::string> split_lines(std::string_view text);
 
 std::string home_dir();
+std::filesystem::path xdg_config_dir();
+std::filesystem::path xdg_data_dir();
 // Expands a leading `~` (alone or followed by a separator) to the home dir.
 std::string expand_user_path(std::string_view path);
 

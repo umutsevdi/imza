@@ -451,6 +451,44 @@ std::string home_dir()
     );
 }
 
+std::filesystem::path xdg_config_dir()
+{
+#if defined(_WIN32)
+    const std::string appdata = env_or_empty("APPDATA");
+    return std::filesystem::path(appdata.empty() ? "." : appdata);
+#elif defined(__APPLE__)
+    const std::string home = home_dir();
+    return std::filesystem::path(home.empty() ? "." : home) / "Library"
+        / "Application Support";
+#else
+    if (const std::string xdg = env_or_empty("XDG_CONFIG_HOME"); !xdg.empty()) {
+        return std::filesystem::path(xdg);
+    }
+    const std::string home = home_dir();
+    return home.empty() ? std::filesystem::path(".config")
+                        : std::filesystem::path(home) / ".config";
+#endif
+}
+
+std::filesystem::path xdg_data_dir()
+{
+#if defined(_WIN32)
+    const std::string appdata = env_or_empty("APPDATA");
+    return std::filesystem::path(appdata.empty() ? "." : appdata);
+#elif defined(__APPLE__)
+    const std::string home = home_dir();
+    return std::filesystem::path(home.empty() ? "." : home) / "Library"
+        / "Application Support";
+#else
+    if (const std::string xdg = env_or_empty("XDG_DATA_HOME"); !xdg.empty()) {
+        return std::filesystem::path(xdg);
+    }
+    const std::string home = home_dir();
+    return std::filesystem::path(home.empty() ? "." : home) / ".local"
+        / "share";
+#endif
+}
+
 std::string expand_user_path(std::string_view path)
 {
     if (path.empty() || path.front() != '~') {

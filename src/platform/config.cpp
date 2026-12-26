@@ -27,25 +27,7 @@ struct CredentialBlob {
     std::string refresh_token;
 };
 
-std::filesystem::path data_dir()
-{
-#if defined(_WIN32)
-    const char* appdata = std::getenv("APPDATA");
-    return std::filesystem::path(appdata && *appdata ? appdata : ".") / "imza";
-#elif defined(__APPLE__)
-    const char* home = std::getenv("HOME");
-    return std::filesystem::path(home && *home ? home : ".") / "Library"
-        / "Application Support" / "imza";
-#else
-    const char* xdg = std::getenv("XDG_DATA_HOME");
-    if (xdg && *xdg) {
-        return std::filesystem::path(xdg) / "imza";
-    }
-    const char* home = std::getenv("HOME");
-    return std::filesystem::path(home && *home ? home : ".") / ".local"
-        / "share" / "imza";
-#endif
-}
+std::filesystem::path data_dir() { return xdg_data_dir() / "imza"; }
 
 namespace {
 #if defined(_WIN32)
@@ -136,6 +118,34 @@ namespace {
             { "ask", SkillPolicy::ASK },
             { "deny", SkillPolicy::DENY },
         } };
+
+    constexpr std::array<std::pair<const char*, Preferences::Credentials>, 2>
+        CREDENTIALS_NAMES = { {
+            { "os", Preferences::Credentials::OS },
+            { "plaintext", Preferences::Credentials::PLAINTEXT },
+        } };
+
+    constexpr std::array<std::pair<const char*, Preferences::UpdateChecks>, 3>
+        UPDATE_CHECKS_NAMES = { {
+            { "daily", Preferences::UpdateChecks::DAILY },
+            { "weekly", Preferences::UpdateChecks::WEEKLY },
+            { "off", Preferences::UpdateChecks::OFF },
+        } };
+
+    constexpr std::array<std::pair<const char*, Preferences::TrimFrequency>, 3>
+        TRIM_FREQUENCY_NAMES = { {
+            { "never", Preferences::TrimFrequency::NEVER },
+            { "weekly", Preferences::TrimFrequency::WEEKLY },
+            { "monthly", Preferences::TrimFrequency::MONTHLY },
+        } };
+
+    template <typename Container>
+    void set_if_nonempty(std::optional<Container>& dst, const Container& src)
+    {
+        if (!src.empty()) {
+            dst = src;
+        }
+    }
 
     bool parse_dialect(const std::string& text, ApiStandard& out)
     {
@@ -288,44 +298,28 @@ Status load_config(
             "invalid JSON: " + imza::json_parse_error(*text, parse_error));
     }
 
-    if (stored.preferences && stored.preferences->credentials) {
-        const std::string& mode = *stored.preferences->credentials;
-        if (mode == "os") {
-            out.preferences.credentials = Preferences::Credentials::OS;
-        } else if (mode == "plaintext") {
-            out.preferences.credentials = Preferences::Credentials::PLAINTEXT;
-        } else {
+    if (stored.preferences) {
+        const auto& prefs = *stored.preferences;
+        if (prefs.credentials
+            && !parse_enum(CREDENTIALS_NAMES, *prefs.credentials,
+                out.preferences.credentials)) {
             return fail(Status::CONFIG_ERROR,
-                "unknown 'preferences.credentials' value '" + mode + "'");
+                "unknown 'preferences.credentials' value '" + *prefs.credentials
+                    + "'");
         }
-    }
-
-    if (stored.preferences && stored.preferences->update_checks) {
-        const std::string& mode = *stored.preferences->update_checks;
-        if (mode == "daily") {
-            out.preferences.update_checks = Preferences::UpdateChecks::DAILY;
-        } else if (mode == "weekly") {
-            out.preferences.update_checks = Preferences::UpdateChecks::WEEKLY;
-        } else if (mode == "off") {
-            out.preferences.update_checks = Preferences::UpdateChecks::OFF;
-        } else {
+        if (prefs.update_checks
+            && !parse_enum(UPDATE_CHECKS_NAMES, *prefs.update_checks,
+                out.preferences.update_checks)) {
             return fail(Status::CONFIG_ERROR,
-                "unknown 'preferences.update_checks' value '" + mode + "'");
+                "unknown 'preferences.update_checks' value '"
+                    + *prefs.update_checks + "'");
         }
-    }
-
-    if (stored.preferences && stored.preferences->trim_frequency) {
-        const std::string& mode = *stored.preferences->trim_frequency;
-        if (mode == "never") {
-            out.preferences.trim_frequency = Preferences::TrimFrequency::NEVER;
-        } else if (mode == "weekly") {
-            out.preferences.trim_frequency = Preferences::TrimFrequency::WEEKLY;
-        } else if (mode == "monthly") {
-            out.preferences.trim_frequency
-                = Preferences::TrimFrequency::MONTHLY;
-        } else {
+        if (prefs.trim_frequency
+            && !parse_enum(TRIM_FREQUENCY_NAMES, *prefs.trim_frequency,
+                out.preferences.trim_frequency)) {
             return fail(Status::CONFIG_ERROR,
-                "unknown 'preferences.trim_frequency' value '" + mode + "'");
+                "unknown 'preferences.trim_frequency' value '"
+                    + *prefs.trim_frequency + "'");
         }
     }
 
@@ -703,22 +697,16 @@ namespace {
         StoredPreferences preferences;
         // Echoed verbatim: a degraded run keeps "os", so the keychain is
         // probed again on the next start.
-        preferences.credentials
-            = cfg.preferences.credentials == Preferences::Credentials::PLAINTEXT
-            ? "plaintext"
-            : "os";
+        preferences.credentials = enum_str(
+            CREDENTIALS_NAMES, cfg.preferences.credentials, "os");
         if (cfg.preferences.update_checks != Preferences::UpdateChecks::DAILY) {
-            preferences.update_checks = cfg.preferences.update_checks
-                    == Preferences::UpdateChecks::WEEKLY
-                ? "weekly"
-                : "off";
+            preferences.update_checks = enum_str(
+                UPDATE_CHECKS_NAMES, cfg.preferences.update_checks, "daily");
         }
         if (cfg.preferences.trim_frequency
             != Preferences::TrimFrequency::MONTHLY) {
-            preferences.trim_frequency = cfg.preferences.trim_frequency
-                    == Preferences::TrimFrequency::WEEKLY
-                ? "weekly"
-                : "never";
+            preferences.trim_frequency = enum_str(
+                TRIM_FREQUENCY_NAMES, cfg.preferences.trim_frequency, "monthly");
         }
         stored.preferences = std::move(preferences);
         {
@@ -820,76 +808,43 @@ namespace {
             std::map<std::string, StoredMcpServer> servers;
             for (const auto& [id, server] : cfg.mcp_servers) {
                 StoredMcpServer entry;
-                if (!server.label.empty()) {
-                    entry.label = server.label;
-                }
-                if (!server.description.empty()) {
-                    entry.description = server.description;
-                }
+                set_if_nonempty(entry.label, server.label);
+                set_if_nonempty(entry.description, server.description);
                 if (server.type != "http") {
                     entry.type = server.type;
                 }
-                if (!server.catalog_id.empty()) {
-                    entry.catalog_id = server.catalog_id;
-                }
-                if (!server.url.empty()) {
-                    entry.url = server.url;
-                }
-                if (!server.headers.empty()) {
-                    entry.headers = server.headers;
-                }
-                if (!server.bearer_token.empty()) {
-                    entry.bearer_token = server.bearer_token;
-                }
+                set_if_nonempty(entry.catalog_id, server.catalog_id);
+                set_if_nonempty(entry.url, server.url);
+                set_if_nonempty(entry.headers, server.headers);
+                set_if_nonempty(entry.bearer_token, server.bearer_token);
                 if (server.oauth.has_tokens()
                     || !server.oauth.client_id.empty()) {
                     StoredMcpOauth oauth;
-                    if (!server.oauth.client_id.empty()) {
-                        oauth.client_id = server.oauth.client_id;
-                    }
-                    if (!server.oauth.client_secret.empty()) {
-                        oauth.client_secret = server.oauth.client_secret;
-                    }
-                    if (!server.oauth.issuer.empty()) {
-                        oauth.issuer = server.oauth.issuer;
-                    }
-                    if (!server.oauth.authorization_endpoint.empty()) {
-                        oauth.authorization_endpoint
-                            = server.oauth.authorization_endpoint;
-                    }
-                    if (!server.oauth.token_endpoint.empty()) {
-                        oauth.token_endpoint = server.oauth.token_endpoint;
-                    }
-                    if (!server.oauth.registration_endpoint.empty()) {
-                        oauth.registration_endpoint
-                            = server.oauth.registration_endpoint;
-                    }
-                    if (!server.oauth.scopes.empty()) {
-                        oauth.scopes = server.oauth.scopes;
-                    }
-                    if (!server.oauth.access_token.empty()) {
-                        oauth.access_token = server.oauth.access_token;
-                    }
-                    if (!server.oauth.refresh_token.empty()) {
-                        oauth.refresh_token = server.oauth.refresh_token;
-                    }
+                    set_if_nonempty(oauth.client_id, server.oauth.client_id);
+                    set_if_nonempty(
+                        oauth.client_secret, server.oauth.client_secret);
+                    set_if_nonempty(oauth.issuer, server.oauth.issuer);
+                    set_if_nonempty(oauth.authorization_endpoint,
+                        server.oauth.authorization_endpoint);
+                    set_if_nonempty(
+                        oauth.token_endpoint, server.oauth.token_endpoint);
+                    set_if_nonempty(oauth.registration_endpoint,
+                        server.oauth.registration_endpoint);
+                    set_if_nonempty(oauth.scopes, server.oauth.scopes);
+                    set_if_nonempty(
+                        oauth.access_token, server.oauth.access_token);
+                    set_if_nonempty(
+                        oauth.refresh_token, server.oauth.refresh_token);
                     if (server.oauth.expires_at > 0) {
                         oauth.expires_at = server.oauth.expires_at;
                     }
                     entry.oauth = std::move(oauth);
                 }
-                if (!server.command.empty()) {
-                    entry.command = server.command;
-                }
-                if (!server.args.empty()) {
-                    entry.args = server.args;
-                }
-                if (!server.env.empty()) {
-                    entry.env = server.env;
-                }
-                if (!server.working_directory.empty()) {
-                    entry.working_directory = server.working_directory;
-                }
+                set_if_nonempty(entry.command, server.command);
+                set_if_nonempty(entry.args, server.args);
+                set_if_nonempty(entry.env, server.env);
+                set_if_nonempty(
+                    entry.working_directory, server.working_directory);
                 if (!server.enabled) {
                     entry.enabled = server.enabled;
                 }

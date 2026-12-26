@@ -65,23 +65,12 @@ struct StoredDiff {
     std::vector<StoredDiffRow> rows;
 };
 
-struct StoredSeries {
-    std::string label;
-    std::vector<double> values;
-};
-
 struct StoredCanvas {
     int kind = -1;
     std::string title;
     std::vector<std::string> categories;
-    std::vector<StoredSeries> series;
+    std::vector<CanvasSeries> series;
     std::vector<std::vector<double>> grid;
-};
-
-struct StoredDispatch {
-    std::string binding;
-    std::string target;
-    std::optional<bool> ok;
 };
 
 struct StoredUsageEntry {
@@ -142,7 +131,7 @@ struct StoredItem {
     std::optional<std::vector<StoredAttachment>> media;
     std::optional<int> shell_exit;
     std::optional<int> shell_timeout;
-    std::optional<std::vector<StoredDispatch>> dispatch_log;
+    std::optional<std::vector<LuaBindingCall>> dispatch_log;
     std::optional<std::vector<StoredTodoItem>> items;
     std::optional<int> status;
 };
@@ -321,36 +310,22 @@ namespace {
 
     std::optional<StoredCanvas> to_stored(const CanvasView& canvas)
     {
-        StoredCanvas stored;
-        stored.kind       = static_cast<int>(canvas.kind);
-        stored.title      = canvas.title;
-        stored.categories = canvas.categories;
-        for (const auto& entry : canvas.series) {
-            stored.series.push_back({ entry.label, entry.values });
-        }
-        stored.grid = canvas.grid;
-        return stored;
+        return StoredCanvas { static_cast<int>(canvas.kind), canvas.title,
+            canvas.categories, canvas.series, canvas.grid };
     }
 
     std::optional<CanvasView> from_stored(const StoredCanvas& stored)
     {
         if (stored.kind < 0
             || stored.kind > static_cast<int>(CanvasView::Kind::SURFACE)) {
-            // Unknown kinds cannot render; skip them so older or foreign
-            // sessions still load.
             return std::nullopt;
         }
         CanvasView canvas;
         canvas.kind       = static_cast<CanvasView::Kind>(stored.kind);
         canvas.title      = stored.title;
+        canvas.series     = stored.series;
         canvas.categories = stored.categories;
-        for (const auto& entry : stored.series) {
-            CanvasSeries series;
-            series.label  = entry.label;
-            series.values = entry.values;
-            canvas.series.push_back(std::move(series));
-        }
-        canvas.grid = stored.grid;
+        canvas.grid       = stored.grid;
         return canvas;
     }
 
@@ -467,11 +442,9 @@ namespace {
                         },
                         *tool->result->shell_status);
                 }
-                stored.dispatch_log = map_all(
-                    tool->result->dispatch_log, [](const LuaBindingCall& call) {
-                        return StoredDispatch { call.binding, call.target,
-                            call.ok };
-                    });
+                if (!tool->result->dispatch_log.empty()) {
+                    stored.dispatch_log = tool->result->dispatch_log;
+                }
                 // result_kind is the presence marker for the result fields.
                 stored.result_kind = static_cast<int>(tool->result->kind);
             }
@@ -612,10 +585,7 @@ namespace {
                         };
                     }
                     if (stored.dispatch_log) {
-                        for (const auto& entry : *stored.dispatch_log) {
-                            result.dispatch_log.push_back({ entry.binding,
-                                entry.target, entry.ok.value_or(true) });
-                        }
+                        result.dispatch_log = *stored.dispatch_log;
                     }
                     tool.result = std::move(result);
                 }

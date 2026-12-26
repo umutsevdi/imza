@@ -249,27 +249,7 @@ namespace {
         = { ".opencode", ".claude", ".codex", ".grok", ".gemini", ".agents",
               ".cursor", ".openclaw" };
 
-    std::filesystem::path agent_config_base_dir()
-    {
-#if defined(_WIN32)
-        const char* appdata = std::getenv("APPDATA");
-        return std::filesystem::path(appdata && *appdata ? appdata : ".");
-#elif defined(__APPLE__)
-        const char* home = std::getenv("HOME");
-        return std::filesystem::path(home && *home ? home : ".") / "Library"
-            / "Application Support";
-#else
-        const char* xdg = std::getenv("XDG_CONFIG_HOME");
-        if (xdg && *xdg) {
-            return std::filesystem::path(xdg);
-        }
-        const std::string home = home_dir();
-        if (!home.empty()) {
-            return std::filesystem::path(home) / ".config";
-        }
-        return std::filesystem::path(".config");
-#endif
-    }
+    std::filesystem::path agent_config_base_dir() { return xdg_config_dir(); }
 
     void detect_global_skills(
         std::unordered_map<std::string, Skill>& global_skills)

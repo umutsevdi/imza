@@ -144,6 +144,20 @@ namespace {
         return std::holds_alternative<CopyFileRequest>(request);
     }
 
+    enum class FsAccessClass { READ, WRITE, REMOVE };
+
+    FsAccessClass access_class(const FilesystemRequest& request)
+    {
+        if (is_remove(request)) {
+            return FsAccessClass::REMOVE;
+        }
+        if (is_edit(request) || is_write(request) || is_mkdir(request)
+            || is_copy(request)) {
+            return FsAccessClass::WRITE;
+        }
+        return FsAccessClass::READ;
+    }
+
     void set_target(FilesystemRequest& request, std::filesystem::path target)
     {
         std::visit(
@@ -205,9 +219,8 @@ FilesystemEvaluation evaluate_filesystem_request(
     if (!context.system || !context.workspace || !context.grants) {
         return reject("filesystem environment is not ready");
     }
-    if (context.mode == SessionMode::PLAN
-        && (is_edit(request) || is_write(request) || is_mkdir(request)
-            || is_remove(request) || is_copy(request))) {
+    const FsAccessClass access = access_class(request);
+    if (context.mode == SessionMode::PLAN && access != FsAccessClass::READ) {
         return reject("unavailable in Plan mode");
     }
 
@@ -344,9 +357,7 @@ FilesystemEvaluation evaluate_filesystem_request(
         return { { PermissionDecision::Kind::ACCEPT, "" }, request };
     }
 
-    // Removal is its own class: it always asks, inside the workspace
-    // included, unless a session grant already covers the target.
-    if (is_remove(request)) {
+    if (access == FsAccessClass::REMOVE) {
         const bool sensitive = path_is_sensitive(target);
         if (sensitive ? exact_path_grant(*context.grants, target)
                       : matches_path(*context.grants, target)) {
@@ -357,10 +368,7 @@ FilesystemEvaluation evaluate_filesystem_request(
             request };
     }
 
-    // Approving a skill implies reading the files its instructions
-    // reference; mutation there still needs its own approval.
-    if (!is_edit(request) && !is_write(request) && !is_mkdir(request)
-        && !is_remove(request) && !is_copy(request)) {
+    if (access == FsAccessClass::READ) {
         for (const std::filesystem::path& directory :
             context.skill_directories) {
             if (path_within(directory, target)) {
@@ -369,8 +377,7 @@ FilesystemEvaluation evaluate_filesystem_request(
         }
     }
 
-    const bool write = is_edit(request) || is_write(request)
-        || is_mkdir(request) || is_copy(request);
+    const bool write   = access == FsAccessClass::WRITE;
     const bool granted = matches_path(*context.grants, target);
     const std::filesystem::path& project_root = context.workspace->project_root
         ? *context.workspace->project_root
