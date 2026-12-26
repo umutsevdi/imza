@@ -136,6 +136,7 @@ void McpSubsystem::stop()
         std::lock_guard lock(_map_mutex);
         for (auto& [id, entry] : _servers) {
             entry->stream_cancel.store(true);
+            entry->sign_in_cancel.store(true);
         }
         _death_cv.notify_all();
     }
@@ -460,6 +461,7 @@ void McpSubsystem::connect(const std::string& id)
     if (entry == nullptr) {
         return;
     }
+    bool dangling_catalog = false;
     {
         std::lock_guard state_lock(entry->state_mutex);
         if (!entry->config.enabled || entry->state == McpServerState::CONNECTING
@@ -470,15 +472,18 @@ void McpSubsystem::connect(const std::string& id)
         // may resolve again after the next app update.
         if (!entry->config.is_stdio() && entry->config.url.empty()
             && resolved_mcp_url(entry->config).empty()) {
-            entry->state  = McpServerState::FAILED;
-            entry->detail = dangling_catalog_detail(entry->config);
-            _changed.publish();
-            return;
+            entry->state     = McpServerState::FAILED;
+            entry->detail    = dangling_catalog_detail(entry->config);
+            dangling_catalog = true;
+        } else {
+            entry->state  = McpServerState::CONNECTING;
+            entry->detail = "";
         }
-        entry->state  = McpServerState::CONNECTING;
-        entry->detail = "";
     }
     _changed.publish();
+    if (dangling_catalog) {
+        return;
+    }
     spawn([this, entry] { run_handshake(entry); });
 }
 

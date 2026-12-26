@@ -3,6 +3,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 
 #include "test_fs.h"
 #include "test_platform.h"
@@ -25,6 +26,21 @@ int main(int argc, char** argv)
     // for the whole run means a test that forgets its own IsolatedDataHome
     // still cannot touch the developer's real sessions.
     const imza::test::IsolatedDataHome data_home;
+    // Keep PATH independent of the developer's installed tools and of
+    // interop/network mounts (for example /mnt/c under WSL): environment
+    // detection probes every PATH entry, which is both slow and
+    // non-deterministic on real machines.
+#if defined(_WIN32)
+    const std::string system_root = imza::test::env_value("SystemRoot");
+    const std::string test_path   = system_root.empty()
+        ? std::string("C:\\Windows\\System32;C:\\Windows")
+        : system_root + "\\System32;" + system_root;
+#elif defined(__APPLE__)
+    const std::string test_path = "/usr/bin:/bin:/usr/sbin:/sbin";
+#else
+    const std::string test_path = "/usr/bin:/bin";
+#endif
+    const imza::test::ScopedEnv path_env("PATH", test_path);
     doctest::Context context(argc, argv);
     const int result = context.run();
     if (context.shouldExit()) {

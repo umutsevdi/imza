@@ -18,14 +18,24 @@ namespace {
 
     constexpr auto GIT_TIMEOUT = std::chrono::seconds { 15 };
 
+    // The one place a git subprocess is spawned. `working_directory` stays
+    // empty: the command is anchored to `root` by `git_command`.
+    CommandResult run_git(const std::filesystem::path& root,
+        std::string_view arguments, std::chrono::seconds timeout,
+        StderrCapture stderr_capture = StderrCapture::MERGE,
+        std::string_view stdin_data  = { })
+    {
+        return run_command(git_command(root, arguments), timeout, { },
+            stdin_data, stderr_capture);
+    }
+
     // Stderr is merged: these are user-initiated actions, and git's
     // diagnostic is what the failure message shows.
     GitActionResult git_action(const std::filesystem::path& root,
         const std::string& arguments,
         std::chrono::seconds timeout = GIT_TIMEOUT)
     {
-        const CommandResult result
-            = run_command(git_command(root, arguments), timeout);
+        const CommandResult result = run_git(root, arguments, timeout);
         if (!command_ok(result)) {
             return { false, result.output };
         }
@@ -530,7 +540,7 @@ std::optional<std::uint64_t> git_refresh_stamp(
 std::optional<std::string> git_working_diff(
     const std::filesystem::path& root, const GitDiffOptions& options)
 {
-    const std::string prefix = "git -C " + shell_quote(root) + " diff";
+    const std::string prefix = git_command(root, "diff");
     std::string flags        = " --no-ext-diff --no-color";
     if (options.renames) {
         flags += " --find-renames --find-copies";
@@ -568,8 +578,8 @@ namespace {
         const std::string& arguments,
         std::chrono::seconds timeout = GIT_TIMEOUT)
     {
-        const CommandResult result = run_command(git_command(root, arguments),
-            timeout, { }, { }, StderrCapture::STDOUT_ONLY);
+        const CommandResult result
+            = run_git(root, arguments, timeout, StderrCapture::STDOUT_ONLY);
         if (!command_ok(result)) {
             return std::nullopt;
         }
@@ -614,7 +624,8 @@ namespace {
 std::string git_command(
     const std::filesystem::path& root, std::string_view arguments)
 {
-    return "git -C " + shell_quote(root) + " " + std::string(arguments);
+    return "git -C " + shell_quote(root.string()) + " "
+        + std::string(arguments);
 }
 
 GitActionResult git_stage(
@@ -649,8 +660,8 @@ GitActionResult git_commit(
     // Stderr is merged so failures that only explain themselves there
     // (missing identity, signing) still reach the user; `-q` keeps the
     // success output empty.
-    CommandResult result = run_command(git_command(root, "commit -q -F -"),
-        GIT_TIMEOUT, { }, std::string(message));
+    CommandResult result = run_git(
+        root, "commit -q -F -", GIT_TIMEOUT, StderrCapture::MERGE, message);
     if (!command_ok(result)) {
         return { false, result.output };
     }
@@ -660,9 +671,8 @@ GitActionResult git_commit(
 
 GitActionResult git_push(const std::filesystem::path& root)
 {
-    const std::optional<std::string> branch
-        = git_query(root, "branch --show-current");
-    const bool has_upstream = git_has_upstream(root);
+    const std::optional<std::string> branch = git_current_branch(root);
+    const bool has_upstream                 = git_has_upstream(root);
     if ((!branch.has_value() || branch->empty()) && !has_upstream) {
         return { false,
             "The current branch has no upstream and no name to "
@@ -685,6 +695,25 @@ GitActionResult git_push(const std::filesystem::path& root)
         return pushed;
     }
     return { true, branch.value_or("the current branch") };
+}
+
+std::optional<std::vector<ChangedFile>> git_changed_files(
+    const std::filesystem::path& root, std::chrono::seconds timeout)
+{
+    const std::optional<std::string> status = git_query(root,
+        "status --porcelain=v1 --untracked-files=all "
+        "--ignore-submodules=dirty",
+        timeout);
+    if (!status.has_value()) {
+        return std::nullopt;
+    }
+    return parse_git_status(*status);
+}
+
+std::optional<std::string> git_current_branch(
+    const std::filesystem::path& root, std::chrono::seconds timeout)
+{
+    return git_query(root, "branch --show-current", timeout);
 }
 
 std::optional<std::string> git_remote_origin(const std::filesystem::path& root)

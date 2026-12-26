@@ -84,7 +84,8 @@ private:
         TurnSettings settings, bool report_nothing);
     void _begin_compaction_job(TurnSettings settings, bool report_nothing);
     void _drain_pending_asks(std::vector<Message>& history,
-        const std::string& assistant_text, ApiStandard dialect,
+        const std::string& assistant_text,
+        const AssistantTurn& reasoning_turn, ApiStandard dialect,
         Session::Mode mode, std::optional<Capabilities> capabilities);
     void _apply_tool_result(const PermissionEvaluation& evaluation,
         const ModalResult& res, Session::Mode mode,

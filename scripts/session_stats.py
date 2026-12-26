@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Session-store analyzer for Imza.
 
-Computes the behavioral metrics behind docs/OBJECTVE_LUA.md against the
-saved sessions directory, so the rollout measurement plan is one command
-instead of a manual audit.
+Computes the behavioral metrics of the Lua rollout measurement plan
+against the saved sessions directory, so the audit is one command instead
+of a manual one.
 
 Usage:
     python3 scripts/session_stats.py [--dir ~/.local/share/imza/sessions]

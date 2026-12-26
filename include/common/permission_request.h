@@ -101,6 +101,9 @@ struct ShellRequest {
     // Merged over the inherited environment for the child process; rides
     // the request so execution uses the authorized parameters.
     std::map<std::string, std::string> env;
+    // Written to the child's stdin before it is closed. Rides the request
+    // so the approval shows what drives the command, not only its name.
+    std::string stdin;
 
     bool operator==(const ShellRequest&) const = default;
 };

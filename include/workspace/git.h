@@ -85,7 +85,17 @@ struct StagedStat {
 // Numstat of the index against HEAD: what the next commit will contain.
 StagedStat git_staged_stat(const std::filesystem::path& root);
 
+// Untracked files listed individually, submodules not descended into: the
+// status the environment poller and the workspace refresh both consume.
+// Nullopt when git did not run cleanly.
+std::optional<std::vector<ChangedFile>> git_changed_files(
+    const std::filesystem::path& root,
+    std::chrono::seconds timeout = std::chrono::seconds { 15 });
 std::vector<ChangedFile> parse_git_status(std::string_view status);
+// Branch name, empty on a detached HEAD. Nullopt when git did not run
+// cleanly.
+std::optional<std::string> git_current_branch(const std::filesystem::path& root,
+    std::chrono::seconds timeout = std::chrono::seconds { 15 });
 std::string normalize_git_branch(std::string_view branch);
 
 // Cheap fingerprint of the repository metadata that changes when the user

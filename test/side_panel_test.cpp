@@ -279,13 +279,14 @@ std::shared_ptr<imza::ApplicationState> repo_state(
 TEST_CASE("changed files widget omits the divider with only unstaged files")
 {
     if (!imza::test::git_available()) {
-        return;
+        SKIP_TEST("git is not on PATH");
     }
     const imza::test::TempDir scratch;
     seed_staged_and_unstaged(scratch.path);
-    const auto unstaged = imza::run_command("git -C "
-            + imza::shell_quote(scratch.path) + " restore --staged staged.txt",
-        std::chrono::seconds { 10 });
+    const auto unstaged
+        = imza::run_command("git -C " + imza::shell_quote(scratch.path.string())
+                + " restore --staged staged.txt",
+            std::chrono::seconds { 10 });
     REQUIRE(imza::command_ok(unstaged));
     auto state = repo_state(scratch.path);
     auto panel = imza::make_side_panel(
@@ -302,7 +303,7 @@ TEST_CASE("changed files widget omits the divider with only unstaged files")
 TEST_CASE("sidebar Commit button opens the commit dialog")
 {
     if (!imza::test::git_available()) {
-        return;
+        SKIP_TEST("git is not on PATH");
     }
     const imza::test::TempDir scratch;
     seed_staged_and_unstaged(scratch.path);
@@ -319,7 +320,7 @@ TEST_CASE("sidebar Commit button opens the commit dialog")
 TEST_CASE("sidebar bulk button stages all, then unstages all")
 {
     if (!imza::test::git_available()) {
-        return;
+        SKIP_TEST("git is not on PATH");
     }
     const imza::test::TempDir scratch;
     seed_staged_and_unstaged(scratch.path);

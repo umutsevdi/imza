@@ -214,9 +214,6 @@ namespace {
             return false;
         }
         const JsonValue root = parse_json(response);
-        const auto text_of   = [](const JsonValue* v) -> std::string {
-            return v != nullptr && v->is_string() ? v->as<std::string>() : "";
-        };
         const JsonValue* result
             = find_member(root, "AssumeRoleWithWebIdentityResponse");
         if (result == nullptr) {
@@ -236,11 +233,10 @@ namespace {
             }
             return false;
         }
-        out.access_key    = text_of(find_member(*creds, "AccessKeyId"));
-        out.secret_key    = text_of(find_member(*creds, "SecretAccessKey"));
-        out.session_token = text_of(find_member(*creds, "SessionToken"));
-        const std::string expiration
-            = text_of(find_member(*creds, "Expiration"));
+        out.access_key    = json_string_member(*creds, "AccessKeyId");
+        out.secret_key    = json_string_member(*creds, "SecretAccessKey");
+        out.session_token = json_string_member(*creds, "SessionToken");
+        const std::string expiration = json_string_member(*creds, "Expiration");
         // STS Expiration is ISO 8601 ("2026-01-01T00:00:00Z").
         std::tm tm { };
         if (out.access_key.empty() || out.secret_key.empty()
@@ -289,12 +285,9 @@ namespace {
             return false;
         }
         const JsonValue root = parse_json(response);
-        const auto text_of   = [](const JsonValue* v) -> std::string {
-            return v != nullptr && v->is_string() ? v->as<std::string>() : "";
-        };
-        out.access_key    = text_of(find_member(root, "AccessKeyId"));
-        out.secret_key    = text_of(find_member(root, "SecretAccessKey"));
-        out.session_token = text_of(find_member(root, "Token"));
+        out.access_key       = json_string_member(root, "AccessKeyId");
+        out.secret_key       = json_string_member(root, "SecretAccessKey");
+        out.session_token    = json_string_member(root, "Token");
         if (out.access_key.empty() || out.secret_key.empty()) {
             if (message != nullptr) {
                 *message = "Container credentials response missing keys.";
@@ -316,13 +309,7 @@ std::vector<std::string> sigv4_headers(const AwsCredentials& credentials,
     const ParsedUrl parsed = parse_url(url);
 
     // x-amz-date is "YYYYMMDDTHHMMSSZ"; the scope date is its date part.
-    const std::time_t now = static_cast<std::time_t>(now_unix());
-    std::tm utc { };
-#ifdef _WIN32
-    gmtime_s(&utc, &now);
-#else
-    gmtime_r(&now, &utc);
-#endif
+    const std::tm utc = utc_tm(static_cast<std::time_t>(now_unix()));
     char amz_date[20] { };
     std::strftime(amz_date, sizeof(amz_date), "%Y%m%dT%H%M%SZ", &utc);
     char date_stamp[9] { };

@@ -123,7 +123,6 @@ public:
     McpLoopbackListener& operator=(const McpLoopbackListener&) = delete;
 
     bool start();
-    bool valid() const;
     std::string redirect_uri() const; // http://127.0.0.1:<port>/callback
 
     struct Callback {

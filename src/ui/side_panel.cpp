@@ -77,64 +77,6 @@ public:
         , _navigate(std::move(navigate))
         , _rendered_empty(std::move(rendered_empty))
         , _restore_focus(std::move(restore_focus))
-        , _workspace_subscription(
-              _state->environment->subscribe_to_workspace_change(
-                  [] { animation::RequestAnimationFrame(); }))
-        , _system_subscription(_state->environment->subscribe_to_system_change(
-              [this, redraw = redraw_on_change(_state)] {
-                  _runtime_dirty = true;
-                  redraw();
-              }))
-        , _repository_subscription(
-              _state->environment->subscribe_to_repository_change(
-                  [this, redraw = redraw_on_change(_state)] {
-                      _runtime_dirty = true;
-                      redraw();
-                  }))
-        , _attachments_subscription(
-              _state->session->subscribe_to_attachments_change([this] {
-                  _attachments_dirty.store(true);
-                  _runtime_dirty = true;
-                  animation::RequestAnimationFrame();
-              }))
-        , _review_subscription(_state->review
-                  ? _state->review->subscribe_to_change(
-                        [] { animation::RequestAnimationFrame(); })
-                  : Signal<>::Subscription { })
-        , _skills_subscription(_state->session->subscribe_to_skills_change(
-              [this, redraw = redraw_on_change(_state)] {
-                  _runtime_dirty = true;
-                  redraw();
-              }))
-        , _permission_subscription(
-              _state->permissions->subscribe_to_grants_change(
-                  [this, redraw = redraw_on_change(_state)] {
-                      _runtime_dirty = true;
-                      redraw();
-                  }))
-        , _skip_subscription(_state->permissions->subscribe_to_skip_change(
-              [this, redraw = redraw_on_change(_state)] {
-                  _runtime_dirty = true;
-                  redraw();
-              }))
-        , _documents_subscription(
-              _state->session->subscribe_to_documents_change(
-                  redraw_on_change(_state)))
-        , _subagent_subscription(_state->subagents
-                  ? _state->subagents->subscribe_to_change(
-                        [this, redraw = redraw_on_change(_state)](
-                            const SubagentEvent&) {
-                            _subagent_links.clear();
-                            redraw();
-                        })
-                  : Signal<const SubagentEvent&>::Subscription { })
-        , _mcp_subscription(_state->mcp
-                  ? _state->mcp->subscribe_to_change(
-                        [this, redraw = redraw_on_change(_state)] {
-                            _runtime_dirty = true;
-                            redraw();
-                        })
-                  : Signal<>::Subscription { })
     {
         _links_container = Container::Vertical({ });
         Add(_links_container);
@@ -146,6 +88,67 @@ public:
         _links_container->Add(_stage_all_button);
         _links_container->Add(_commit_button);
         _links_container->Add(_push_button);
+
+        // Subscribe in the body after all members exist (some subscriptions
+        // replay synchronously when the environment is already ready).
+        _workspace_subscription
+            = _state->environment->subscribe_to_workspace_change(
+                [] { animation::RequestAnimationFrame(); });
+        _system_subscription = _state->environment->subscribe_to_system_change(
+            [this, redraw = redraw_on_change(_state)] {
+                _runtime_dirty = true;
+                redraw();
+            });
+        _repository_subscription
+            = _state->environment->subscribe_to_repository_change(
+                [this, redraw = redraw_on_change(_state)] {
+                    _runtime_dirty = true;
+                    redraw();
+                });
+        _attachments_subscription
+            = _state->session->subscribe_to_attachments_change([this] {
+                  _attachments_dirty.store(true);
+                  _runtime_dirty = true;
+                  animation::RequestAnimationFrame();
+              });
+        if (_state->review) {
+            _review_subscription = _state->review->subscribe_to_change(
+                [] { animation::RequestAnimationFrame(); });
+        }
+        _skills_subscription = _state->session->subscribe_to_skills_change(
+            [this, redraw = redraw_on_change(_state)] {
+                _runtime_dirty = true;
+                redraw();
+            });
+        _permission_subscription
+            = _state->permissions->subscribe_to_grants_change(
+                [this, redraw = redraw_on_change(_state)] {
+                    _runtime_dirty = true;
+                    redraw();
+                });
+        _skip_subscription = _state->permissions->subscribe_to_skip_change(
+            [this, redraw = redraw_on_change(_state)] {
+                _runtime_dirty = true;
+                redraw();
+            });
+        _documents_subscription
+            = _state->session->subscribe_to_documents_change(
+                redraw_on_change(_state));
+        if (_state->subagents) {
+            _subagent_subscription = _state->subagents->subscribe_to_change(
+                [this, redraw = redraw_on_change(_state)](
+                    const SubagentEvent&) {
+                    _subagents_dirty.store(true);
+                    redraw();
+                });
+        }
+        if (_state->mcp) {
+            _mcp_subscription = _state->mcp->subscribe_to_change(
+                [this, redraw = redraw_on_change(_state)] {
+                    _runtime_dirty = true;
+                    redraw();
+                });
+        }
     }
 
     Element OnRender() override
@@ -368,6 +371,11 @@ private:
     {
         const auto documents = _state->session->documents();
         if (documents->empty()) {
+            for (auto& [key, entry] : _document_links) {
+                if (entry.component != nullptr) {
+                    entry.component->Detach();
+                }
+            }
             _document_links.clear();
             return;
         }
@@ -386,6 +394,14 @@ private:
     // finished agent stays listed until the conversation is replaced.
     void _append_subagents(Elements& parts)
     {
+        if (_subagents_dirty.exchange(false)) {
+            for (auto& [key, entry] : _subagent_links) {
+                if (entry.component != nullptr) {
+                    entry.component->Detach();
+                }
+            }
+            _subagent_links.clear();
+        }
         const std::vector<SubagentTask> tasks = _state->subagents
             ? _state->subagents->tasks()
             : std::vector<SubagentTask> { };
@@ -759,20 +775,9 @@ private:
     WorkflowFn _workflow;
     WorkflowNavigateFn _navigate;
     std::shared_ptr<bool> _rendered_empty;
-    Signal<>::Subscription _workspace_subscription;
-    Signal<>::Subscription _system_subscription;
-    Signal<>::Subscription _repository_subscription;
     std::atomic<bool> _attachments_dirty { true };
     std::vector<std::string> _attachment_names;
-    Signal<>::Subscription _attachments_subscription;
-    Signal<>::Subscription _review_subscription;
-    Signal<>::Subscription _skills_subscription;
-    Signal<>::Subscription _permission_subscription;
-    Signal<>::Subscription _skip_subscription;
-    Signal<>::Subscription _documents_subscription;
-    Signal<const SubagentEvent&>::Subscription _subagent_subscription;
     Component _links_container;
-    Signal<>::Subscription _mcp_subscription;
     std::map<std::string, Link<ChangedFile>> _file_links;
     struct StageCheck {
         std::shared_ptr<bool> checked;
@@ -795,6 +800,7 @@ private:
         std::size_t id = 0;
         std::string label;
     };
+    std::atomic<bool> _subagents_dirty { false };
     std::map<std::size_t, Link<SubagentLink>> _subagent_links;
     std::map<std::string, Link<SubagentChat>> _subagent_chat_links;
     std::map<std::size_t, Link<std::string>> _comment_links;
@@ -804,6 +810,19 @@ private:
     std::vector<Component> _active_links;
     std::set<RuntimeRow> _expanded;
     ScrollView _scroll;
+    // Declared last so subscriptions disconnect before any state they touch
+    // is destroyed.
+    Signal<>::Subscription _workspace_subscription;
+    Signal<>::Subscription _system_subscription;
+    Signal<>::Subscription _repository_subscription;
+    Signal<>::Subscription _attachments_subscription;
+    Signal<>::Subscription _review_subscription;
+    Signal<>::Subscription _skills_subscription;
+    Signal<>::Subscription _permission_subscription;
+    Signal<>::Subscription _skip_subscription;
+    Signal<>::Subscription _documents_subscription;
+    Signal<const SubagentEvent&>::Subscription _subagent_subscription;
+    Signal<>::Subscription _mcp_subscription;
 };
 
 ftxui::Component make_side_panel(std::shared_ptr<ApplicationState> state,

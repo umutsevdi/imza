@@ -100,8 +100,8 @@ namespace {
                 return _render_pick();
             }
             _measure();
-            Elements rows { section_title("Delegation limit"),
-                _limit->Render(), separatorEmpty(), section_title("Models") };
+            Elements rows { section_title("Delegation limit"), _limit->Render(),
+                separatorEmpty(), section_title("Models") };
             for (const Component& role : _role_buttons) {
                 rows.push_back(role->Render());
             }
@@ -202,13 +202,16 @@ namespace {
             // lock): the value is read from the document it is handed.
             ButtonOption option;
             option.on_click = [this, delta] {
-                _error = save_preferences(*_state, [delta](Config& c) {
-                    const int next = std::clamp(
-                        c.capabilities.subagents + delta, 0, MAX_SUBAGENT_TASKS);
-                    const bool changed       = next != c.capabilities.subagents;
-                    c.capabilities.subagents = next;
-                    return changed;
-                })
+                _error = save_preferences(*_state,
+                             [delta](Config& c) {
+                                 const int next = std::clamp(
+                                     c.capabilities.subagents + delta, 0,
+                                     MAX_SUBAGENT_TASKS);
+                                 const bool changed
+                                     = next != c.capabilities.subagents;
+                                 c.capabilities.subagents = next;
+                                 return changed;
+                             })
                     ? ""
                     : "Could not save the configuration.";
             };
@@ -230,14 +233,15 @@ namespace {
             Component plus  = _step_button("+", +1);
             Component count = Renderer([this] {
                 return text(" "
-                    + std::to_string(_state->config->snapshot()
-                                         ->capabilities.subagents)
-                    + " ") | bold;
+                           + std::to_string(_state->config->snapshot()
+                                   ->capabilities.subagents)
+                           + " ")
+                    | bold;
             });
             Component group = Container::Horizontal({ minus, count, plus });
             return Renderer(group, [group] {
-                Element line = hbox({ text("  Subagents") | bold, filler(),
-                    group->Render() });
+                Element line = hbox(
+                    { text("  Subagents") | bold, filler(), group->Render() });
                 return vbox({ std::move(line),
                     hbox({ text("  "),
                         text("max tasks per delegation; applies at next start")
@@ -271,8 +275,8 @@ namespace {
             return hbox({ text("  " + role_name(role) + " Subagent") | bold,
                 text("  " + role_description(role)) | color(PANEL_FG_DIM),
                 filler(),
-                text(_role_model(role))
-                    | size(WIDTH, EQUAL, _model_w) | align_right,
+                text(_role_model(role)) | size(WIDTH, EQUAL, _model_w)
+                    | align_right,
                 text(fit(variant, _variant_w)) | dim });
         }
 
@@ -299,7 +303,8 @@ namespace {
                 for (int i = 0; i < static_cast<int>(_pick.visible.size());
                     ++i) {
                     const ModelRow& row
-                        = _pick.rows[_pick.visible[static_cast<std::size_t>(i)]];
+                        = _pick
+                              .rows[_pick.visible[static_cast<std::size_t>(i)]];
                     if (row.connection_id == found->second.provider
                         && row.model_id == found->second.model) {
                         _pick.selected = i;
@@ -338,7 +343,7 @@ namespace {
             int index = current == variants.end()
                 ? 2
                 : static_cast<int>(current - variants.begin());
-            index = std::clamp(
+            index     = std::clamp(
                 index + delta, 0, static_cast<int>(variants.size()) - 1);
             SubagentModelConfig next;
             if (found != config.subagents.end()) {
@@ -360,11 +365,10 @@ namespace {
             }
             Elements list;
             append_model_pick_rows(_pick, list);
-            keep_selection_visible(
-                _pick.view, _pick.selected, static_cast<int>(_pick.visible.size()));
+            keep_selection_visible(_pick.view, _pick.selected,
+                static_cast<int>(_pick.visible.size()));
             rows.push_back(scroll_viewport(vbox(std::move(list)), _pick.view)
-                | xflex
-                | size(HEIGHT, LESS_THAN, MODEL_PICK_MAX_ROWS));
+                | xflex | size(HEIGHT, LESS_THAN, MODEL_PICK_MAX_ROWS));
             return vbox(std::move(rows)) | xflex;
         }
 

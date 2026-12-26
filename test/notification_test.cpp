@@ -142,7 +142,7 @@ void seed_pushed_repo(
 TEST_CASE("pushing an up-to-date branch never claims a push")
 {
     if (!imza::test::git_available()) {
-        return;
+        SKIP_TEST("git is not on PATH");
     }
     imza::test::TempDir root;
     imza::test::TempDir origin;

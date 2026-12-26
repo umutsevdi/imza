@@ -325,6 +325,20 @@ TEST_CASE("imza.bg.wait with a timeout leaves the process running")
         != std::string::npos);
     // Well under the 5s the process would have slept.
     CHECK(elapsed < std::chrono::seconds(4));
+
+    // A finished process reports its total run time, even when queried
+    // again later rather than at the moment it exited.
+    const imza::ToolOutput timed = imza::test::run_lua(
+        "local h = imza.bg.shell([[" + imza::test::sleep_seconds(1)
+            + "]])\n"
+              "local s = imza.bg.wait(h.pid)\n"
+              "imza.sleep(1)\n"
+              "local again = imza.bg.wait(h.pid)\n"
+              "print(s.duration >= 0.5, s.duration < 10, "
+              "again.duration <= s.duration + 0.2)",
+        host);
+    REQUIRE(timed.kind == imza::ToolOutput::Kind::OUTPUT);
+    CHECK(timed.text.find("true    true    true") != std::string::npos);
 }
 
 TEST_CASE("imza.bg.wait and imza.bg.stop reject an unknown pid")

@@ -118,6 +118,9 @@ public:
     std::vector<ConnectionView> connections() const;
     ModelList models_for(std::string_view connection_id) const;
     std::vector<std::pair<std::string, std::string>> provider_options() const;
+    // Environment variable a provider still needs before it can route;
+    // empty when its endpoint is resolvable.
+    std::string missing_endpoint_variable(std::string_view provider_id) const;
     std::optional<ProviderSelection> active_selection() const;
     std::optional<ProviderSelection> subagent_selection(
         SubagentRole role) const;

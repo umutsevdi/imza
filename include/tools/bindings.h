@@ -138,14 +138,16 @@ GateOutcome authorize_shell(lua_State* L, const ShellRequest& request);
 // One parsed and authorized shell request, shared by imza.shell and
 // imza.bg.shell: both take (command, timeout, workspace, env), reject
 // chained commands, and go through the same permission gate. Only the
-// execution tail differs (blocking run vs detached spawn). Returns 0 and
-// fills `out` on success; otherwise raises the binding error and returns
-// the Lua return count.
+// execution tail differs (blocking run vs detached spawn). Set `out.stdin`
+// before calling when the binding takes a payload. Returns 0 and fills
+// `out` on success; otherwise raises the binding error and returns the Lua
+// return count.
 struct ShellRequestArgs {
     std::string command;
     long timeout = 0;
     std::string workspace;
     std::map<std::string, std::string> env;
+    std::string stdin;
     // The gate's canonicalized request; execute against this, never the
     // raw script arguments.
     std::string run_dir;

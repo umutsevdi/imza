@@ -5,7 +5,7 @@
 #include "network/network.h"
 #include "platform/config.h"
 #include "providers/catalog.h"
-#include "test_platform.h"
+#include "test_fs.h"
 
 #include <filesystem>
 #include <fstream>
@@ -168,12 +168,11 @@ TEST_CASE("verify_route fails closed without a model or endpoint")
 
 namespace {
 
-// Writes a fake IRSA web-identity token file and returns its path.
-std::string write_token_file(const std::string& token)
+// Writes a fake IRSA web-identity token file under `dir` and returns
+// its path.
+std::string write_token_file(
+    const std::filesystem::path& dir, const std::string& token)
 {
-    const std::filesystem::path dir
-        = std::filesystem::temp_directory_path() / "imza-sts-test";
-    std::filesystem::create_directories(dir);
     const std::filesystem::path file = dir / "token";
     std::ofstream out(file);
     out << token;
@@ -184,10 +183,10 @@ std::string write_token_file(const std::string& token)
 
 TEST_CASE("resolve_aws_credentials prefers static env keys")
 {
-    imza::test::set_env("AWS_ACCESS_KEY_ID", "AKIDSTATIC");
-    imza::test::set_env("AWS_SECRET_ACCESS_KEY", "static-secret");
-    imza::test::unset_env("AWS_WEB_IDENTITY_TOKEN_FILE");
-    imza::test::unset_env("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI");
+    const imza::test::ScopedEnv access("AWS_ACCESS_KEY_ID", "AKIDSTATIC");
+    const imza::test::ScopedEnv secret("AWS_SECRET_ACCESS_KEY", "static-secret");
+    const imza::test::ScopedEnv no_web_identity("AWS_WEB_IDENTITY_TOKEN_FILE", "");
+    const imza::test::ScopedEnv no_container("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "");
     imza::invalidate_aws_credentials();
 
     imza::AwsCredentials credentials;
@@ -197,16 +196,14 @@ TEST_CASE("resolve_aws_credentials prefers static env keys")
     CHECK(credentials.access_key == "AKIDSTATIC");
     CHECK(credentials.secret_key == "static-secret");
     imza::invalidate_aws_credentials();
-    imza::test::unset_env("AWS_ACCESS_KEY_ID");
-    imza::test::unset_env("AWS_SECRET_ACCESS_KEY");
 }
 
 TEST_CASE("resolve_aws_credentials fails closed with no ambient source")
 {
-    imza::test::unset_env("AWS_ACCESS_KEY_ID");
-    imza::test::unset_env("AWS_SECRET_ACCESS_KEY");
-    imza::test::unset_env("AWS_WEB_IDENTITY_TOKEN_FILE");
-    imza::test::unset_env("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI");
+    const imza::test::ScopedEnv no_access("AWS_ACCESS_KEY_ID", "");
+    const imza::test::ScopedEnv no_secret("AWS_SECRET_ACCESS_KEY", "");
+    const imza::test::ScopedEnv no_web_identity("AWS_WEB_IDENTITY_TOKEN_FILE", "");
+    const imza::test::ScopedEnv no_container("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "");
     imza::invalidate_aws_credentials();
 
     imza::AwsCredentials credentials;
@@ -239,12 +236,15 @@ TEST_CASE("IRSA exchange resolves credentials and caches until expiry")
             fd, "HTTP/1.1 200 OK", { "Content-Type: application/json" }, body);
     };
 
-    const std::string token_file = write_token_file("fake-jwt-token");
-    imza::test::set_env("AWS_WEB_IDENTITY_TOKEN_FILE", token_file);
-    imza::test::set_env("AWS_ROLE_ARN", "arn:aws:iam::1234:role/agents");
-    imza::test::unset_env("AWS_ACCESS_KEY_ID");
-    imza::test::unset_env("AWS_SECRET_ACCESS_KEY");
-    imza::test::set_env("IMZA_TEST_STS_URL", sts.base_url() + "/");
+    const imza::test::TempDir token_dir;
+    const std::string token_file = write_token_file(token_dir.path, "fake-jwt-token");
+    const imza::test::ScopedEnv web_identity(
+        "AWS_WEB_IDENTITY_TOKEN_FILE", token_file);
+    const imza::test::ScopedEnv role_arn(
+        "AWS_ROLE_ARN", "arn:aws:iam::1234:role/agents");
+    const imza::test::ScopedEnv no_access("AWS_ACCESS_KEY_ID", "");
+    const imza::test::ScopedEnv no_secret("AWS_SECRET_ACCESS_KEY", "");
+    const imza::test::ScopedEnv sts_url("IMZA_TEST_STS_URL", sts.base_url() + "/");
     imza::invalidate_aws_credentials();
 
     imza::AwsCredentials credentials;
@@ -264,11 +264,6 @@ TEST_CASE("IRSA exchange resolves credentials and caches until expiry")
     CHECK(exchanges == 1);
 
     imza::invalidate_aws_credentials();
-    imza::test::unset_env("IMZA_TEST_STS_URL");
-    imza::test::unset_env("AWS_WEB_IDENTITY_TOKEN_FILE");
-    imza::test::unset_env("AWS_ROLE_ARN");
-    std::filesystem::remove_all(
-        std::filesystem::path(token_file).parent_path());
 }
 
 TEST_CASE("expired STS credentials trigger a re-exchange")
@@ -288,12 +283,15 @@ TEST_CASE("expired STS credentials trigger a re-exchange")
             fd, "HTTP/1.1 200 OK", { "Content-Type: application/json" }, body);
     };
 
-    const std::string token_file = write_token_file("jwt");
-    imza::test::set_env("AWS_WEB_IDENTITY_TOKEN_FILE", token_file);
-    imza::test::set_env("AWS_ROLE_ARN", "arn:aws:iam::1234:role/agents");
-    imza::test::unset_env("AWS_ACCESS_KEY_ID");
-    imza::test::unset_env("AWS_SECRET_ACCESS_KEY");
-    imza::test::set_env("IMZA_TEST_STS_URL", sts.base_url() + "/");
+    const imza::test::TempDir token_dir;
+    const std::string token_file = write_token_file(token_dir.path, "jwt");
+    const imza::test::ScopedEnv web_identity(
+        "AWS_WEB_IDENTITY_TOKEN_FILE", token_file);
+    const imza::test::ScopedEnv role_arn(
+        "AWS_ROLE_ARN", "arn:aws:iam::1234:role/agents");
+    const imza::test::ScopedEnv no_access("AWS_ACCESS_KEY_ID", "");
+    const imza::test::ScopedEnv no_secret("AWS_SECRET_ACCESS_KEY", "");
+    const imza::test::ScopedEnv sts_url("IMZA_TEST_STS_URL", sts.base_url() + "/");
     imza::invalidate_aws_credentials();
 
     imza::AwsCredentials credentials;
@@ -307,11 +305,6 @@ TEST_CASE("expired STS credentials trigger a re-exchange")
     CHECK(exchanges == 2);
 
     imza::invalidate_aws_credentials();
-    imza::test::unset_env("IMZA_TEST_STS_URL");
-    imza::test::unset_env("AWS_WEB_IDENTITY_TOKEN_FILE");
-    imza::test::unset_env("AWS_ROLE_ARN");
-    std::filesystem::remove_all(
-        std::filesystem::path(token_file).parent_path());
 }
 
 TEST_CASE("keyless bedrock routes carry AWS_SIGV4; keyed ones stay bearer")

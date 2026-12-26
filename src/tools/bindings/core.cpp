@@ -269,6 +269,9 @@ namespace {
     int binding_shell(lua_State* L)
     {
         ShellRequestArgs args;
+        // Read stdin before the gate: it is authorized and shown with the
+        // command, then executed from the authorized request.
+        args.stdin = opt_string(L, 5).value_or(std::string { });
         if (const int failed = resolve_shell_request(L, "shell",
                 "compose results in Lua instead of chaining with && || ; |", 10,
                 MAX_SCRIPT_SECONDS, args);
@@ -277,17 +280,18 @@ namespace {
         }
         const std::string& command = args.command;
         const long timeout         = args.timeout;
-        const std::string stdin_data
-            = opt_string(L, 5).value_or(std::string { });
 
         // The command blocks the VM in a C call, during which the
         // instruction hook cannot fire; credit the elapsed wall clock back
         // to the compute budget so a long command does not kill the script.
         const auto started = std::chrono::steady_clock::now();
         CommandResult r    = run_command(command, std::chrono::seconds(timeout),
-            fs::path(args.run_dir), stdin_data, StderrCapture::MERGE,
+            fs::path(args.run_dir), args.stdin, StderrCapture::MERGE,
             args.run_env);
-        credit_deadline(*run_of(L), std::chrono::steady_clock::now() - started);
+        const auto finished = std::chrono::steady_clock::now();
+        const double duration
+            = std::chrono::duration<double>(finished - started).count();
+        credit_deadline(*run_of(L), finished - started);
 
         const char* status = r.timed_out      ? "TIMEOUT"
             : (r.spawned && r.exit_code == 0) ? "OK"
@@ -296,13 +300,15 @@ namespace {
         const std::string output = r.spawned
             ? truncate_marked(std::move(r.output), MAX_OUTPUT_BYTES)
             : std::string { };
-        lua_createtable(L, 0, 3);
+        lua_createtable(L, 0, 4);
         lua_pushlstring(L, output.data(), output.size());
         lua_setfield(L, -2, "output");
         lua_pushinteger(L, r.timed_out || !r.spawned ? -1 : r.exit_code);
         lua_setfield(L, -2, "code");
         lua_pushstring(L, status);
         lua_setfield(L, -2, "status");
+        lua_pushnumber(L, duration);
+        lua_setfield(L, -2, "duration");
         return 1;
     }
 
@@ -408,7 +414,9 @@ Throws on bad arguments, chains or pipelines (compose results in Lua instead), a
 `workspace` is the directory the command runs in. `env` maps variable
 names to values, merged over the inherited environment. `stdin` is written
 to the command's standard input before it is closed, so a filter or a
-program that reads one line can be driven without a pipe.)desc",
+program that reads one line can be driven without a pipe; it is shown in
+the approval dialog alongside the command. `duration` is the command's
+wall-clock time in seconds.)desc",
             LuaCapability::SHELL,
             "shell: shell access is disabled for this run",
         },
@@ -425,7 +433,7 @@ const LuaModule& core_module()
         "free_text?: bool }",
         "AskAnswer = { question: string, answer: string }",
         "ShellResult = { output: string, code: integer, "
-        "status: 'OK' | 'ERROR' | 'TIMEOUT' }",
+        "status: 'OK' | 'ERROR' | 'TIMEOUT', duration: number }",
     };
     static constexpr LuaModule MODULE { true, "", "", types, BINDINGS };
     return MODULE;

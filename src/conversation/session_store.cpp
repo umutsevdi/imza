@@ -97,12 +97,6 @@ void SessionStore::deactivate()
     _active_session_path.clear();
 }
 
-std::filesystem::path SessionStore::_active_path() const
-{
-    std::lock_guard<std::mutex> lock_guard(_mutex);
-    return _active_session_path;
-}
-
 bool SessionStore::trim(std::chrono::days age)
 {
     if (age <= std::chrono::days { 0 }) {

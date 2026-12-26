@@ -247,14 +247,7 @@ namespace {
             , _session(_state->session)
         {
             _tab_names = { "Session", "Total" };
-            // Rendered directly, so no parent decides focus; style without
-            // the inverted focus state (same as the Settings tabs).
-            MenuOption tab_option = MenuOption::HorizontalAnimated();
-            tab_option.entries_option.transform = [](const EntryState& state) {
-                Element e = text(state.label);
-                return state.active ? e | bold : e | dim;
-            };
-            _tabs = Menu(&_tab_names, &_tab, std::move(tab_option));
+            _tabs = make_tab_bar(&_tab_names, &_tab, [this] { _scroll = { }; });
         }
 
         Element OnRender() override
@@ -283,6 +276,9 @@ namespace {
             if (event == Event::Tab || event == Event::TabReverse) {
                 _tab    = _tab == 0 ? 1 : 0;
                 _scroll = { };
+                return true;
+            }
+            if (event.is_mouse() && _tabs->OnEvent(event)) {
                 return true;
             }
             return scroll_viewport_event(_scroll, event);

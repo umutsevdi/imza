@@ -188,6 +188,12 @@ TEST_CASE("catalog_base uses only the catalog URL")
     explicit_api.api = "https://openrouter.ai/api/v1/";
     explicit_api.npm = "@ai-sdk/openai-compatible";
     CHECK(imza::catalog_base(explicit_api) == "https://openrouter.ai/api/v1");
+
+    imza::CachedProvider templated;
+    templated.api = "https://${IMZA_TEST_TEMPLATE_HOST}/v1";
+    std::string missing;
+    CHECK(imza::catalog_base(templated, { }, &missing).empty());
+    CHECK(missing == "IMZA_TEST_TEMPLATE_HOST");
 }
 
 TEST_CASE("resolve_route covers connection and dialect scenarios")
@@ -271,6 +277,16 @@ TEST_CASE("resolve_route covers connection and dialect scenarios")
             imza::ApiStandard::OPENAI_RESPONSES,
             "http://localhost:1234/v1/responses", "http://localhost:1234/v1",
             imza::ApiStandard::OPENAI_RESPONSES, imza::AuthType::BEARER },
+        RouteCase { "custom endpoint with trailing slash", "custom",
+            "http://localhost:1234/v1/ ", "", "", imza::ApiStandard::OPENAI,
+            "http://localhost:1234/v1/chat/completions",
+            "http://localhost:1234/v1", imza::ApiStandard::OPENAI,
+            imza::AuthType::NONE },
+        RouteCase { "custom endpoint given as a bare base", "custom",
+            "http://localhost:1234/v1", "", "", imza::ApiStandard::OPENAI,
+            "http://localhost:1234/v1/chat/completions",
+            "http://localhost:1234/v1", imza::ApiStandard::OPENAI,
+            imza::AuthType::NONE },
         RouteCase { "unknown provider", "ghost", "", "", "",
             imza::ApiStandard::OPENAI, "", "", imza::ApiStandard::OPENAI,
             imza::AuthType::BEARER },
@@ -393,11 +409,28 @@ TEST_CASE("resolve_route stamps the OpenCode session id")
 
 namespace {
 
-imza::Route derived_route(std::string_view id, std::string_view api = { })
+// The URL models.dev publishes today for the four tenancy-backed providers;
+// empty where it publishes none and the built-in rule must supply one.
+constexpr std::string_view published_api(std::string_view id)
+{
+    if (id == "databricks") {
+        return "https://${DATABRICKS_HOST}/ai-gateway/mlflow/v1";
+    }
+    if (id == "cloudflare-workers-ai") {
+        return "https://api.cloudflare.com/client/v4/accounts/"
+               "${CLOUDFLARE_ACCOUNT_ID}/ai/v1";
+    }
+    return { };
+}
+
+imza::Route derived_route(
+    std::string_view id, std::string_view api = { }, bool with_published = true)
 {
     imza::Catalog catalog;
     imza::CachedProvider provider;
-    provider.api                       = std::string(api);
+    provider.api                       = api.empty() && with_published
+        ? std::string(published_api(id))
+        : std::string(api);
     provider.npm                       = "@ai-sdk/openai-compatible";
     catalog.providers[std::string(id)] = provider;
 
@@ -424,39 +457,66 @@ TEST_CASE("derived endpoints build their base from the environment")
         std::pair { "azure",
             "https://my-resource.openai.azure.com/openai/v1"
             "/chat/completions" },
-        std::pair { "cloudflare-workers-ai",
-            "https://api.cloudflare.com/client/v4/accounts/acct123/ai/v1"
-            "/chat/completions" },
         std::pair { "amazon-bedrock",
             "https://bedrock-runtime.eu-west-1.amazonaws.com/openai/v1"
             "/chat/completions" },
     };
     for (const auto& [id, endpoint] : cases) {
         CAPTURE(id);
-        const imza::Route route = derived_route(id);
+        const imza::Route route = derived_route(id, { }, false);
         CHECK(route.error == imza::Status::OK);
         CHECK(route.endpoint == endpoint);
         CHECK(route.auth == imza::AuthType::BEARER);
     }
 
-    // A stored ${VAR} template never reaches the transport.
-    CHECK(derived_route(
-              "databricks", "https://${DATABRICKS_HOST}/ai-gateway/mlflow/v1")
-              .endpoint
-        == "https://dbc-123.cloud.databricks.com/serving-endpoints"
+    // A published template resolves ahead of the built-in rule.
+    CHECK(derived_route("databricks").endpoint
+        == "https://dbc-123.cloud.databricks.com/ai-gateway/mlflow/v1"
            "/chat/completions");
+    CHECK(derived_route("cloudflare-workers-ai").endpoint
+        == "https://api.cloudflare.com/client/v4/accounts/acct123/ai/v1"
+           "/chat/completions");
+}
+
+TEST_CASE("a templated URL honours defaults and a scheme on its host")
+{
+    imza::test::ScopedEnv host(
+        "DATABRICKS_HOST", "https://dbc-123.cloud.databricks.com/");
+    CHECK(derived_route("databricks").endpoint
+        == "https://dbc-123.cloud.databricks.com/ai-gateway/mlflow/v1"
+           "/chat/completions");
+
+    const imza::test::ScopedEnv no_template("IMZA_TEST_TEMPLATE_HOST", "");
+    CHECK(derived_route("databricks",
+              "https://${IMZA_TEST_TEMPLATE_HOST:-fallback.example}/v1", false)
+              .endpoint
+        == "https://fallback.example/v1/chat/completions");
 }
 
 TEST_CASE("a derived endpoint without its variable fails closed")
 {
-    imza::test::unset_env("DATABRICKS_HOST");
-    const imza::Route route = derived_route("databricks");
-    CHECK(route.endpoint.empty());
-    CHECK(route.error == imza::Status::CONFIG_ERROR);
-    CHECK(route.error_message.find("DATABRICKS_HOST") != std::string::npos);
+    const imza::test::ScopedEnv no_databricks("DATABRICKS_HOST", "");
+    const imza::test::ScopedEnv no_cloudflare("CLOUDFLARE_ACCOUNT_ID", "");
+    const std::array missing {
+        std::pair { "databricks", "DATABRICKS_HOST" },
+        std::pair { "cloudflare-workers-ai", "CLOUDFLARE_ACCOUNT_ID" },
+    };
+    for (const auto& [id, variable] : missing) {
+        CAPTURE(id);
+        const imza::Route route = derived_route(id);
+        CHECK(route.endpoint.empty());
+        CHECK(route.error == imza::Status::CONFIG_ERROR);
+        CHECK(route.error_message.find(variable) != std::string::npos);
+    }
+
+    const imza::test::ScopedEnv no_azure("AZURE_RESOURCE_NAME", "");
+    const imza::Route azure = derived_route("azure");
+    CHECK(azure.endpoint.empty());
+    CHECK(azure.error == imza::Status::CONFIG_ERROR);
+    CHECK(azure.error_message.find("AZURE_RESOURCE_NAME") != std::string::npos);
 
     // Bedrock's region has a documented default, so it is never missing.
-    imza::test::unset_env("AWS_REGION");
+    const imza::test::ScopedEnv no_region("AWS_REGION", "");
     CHECK(derived_route("amazon-bedrock").endpoint
         == "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1"
            "/chat/completions");

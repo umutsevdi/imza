@@ -2,9 +2,6 @@
 
 #include "platform/config.h"
 
-#include <algorithm>
-#include <numeric>
-
 namespace imza::acp {
 
 namespace {
@@ -13,15 +10,6 @@ namespace {
     constexpr std::string_view ALLOW_ALWAYS  = "allow_always";
     constexpr std::string_view REJECT_ONCE   = "reject_once";
     constexpr std::string_view REJECT_ALWAYS = "reject_always";
-
-    std::string string_member(const JsonValue& object, std::string_view key)
-    {
-        const JsonValue* value = find_member(object, key);
-        if (value == nullptr || !value->is_string()) {
-            return { };
-        }
-        return value->get<std::string>();
-    }
 
 } // namespace
 
@@ -73,7 +61,7 @@ InitializeRequest InitializeRequest::parse(const JsonValue& params)
     }
     if (const JsonValue* info = find_member(params, "clientInfo");
         info != nullptr && info->is_object()) {
-        out.client_name = string_member(*info, "name");
+        out.client_name = json_string_member(*info, "name");
     }
     return out;
 }
@@ -136,37 +124,37 @@ std::string_view stop_reason_name(StopReason reason)
 PromptRequest PromptRequest::parse(const JsonValue& params)
 {
     PromptRequest out;
-    out.session_id          = string_member(params, "sessionId");
+    out.session_id          = json_string_member(params, "sessionId");
     const JsonValue* prompt = find_member(params, "prompt");
     if (prompt == nullptr || !prompt->is_array()) {
         return out;
     }
     for (const JsonValue& block : prompt->get<JsonValue::array_t>()) {
         PromptContent content;
-        const std::string kind = string_member(block, "type");
+        const std::string kind = json_string_member(block, "type");
         if (kind.empty() || kind == "text") {
             content.kind = PromptContent::Kind::TEXT;
-            content.text = string_member(block, "text");
+            content.text = json_string_member(block, "text");
         } else if (kind == "image") {
             content.kind       = PromptContent::Kind::IMAGE;
-            content.data       = string_member(block, "data");
-            content.media_type = string_member(block, "mimeType");
+            content.data       = json_string_member(block, "data");
+            content.media_type = json_string_member(block, "mimeType");
         } else if (kind == "resource") {
             // Text resources carry their content in text; blob resources
             // in data. The uri names the source either way.
             content.kind = PromptContent::Kind::RESOURCE;
-            content.uri  = string_member(block, "uri");
+            content.uri  = json_string_member(block, "uri");
             if (const JsonValue* resource = find_member(block, "resource");
                 resource != nullptr && resource->is_object()) {
-                content.uri        = string_member(*resource, "uri");
-                content.text       = string_member(*resource, "text");
-                content.data       = string_member(*resource, "blob");
-                content.media_type = string_member(*resource, "mimeType");
+                content.uri        = json_string_member(*resource, "uri");
+                content.text       = json_string_member(*resource, "text");
+                content.data       = json_string_member(*resource, "blob");
+                content.media_type = json_string_member(*resource, "mimeType");
             }
         } else if (kind == "resource_link") {
             content.kind = PromptContent::Kind::RESOURCE_LINK;
-            content.uri  = string_member(block, "uri");
-            content.name = string_member(block, "name");
+            content.uri  = json_string_member(block, "uri");
+            content.name = json_string_member(block, "name");
         } else {
             content.kind = PromptContent::Kind::OTHER;
         }
@@ -263,7 +251,7 @@ std::string permission_outcome_kind(const JsonValue& result)
         || kind->get<std::string>() != "selected") {
         return "";
     }
-    const std::string option = string_member(*outcome, "optionId");
+    const std::string option = json_string_member(*outcome, "optionId");
     if (option == "allow-once" || option == ALLOW_ONCE) {
         return std::string(ALLOW_ONCE);
     }

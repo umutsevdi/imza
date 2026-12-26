@@ -35,15 +35,19 @@ void seed_test_catalog()
 }
 
 // Redirects OpenCode's roots at a scratch directory: the config dir
-// through OPENCODE_CONFIG_DIR, the data dir through XDG_DATA_HOME.
+// through OPENCODE_CONFIG_DIR, the data dir through XDG_DATA_HOME. PATH is
+// emptied as well: an import spawns `opencode auth export`, and a developer
+// with the binary installed must not have their real credentials imported.
 class OpenCodeRoots {
 public:
     explicit OpenCodeRoots(const TempDir& dir)
         : _config("OPENCODE_CONFIG_DIR", dir.file("oc-config").string())
         , _data("XDG_DATA_HOME", dir.file("oc-data-home").string())
+        , _no_opencode("PATH", dir.file("empty-bin").string())
     {
         std::filesystem::create_directories(config_dir());
         std::filesystem::create_directories(data_dir());
+        std::filesystem::create_directories(dir.file("empty-bin"));
         seed_test_catalog();
     }
 
@@ -58,6 +62,7 @@ private:
     imza::test::IsolatedDataHome _data_home;
     imza::test::ScopedEnv _config;
     imza::test::ScopedEnv _data;
+    imza::test::ScopedEnv _no_opencode;
 };
 
 // Redirects Codex CLI's home at a scratch directory through CODEX_HOME.
@@ -313,10 +318,8 @@ TEST_CASE("a missing opencode binary falls back to auth.json and says so")
     OpenCodeRoots roots(dir);
     imza::test::write_file(roots.data_dir() / "auth.json",
         R"({"anthropic":{"type":"api","key":"sk-modal"}})");
-    // An empty PATH makes the lookup fail on every host, so the outcome
-    // does not depend on whether opencode is installed.
-    std::filesystem::create_directories(dir.file("empty-bin"));
-    imza::test::ScopedEnv no_path("PATH", dir.file("empty-bin").string());
+    // OpenCodeRoots empties PATH, so the export fails on every host and
+    // the legacy auth.json is the only source.
     auto state = imza::test::make_test_state();
     imza::enqueue_user_modal(*state, opencode_modal());
     ftxui::Component modal = imza::make_modal(state);

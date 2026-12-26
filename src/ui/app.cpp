@@ -17,6 +17,7 @@
 #include <ftxui/screen/terminal.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <iostream>
 #include <print>
@@ -324,8 +325,11 @@ namespace {
             // Flows can flip the session mode directly (/make-skill seeds
             // a Build turn); follow so the tabs and status line agree.
             _mode_subscription = _state->session->subscribe_to_mode_change(
-                [this] {
-                    _state->post([this] {
+                [this, alive = _alive] {
+                    _state->post([this, alive] {
+                        if (!alive->load()) {
+                            return;
+                        }
                         const Session::Mode mode  = _state->session->mode();
                         const WorkflowPhase phase = mode == Session::Mode::PLAN
                             ? WorkflowPhase::PLAN
@@ -343,11 +347,8 @@ namespace {
             _attach_chat();
             _review_available_cached = _review_available();
             _rebuild_tab_names();
-            _tabs = CatchEvent(
-                Menu(&_tab_names, &_selected, MenuOption::HorizontalAnimated()),
-                [](const Event& event) {
-                    return event == Event::Tab || event == Event::TabReverse;
-                });
+            _tabs         = make_tab_bar(&_tab_names, &_selected,
+                [this] { _set_phase(static_cast<WorkflowPhase>(_selected)); });
             _tabs_content = Container::Tab(
                 { _plan_tab, _build_tab, _review }, &_selected);
             Add(Container::Stacked({
@@ -358,6 +359,8 @@ namespace {
             }));
             _chat->TakeFocus();
         }
+
+        ~Repl() override { _alive->store(false); }
 
         Element OnRender() override
         {
@@ -373,7 +376,7 @@ namespace {
             Element status    = _status_line->Render();
 
             const std::string title = _state->session->title();
-            Element title_p = paragraph(title.empty() ? "New Session" : title)
+            Element title_p = paragraphAlignRight(title.empty() ? "" : title)
                 | bold | color(PANEL_FG);
             const bool narrow       = _layout.kind == LayoutCtx::Kind::NARROW;
             const bool side_by_side = _state->sidechat_open && !narrow
@@ -397,7 +400,7 @@ namespace {
                         | yflex;
                 }
                 Element main_panel
-                    = vbox({ hbox({ text(" "), title_p | xflex, tab }),
+                    = vbox({ hbox({ text(" "), tab, title_p | xflex }),
                           std::move(content) })
                     | xflex | yflex;
                 Element body = side_empty
@@ -409,7 +412,7 @@ namespace {
                     | flex;
             } else {
                 Element content = std::move(right_col) | xflex | yflex;
-                Elements rows { hbox({ title_p | xflex, tab }) };
+                Elements rows { hbox({ tab, title_p | xflex }) };
                 if (!side_empty) {
                     rows.push_back(std::move(side));
                 }
@@ -549,11 +552,7 @@ namespace {
                     && _main_pane_box.Contain(m.x, m.y)) {
                     _focus_main();
                 }
-                const int previous = _selected;
                 if (_tabs->OnEvent(event)) {
-                    if (_selected != previous) {
-                        _set_phase(static_cast<WorkflowPhase>(_selected));
-                    }
                     return true;
                 }
                 if (_side->OnEvent(event)) {
@@ -698,6 +697,8 @@ namespace {
         }
 
         std::shared_ptr<ApplicationState> _state;
+        std::shared_ptr<std::atomic<bool>> _alive
+            = std::make_shared<std::atomic<bool>>(true);
         SelectionCopier _selection;
         ftxui::Component _sidechat;
         SidechatStatus _sidechat_status;
@@ -712,11 +713,6 @@ namespace {
         ChatHints _chat_hints;
         Component _tabs_content;
         Component _tabs;
-        Signal<>::Subscription _workspace_subscription;
-        Signal<>::Subscription _system_subscription;
-        Signal<>::Subscription _title_subscription;
-        Signal<>::Subscription _mode_subscription;
-        Signal<>::Subscription _notification_subscription;
         std::map<std::size_t, ftxui::Box> _notification_boxes;
         LayoutCtx _layout = layout_context(0);
         WorkflowPhase _phase { WorkflowPhase::PLAN };
@@ -726,6 +722,13 @@ namespace {
         ftxui::Box _main_pane_box { };
         ftxui::Box _modal_box { };
         bool _modal_was_open = false;
+        // Declared last so subscriptions disconnect before any state they
+        // touch is destroyed.
+        Signal<>::Subscription _workspace_subscription;
+        Signal<>::Subscription _system_subscription;
+        Signal<>::Subscription _title_subscription;
+        Signal<>::Subscription _mode_subscription;
+        Signal<>::Subscription _notification_subscription;
     };
 
     // The import wizard belongs to a fresh install: no config document yet,

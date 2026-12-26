@@ -99,6 +99,19 @@ TEST_CASE("adjacent edits merge into one hunk")
     CHECK(skips == 1);
 }
 
+TEST_CASE("a gap of exactly 2*context lines merges without a skip row")
+{
+    std::vector<std::string> old_lines;
+    std::vector<std::string> new_lines;
+    for (int i = 1; i <= 12; ++i) {
+        const std::string line = "line " + std::to_string(i);
+        old_lines.push_back(line);
+        new_lines.push_back(i == 2 || i == 9 ? "x" : line);
+    }
+    CHECK(kinds_of(imza::make_diff_view("a.txt", old_lines, new_lines))
+        == "S-+SSSSSS-+SSS");
+}
+
 TEST_CASE("moved block anchors on its unique lines")
 {
     const imza::DiffView diff

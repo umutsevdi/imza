@@ -102,22 +102,23 @@ int run_update_display()
     std::atomic_bool done { false };
     std::mutex stage_mutex;
     std::string stage = "Checking for the latest imza release...";
-    int frame         = 0;
+    std::atomic<int> frame { 0 };
 
     ftxui::ScreenInteractive screen
         = ftxui::ScreenInteractive::FullscreenAlternateScreen();
     auto component = ftxui::Make<UpdateScreen>(
         done,
         [&screen, &frame] {
-            ++frame;
+            frame.fetch_add(1, std::memory_order_relaxed);
             screen.PostEvent(ftxui::Event::Custom);
         },
         [&stage_mutex, &stage, &frame]() -> ftxui::Element {
             std::lock_guard lock(stage_mutex);
             return ftxui::vbox(
                 { ftxui::text("imza update") | ftxui::bold, ftxui::text(""),
-                    ftxui::hbox({ dim_spinner(frame), ftxui::text(" "),
-                        ftxui::text(stage) }) });
+                    ftxui::hbox(
+                        { dim_spinner(frame.load(std::memory_order_relaxed)),
+                            ftxui::text(" "), ftxui::text(stage) }) });
         });
 
     // sudo reads its password from the terminal, which the spinner's

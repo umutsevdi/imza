@@ -28,13 +28,6 @@ namespace {
         return find_member(value, key);
     }
 
-    std::string str(const JsonValue& value, std::string_view key)
-    {
-        const JsonValue* found = member(value, key);
-        return found != nullptr && found->is_string() ? found->as<std::string>()
-                                                      : std::string { };
-    }
-
     // json_t::as<bool>() resolves to the numeric overload and throws on a
     // boolean; get_boolean() is the type-correct accessor.
     bool flag(const JsonValue& value, std::string_view key, bool fallback)
@@ -207,34 +200,26 @@ namespace {
         std::int64_t expires = 0;
     };
 
-    std::string strip_slash(std::string id)
-    {
-        while (!id.empty() && id.back() == '/') {
-            id.pop_back();
-        }
-        return id;
-    }
-
     // Both of OpenCode's credential stores: the legacy auth.json (a map of
     // provider id to {type: api|wellknown|oauth}) and the `auth export`
     // dump (an array of {integrationID, active, value}). Later entries win.
     void read_credential(const JsonValue& entry, Credential& out)
     {
-        const std::string type = str(entry, "type");
+        const std::string type = json_string_member(entry, "type");
         if (type == "oauth") {
             out.kind                 = Credential::Kind::OAUTH;
-            out.key                  = str(entry, "access");
-            out.refresh              = str(entry, "refresh");
+            out.key                  = json_string_member(entry, "access");
+            out.refresh              = json_string_member(entry, "refresh");
             const JsonValue* expires = member(entry, "expires");
             out.expires = expires != nullptr && expires->is_number()
                 ? static_cast<std::int64_t>(expires->as<double>())
                 : 0;
         } else if (type == "api" || type == "key") {
             out.kind = Credential::Kind::KEY;
-            out.key  = str(entry, "key");
+            out.key  = json_string_member(entry, "key");
         } else if (type == "wellknown") {
             out.kind = Credential::Kind::KEY;
-            out.key  = str(entry, "token");
+            out.key  = json_string_member(entry, "token");
         }
     }
 
@@ -257,10 +242,11 @@ namespace {
             return out;
         }
         for (const JsonValue& item : dump.get<JsonValue::array_t>()) {
-            const std::string id   = strip_slash(str(item, "integrationID"));
+            const std::string id
+                = strip_slash(json_string_member(item, "integrationID"));
             const JsonValue* value = member(item, "value");
             if (id.empty() || value == nullptr
-                || str(*value, "type") == "external") {
+                || json_string_member(*value, "type") == "external") {
                 continue;
             }
             Credential credential;
@@ -561,7 +547,7 @@ namespace {
             config.args.assign(command.begin() + 1, command.end());
         }
         config.env               = string_map(member(server, "environment"));
-        config.working_directory = str(server, "cwd");
+        config.working_directory = json_string_member(server, "cwd");
         config.enabled
             = flag(server, "enabled", !flag(server, "disabled", false));
         return config;
@@ -571,7 +557,7 @@ namespace {
     {
         McpServerConfig config;
         config.type    = "http";
-        config.url     = str(server, "url");
+        config.url     = json_string_member(server, "url");
         config.headers = string_map(member(server, "headers"));
         for (auto it = config.headers.begin(); it != config.headers.end();
             ++it) {
@@ -606,14 +592,14 @@ namespace {
                 }
                 Connection connection;
                 if (settings != nullptr) {
-                    connection.api_key
-                        = substitute(str(*settings, "apiKey"), config_dir);
-                    connection.endpoint
-                        = substitute(str(*settings, "baseURL"), config_dir);
+                    connection.api_key = substitute(
+                        json_string_member(*settings, "apiKey"), config_dir);
+                    connection.endpoint = substitute(
+                        json_string_member(*settings, "baseURL"), config_dir);
                 }
                 if (connection.endpoint.empty()) {
-                    connection.endpoint
-                        = substitute(str(entry, "api"), config_dir);
+                    connection.endpoint = substitute(
+                        json_string_member(entry, "api"), config_dir);
                 }
                 const auto credential = credentials.find(id);
                 if (credential != credentials.end()) {
@@ -641,7 +627,7 @@ namespace {
             if (id == "timeout" || !server.is_object()) {
                 continue;
             }
-            const std::string type = str(server, "type");
+            const std::string type = json_string_member(server, "type");
             if (type == "local") {
                 build.bundle.mcp_servers[id] = mcp_local(server);
             } else if (type == "remote") {
@@ -681,14 +667,15 @@ namespace {
                 continue;
             }
             Connection connection;
-            connection.endpoint       = str(entry, "base_url");
-            const std::string env_key = str(entry, "env_key");
+            connection.endpoint       = json_string_member(entry, "base_url");
+            const std::string env_key = json_string_member(entry, "env_key");
             connection.api_key        = env_key.empty()
                 ? std::string { }
                 : env_or_empty(env_key.c_str());
             build.connection(id, std::move(connection));
         }
-        const std::string base_url = str(config, "openai_base_url");
+        const std::string base_url
+            = json_string_member(config, "openai_base_url");
         for (Connection& connection : build.bundle.connections) {
             if (connection.id == "openai" && connection.endpoint.empty()) {
                 connection.endpoint = base_url;
@@ -701,13 +688,13 @@ namespace {
         const JsonValue* servers = member(config, "mcp_servers");
         for (const auto& [id, server] : entries(servers)) {
             McpServerConfig mcp;
-            mcp.url     = str(server, "url");
-            mcp.command = str(server, "command");
+            mcp.url     = json_string_member(server, "url");
+            mcp.command = json_string_member(server, "command");
             if (!mcp.url.empty()) {
                 mcp.type    = "http";
                 mcp.headers = string_map(member(server, "http_headers"));
                 const std::string bearer_env
-                    = str(server, "bearer_token_env_var");
+                    = json_string_member(server, "bearer_token_env_var");
                 mcp.bearer_token = bearer_env.empty()
                     ? std::string { }
                     : env_or_empty(bearer_env.c_str());
@@ -725,16 +712,19 @@ namespace {
     void codex_auth(const JsonValue& auth, Builder& build)
     {
         const JsonValue* tokens = member(auth, "tokens");
-        if (tokens != nullptr && !str(*tokens, "access_token").empty()) {
+        if (tokens != nullptr
+            && !json_string_member(*tokens, "access_token").empty()) {
             Connection connection;
-            connection.id            = std::string(OPENAI_SUBSCRIPTION_ID);
-            connection.api_key       = str(*tokens, "access_token");
-            connection.refresh_token = str(*tokens, "refresh_token");
-            connection.account_id    = str(*tokens, "account_id");
+            connection.id      = std::string(OPENAI_SUBSCRIPTION_ID);
+            connection.api_key = json_string_member(*tokens, "access_token");
+            connection.refresh_token
+                = json_string_member(*tokens, "refresh_token");
+            connection.account_id = json_string_member(*tokens, "account_id");
             std::string claimed_account;
             std::int64_t expires = 0;
-            parse_openai_token_claims(!str(*tokens, "id_token").empty()
-                    ? str(*tokens, "id_token")
+            parse_openai_token_claims(
+                !json_string_member(*tokens, "id_token").empty()
+                    ? json_string_member(*tokens, "id_token")
                     : connection.api_key,
                 claimed_account, expires);
             if (connection.account_id.empty()) {
@@ -745,7 +735,7 @@ namespace {
         }
         Connection key;
         key.id      = "openai";
-        key.api_key = str(auth, "OPENAI_API_KEY");
+        key.api_key = json_string_member(auth, "OPENAI_API_KEY");
         build.connection("openai", std::move(key));
     }
 
@@ -754,8 +744,8 @@ namespace {
     void codex_default_model(const JsonValue& config, Builder& build)
     {
         LastUsed used;
-        used.model    = str(config, "model");
-        used.provider = str(config, "model_provider");
+        used.model    = json_string_member(config, "model");
+        used.provider = json_string_member(config, "model_provider");
         if (used.model.empty()) {
             return;
         }
@@ -788,8 +778,8 @@ namespace {
                 const JsonValue* entry     = providers
                     ? find_member(*providers, used.provider)
                     : nullptr;
-                connection.dialects[used.model]
-                    = entry != nullptr && str(*entry, "wire_api") == "chat"
+                connection.dialects[used.model] = entry != nullptr
+                        && json_string_member(*entry, "wire_api") == "chat"
                     ? ApiStandard::OPENAI
                     : ApiStandard::OPENAI_RESPONSES;
             }
@@ -864,7 +854,7 @@ MigrationBundle parse_opencode(
     if (config) {
         opencode_mcp(*config, build);
         opencode_instructions(*config, build);
-        const std::string model = str(*config, "model");
+        const std::string model = json_string_member(*config, "model");
         const std::size_t slash = model.find('/');
         if (slash != std::string::npos && slash + 1 < model.size()
             && slash > 0) {
@@ -902,14 +892,7 @@ MigrationBundle parse_codex(
     return std::move(build.bundle);
 }
 
-std::filesystem::path opencode_home()
-{
-#ifdef _WIN32
-    return { env_or_empty("USERPROFILE") };
-#else
-    return { env_or_empty("HOME") };
-#endif
-}
+std::filesystem::path opencode_home() { return { home_dir() }; }
 
 std::filesystem::path opencode_config_dir()
 {

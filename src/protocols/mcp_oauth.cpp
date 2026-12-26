@@ -139,8 +139,6 @@ namespace {
         return out;
     }
 
-    // SHA-256 (FIPS 180-4); only PKCE challenges are hashed, so a local
-    // implementation avoids pulling in a crypto dependency.
     std::string_view url_scheme(std::string_view url)
     {
         const auto separator = url.find("://");
@@ -587,8 +585,6 @@ bool McpLoopbackListener::start()
     _listen = static_cast<std::intptr_t>(fd);
     return true;
 }
-
-bool McpLoopbackListener::valid() const { return _listen != -1; }
 
 std::string McpLoopbackListener::redirect_uri() const
 {

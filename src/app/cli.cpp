@@ -89,7 +89,7 @@ namespace {
 #endif
         }
         const CommandResult result
-            = run_attached_command(editor + " " + shell_quote(path));
+            = run_attached_command(editor + " " + shell_quote(path.string()));
         if (!result.spawned) {
             std::println(stderr, "failed to start config editor");
             return 1;

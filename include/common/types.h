@@ -130,6 +130,9 @@ struct BackgroundProcessStatus {
     int exit_code  = -1;
     bool timed_out = false;
     bool running   = true;
+    // Wall-clock seconds since the process was spawned; for a finished
+    // process, its total run time.
+    double duration = 0;
 };
 
 // Usage totals for one provider/model pair within a session.

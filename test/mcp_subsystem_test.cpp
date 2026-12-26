@@ -214,7 +214,7 @@ TEST_CASE("mcp manager serializes concurrent calls on one session")
 
 TEST_CASE("expand_env_vars resolves references with defaults")
 {
-    imza::test::set_env("IMZA_TEST_TOKEN", "s3cret");
+    const imza::test::ScopedEnv token("IMZA_TEST_TOKEN", "s3cret");
     CHECK(imza::expand_env_vars("${IMZA_TEST_TOKEN}") == "s3cret");
     CHECK(imza::expand_env_vars("Bearer ${IMZA_TEST_TOKEN}!")
         == "Bearer s3cret!");

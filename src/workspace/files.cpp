@@ -1,6 +1,7 @@
 #include "workspace/files.h"
 
 #include "platform/command_runner.h"
+#include "workspace/git.h"
 
 #include <sstream>
 #include <system_error>
@@ -14,10 +15,9 @@ namespace {
         const std::function<bool(const std::filesystem::path&)>& visit,
         bool& truncated)
     {
-        const std::string prefix = "git -C " + shell_quote(options.root)
-            + " ls-files -co --exclude-standard";
-        const CommandResult result
-            = run_command(prefix, std::chrono::seconds { 10 });
+        const CommandResult result = run_command(
+            git_command(options.root, "ls-files -co --exclude-standard"),
+            std::chrono::seconds { 10 });
         if (!command_ok(result)) {
             return false;
         }

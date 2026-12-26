@@ -123,7 +123,7 @@ if(IMZA_PACKAGE AND (WIN32 OR CMAKE_BUILD_TYPE STREQUAL "Release"))
             )
             install(
                 FILES "${CMAKE_SOURCE_DIR}/misc/icon.png"
-                DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/128x128/apps"
+                DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps"
                 RENAME imza.png
             )
             set(CPACK_GENERATOR "DEB;RPM")

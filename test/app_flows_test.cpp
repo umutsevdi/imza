@@ -243,8 +243,8 @@ TEST_CASE("new session clears every conversation-scoped surface")
     auto state = imza::test::make_test_state();
     imza::test::wait_for_environment(*state);
 
-    const std::filesystem::path skill_path
-        = imza::test::TempDir { }.file("SKILL.md");
+    const imza::test::TempDir scratch;
+    const std::filesystem::path skill_path = scratch.file("SKILL.md");
     imza::test::write_file(skill_path, "instructions");
     state->session->record_skill_load(skill_path, "body");
     state->session->set_pending_skill_turn(
@@ -253,7 +253,7 @@ TEST_CASE("new session clears every conversation-scoped surface")
         imza::ViewerModal { .title = "t", .content = "c" },
         imza::ModalOrigin::USER);
     REQUIRE(state->permissions->install(
-        { imza::ExternalGrant { std::filesystem::temp_directory_path() } }));
+        { imza::ExternalGrant { scratch.path } }));
 
     imza::run_slash(*state, "/new");
 
@@ -654,8 +654,7 @@ TEST_CASE("settings skills tab keeps its search text across a tab switch")
     // Away to Subagents and back: the draft query is still in the box.
     REQUIRE(modal->OnEvent(ftxui::Event::Tab));
     modal->Render();
-    CHECK(imza::test::to_text(modal->Render(), 100, 40)
-            .find("Builder Subagent")
+    CHECK(imza::test::to_text(modal->Render(), 100, 40).find("Builder Subagent")
         != std::string::npos);
     REQUIRE(modal->OnEvent(ftxui::Event::TabReverse));
     CHECK(imza::test::to_text(modal->Render(), 100, 40).find("zqx")

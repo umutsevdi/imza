@@ -238,9 +238,6 @@ public:
     std::uint64_t modal_serial() const;
     std::uint64_t content_serial() const;
     std::string session_id() const;
-    // The interface that created this conversation: empty for the terminal,
-    // otherwise the ACP client's name. See SavedSession::client.
-    std::string client() const;
     Phase phase() const;
     Mode mode() const;
     std::string error() const;

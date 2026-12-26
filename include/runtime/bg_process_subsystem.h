@@ -27,18 +27,28 @@ struct BgProcessHandle {
 // reaper thread so it never references the registry entry that owns it.
 class BgProcessStatus {
 public:
+    BgProcessStatus()
+        : _started(std::chrono::steady_clock::now())
+    {
+    }
+
     void publish(int exit_code, bool timed_out)
     {
         std::lock_guard lock(_mutex);
         _status.exit_code = exit_code;
         _status.timed_out = timed_out;
         _status.running   = false;
+        _status.duration  = elapsed();
         _changed.notify_all();
     }
     BackgroundProcessStatus snapshot() const
     {
         std::lock_guard lock(_mutex);
-        return _status;
+        BackgroundProcessStatus status = _status;
+        if (status.running) {
+            status.duration = elapsed();
+        }
+        return status;
     }
     // `timeout` <= 0 waits forever; `running` stays true on a timeout.
     BackgroundProcessStatus wait(std::chrono::milliseconds timeout)
@@ -50,12 +60,24 @@ public:
         } else {
             _changed.wait_for(lock, timeout, done);
         }
-        return _status;
+        BackgroundProcessStatus status = _status;
+        if (status.running) {
+            status.duration = elapsed();
+        }
+        return status;
     }
 
 private:
+    double elapsed() const
+    {
+        return std::chrono::duration<double>(
+            std::chrono::steady_clock::now() - _started)
+            .count();
+    }
+
     mutable std::mutex _mutex;
     std::condition_variable _changed;
+    const std::chrono::steady_clock::time_point _started;
     BackgroundProcessStatus _status;
 };
 

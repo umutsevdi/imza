@@ -588,10 +588,8 @@ TEST_CASE("load_config rejects unresolved models main provider")
 
 TEST_CASE("save_config creates parent directories")
 {
-    auto path = std::filesystem::temp_directory_path()
-        / ("imza-config-nested-" + std::to_string(imza::test::process_id()))
-        / "deep" / "nested" / "config.json";
-    std::filesystem::remove_all(path.parent_path().parent_path());
+    const TempDir scratch;
+    const auto path = scratch.file("deep/nested/config.json");
 
     imza::Config cfg;
     CHECK(imza::save_config(path, cfg) == imza::Status::OK);
@@ -600,7 +598,6 @@ TEST_CASE("save_config creates parent directories")
     imza::Config loaded;
     CHECK(imza::load_config(path, loaded) == imza::Status::OK);
     CHECK(loaded.providers.empty());
-    std::filesystem::remove_all(path.parent_path().parent_path());
 }
 
 TEST_CASE("empty config writes every editable option")

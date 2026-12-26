@@ -21,7 +21,10 @@ namespace imza {
 
 constexpr std::string_view INDEX_FILENAME = ".index.json";
 
-std::filesystem::path index_path() { return sessions_dir() / INDEX_FILENAME; }
+static std::filesystem::path index_path()
+{
+    return sessions_dir() / INDEX_FILENAME;
+}
 
 namespace {
 
@@ -891,7 +894,7 @@ namespace {
 // Serialization + file write shared by interactive and unattended saves.
 // `index` selects whether the save joins the session index; unattended
 // saves skip it, so they never surface in the session picker.
-Status write_session_file(
+static Status write_session_file(
     Session& session, const std::filesystem::path& directory, bool index)
 {
     std::optional<SessionSnapshot> pending = session.snapshot_for_save();
@@ -1152,7 +1155,7 @@ std::vector<UsageBreakdownRow> rollup_usage_by_model(
 // time so days match what the user saw. Entries that predate
 // per-request timestamps (epoch 0) have no day; their caller buckets
 // them from the session's save date instead.
-bool usage_entry_day(const UsageEntry& entry, std::string& day)
+static bool usage_entry_day(const UsageEntry& entry, std::string& day)
 {
     if (entry.finished_at == std::chrono::system_clock::time_point { }) {
         return false;
@@ -1409,10 +1412,10 @@ TrimResult trim_saved_sessions(std::chrono::days age,
     // Newest first for the keep floor; undatable entries sort last.
     std::stable_sort(regular.begin(), regular.end(),
         [](const SavedSession& left, const SavedSession& right) {
-            const auto left_saved  = parse_local_time(
-                left.saved_at, "%Y-%m-%d %H:%M:%S");
-            const auto right_saved = parse_local_time(
-                right.saved_at, "%Y-%m-%d %H:%M:%S");
+            const auto left_saved
+                = parse_local_time(left.saved_at, "%Y-%m-%d %H:%M:%S");
+            const auto right_saved
+                = parse_local_time(right.saved_at, "%Y-%m-%d %H:%M:%S");
             if (!left_saved || !right_saved) {
                 if (left_saved == right_saved) {
                     return false;

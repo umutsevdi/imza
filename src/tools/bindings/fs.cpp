@@ -11,6 +11,7 @@
 #include <tree_sitter/api.h>
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -56,18 +57,38 @@ namespace {
         lua_rawseti(L, -2, next_index);
     }
 
+    // The fs.list marker: same `truncated = true` convention, with the
+    // fields a FileEntry has so a row's shape stays uniform.
+    void push_list_truncated_row(lua_State* L, lua_Integer next_index)
+    {
+        lua_newtable(L);
+        lua_pushliteral(L, "[truncated]");
+        lua_setfield(L, -2, "path");
+        lua_pushliteral(L, "file");
+        lua_setfield(L, -2, "type");
+        lua_pushboolean(L, 1);
+        lua_setfield(L, -2, "truncated");
+        lua_rawseti(L, -2, next_index);
+    }
+
     namespace fs = std::filesystem;
 
     constexpr int MAX_LIST_ENTRIES = 2000;
     constexpr int MAX_GREP_ROWS    = 500;
     constexpr int MAX_LIST_DEPTH   = 5;
+    // Ceilings for truncate=false: the model's explicit opt-out of the
+    // default caps, still bounded so an uncapped walk cannot run away.
+    constexpr int MAX_LIST_ENTRIES_UNCAPPED       = 50000;
+    constexpr int MAX_GREP_ROWS_UNCAPPED          = 5000;
+    constexpr std::size_t MAX_READ_BYTES_UNCAPPED = 1024 * 1024;
 
     int binding_read(lua_State* L)
     {
         const std::string path                 = luaL_checkstring(L, 1);
         const std::optional<lua_Integer> first = opt_integer(L, 2);
         const std::optional<lua_Integer> last  = opt_integer(L, 3);
-        const lua_Integer first_line           = first.value_or(1);
+        const bool truncate          = opt_boolean(L, 4).value_or(true);
+        const lua_Integer first_line = first.value_or(1);
         if (first_line < 1 || (last.has_value() && *last < first_line)) {
             return binding_error(L,
                 "read: line range must be 1-based and last_line >= first_line");
@@ -139,7 +160,8 @@ namespace {
                                                : lines.end();
         std::string out
             = join_lines(std::vector<std::string>(first_row, last_row), true);
-        out = truncate_marked(std::move(out), MAX_OUTPUT_BYTES);
+        out = truncate_marked(std::move(out),
+            truncate ? MAX_OUTPUT_BYTES : MAX_READ_BYTES_UNCAPPED);
         lua_pushlstring(L, out.data(), out.size());
         return 1;
     }
@@ -182,7 +204,7 @@ namespace {
 
     int list_directory(lua_State* L, const fs::path& root,
         const std::string& target, int depth, bool show_hidden,
-        bool apply_ignores, int* count)
+        bool apply_ignores, int ceiling, int* count, bool* truncated)
     {
         std::error_code ec;
         fs::directory_iterator it(
@@ -208,7 +230,8 @@ namespace {
             if (!show_hidden && !name.empty() && name.front() == '.') {
                 continue;
             }
-            if (*count >= MAX_LIST_ENTRIES) {
+            if (*count >= ceiling) {
+                *truncated = true;
                 return 0;
             }
             ++*count;
@@ -218,9 +241,9 @@ namespace {
                 if (apply_ignores && ignored_directory(name)) {
                     continue;
                 }
-                if (const int failed
-                    = list_directory(L, root, entry.path().string(), depth - 1,
-                        show_hidden, apply_ignores, count)) {
+                if (const int failed = list_directory(L, root,
+                        entry.path().string(), depth - 1, show_hidden,
+                        apply_ignores, ceiling, count, truncated)) {
                     return failed;
                 }
             }
@@ -233,6 +256,9 @@ namespace {
         const std::string path = opt_string(L, 1).value_or(".");
         const int depth = static_cast<int>(opt_integer(L, 2).value_or(1));
         const bool show_hidden = opt_boolean(L, 3).value_or(false);
+        const bool truncate    = opt_boolean(L, 4).value_or(true);
+        const int ceiling
+            = truncate ? MAX_LIST_ENTRIES : MAX_LIST_ENTRIES_UNCAPPED;
         if (depth < 1 || depth > MAX_LIST_DEPTH) {
             return binding_error(L,
                 "list: depth must be between 1 and "
@@ -253,12 +279,17 @@ namespace {
         }
 
         lua_newtable(L);
-        int count = 0;
+        int count      = 0;
+        bool truncated = false;
         // A directory the caller named explicitly is listed as given.
         const bool apply_ignores = path == ".";
-        if (const int failed = list_directory(L, fs::path(target), target,
-                depth, show_hidden, apply_ignores, &count)) {
+        if (const int failed
+            = list_directory(L, fs::path(target), target, depth, show_hidden,
+                apply_ignores, ceiling, &count, &truncated)) {
             return failed;
+        }
+        if (truncated) {
+            push_list_truncated_row(L, count + 1);
         }
         return 1;
     }
@@ -269,6 +300,7 @@ namespace {
         lua_State* lua;
         const std::regex& expression;
         std::chrono::steady_clock::time_point deadline;
+        int ceiling    = MAX_GREP_ROWS;
         int rows       = 0;
         bool truncated = false;
     };
@@ -327,7 +359,7 @@ namespace {
             if (!std::regex_search(line, state.expression)) {
                 continue;
             }
-            if (state.rows == MAX_GREP_ROWS) {
+            if (state.rows >= state.ceiling) {
                 state.truncated = true;
                 return GrepFileResult::COMPLETE;
             }
@@ -338,13 +370,13 @@ namespace {
     }
 
     int grep_run(lua_State* L, const std::regex& expression,
-        const fs::path& target, bool apply_ignores,
+        const fs::path& target, bool apply_ignores, int ceiling,
         std::chrono::seconds timeout)
     {
         const std::string timed_out_message = "grep: search timed out after "
             + std::to_string(timeout.count()) + " seconds";
         GrepState state { L, expression,
-            std::chrono::steady_clock::now() + timeout };
+            std::chrono::steady_clock::now() + timeout, ceiling };
         lua_newtable(L);
 
         std::error_code ec;
@@ -406,6 +438,8 @@ namespace {
         const std::string pattern = luaL_checkstring(L, 2);
         const long timeout        = std::clamp<long>(
             opt_integer(L, 3).value_or(10), 1, MAX_SCRIPT_SECONDS);
+        const bool ignore_case = opt_boolean(L, 4).value_or(false);
+        const bool truncate    = opt_boolean(L, 5).value_or(true);
         if (pattern.empty()) {
             return binding_error(L, "grep: pattern must be a non-empty string");
         }
@@ -413,11 +447,30 @@ namespace {
         std::regex expression;
         expression.imbue(std::locale::classic());
         try {
-            expression.assign(pattern, std::regex_constants::extended);
+            auto flags = std::regex_constants::extended;
+            if (ignore_case) {
+                flags |= std::regex_constants::icase;
+            }
+            expression.assign(pattern, flags);
         } catch (const std::regex_error& error) {
-            return binding_error(L,
-                "grep: invalid POSIX extended regular expression: "
-                    + std::string(error.what()));
+            std::string message
+                = "grep: invalid POSIX extended regular expression: "
+                + std::string(error.what());
+            // The common porting slip: Perl-style \s \d \w classes do not
+            // exist in POSIX ERE, which spells them [[:space:]] and such.
+            for (std::size_t i = 0; i + 1 < pattern.size(); ++i) {
+                if (pattern[i] != '\\') {
+                    continue;
+                }
+                if (std::isalpha(static_cast<unsigned char>(pattern[i + 1]))) {
+                    message += "; POSIX ERE has no backslash-letter classes "
+                               "such as \\s or \\d: use [[:space:]], "
+                               "[[:digit:]]";
+                    break;
+                }
+                ++i; // skip the escaped char, so \\s is not a class
+            }
+            return binding_error(L, message);
         }
 
         const FindFilesRequest request { path_from_utf8(path), pattern };
@@ -429,6 +482,7 @@ namespace {
         // "." means "search the workspace"; a named directory is
         // searched as given.
         return grep_run(L, expression, fs::path(target), path == ".",
+            truncate ? MAX_GREP_ROWS : MAX_GREP_ROWS_UNCAPPED,
             std::chrono::seconds(timeout));
     }
 
@@ -712,8 +766,10 @@ namespace {
 
     // Per-node text cap: enough to identify a node without shipping
     // whole translation units back to the model.
-    constexpr std::size_t MAX_TS_NODE_TEXT = 400;
-    constexpr std::size_t MAX_TS_MATCHES   = 200;
+    constexpr std::size_t MAX_TS_NODE_TEXT          = 400;
+    constexpr std::size_t MAX_TS_NODE_TEXT_UNCAPPED = 16 * 1024;
+    constexpr std::size_t MAX_TS_MATCHES            = 200;
+    constexpr std::size_t MAX_TS_MATCHES_UNCAPPED   = 5000;
 
     const TSLanguage* language_for_path(std::string_view path)
     {
@@ -819,7 +875,8 @@ namespace {
     }
 
     void push_match_row(lua_State* L, const std::string& file,
-        const TSQuery* query, const TSQueryMatch& match, std::string_view code)
+        const TSQuery* query, const TSQueryMatch& match, std::string_view code,
+        bool truncate)
     {
         lua_newtable(L);
         lua_pushlstring(L, file.data(), file.size());
@@ -835,8 +892,8 @@ namespace {
             const std::string_view kind(ts_node_type(node));
             lua_pushlstring(L, kind.data(), kind.size());
             lua_setfield(L, -2, "kind");
-            const std::string body
-                = truncate_marked(ts_node_text(code, node), MAX_TS_NODE_TEXT);
+            const std::string body = truncate_marked(ts_node_text(code, node),
+                truncate ? MAX_TS_NODE_TEXT : MAX_TS_NODE_TEXT_UNCAPPED);
             lua_pushlstring(L, body.data(), body.size());
             lua_setfield(L, -2, "text");
             lua_pushinteger(L, ts_node_start_point(node).row + 1);
@@ -850,8 +907,10 @@ namespace {
 
     struct TsQueryState {
         lua_State* lua;
-        std::size_t rows = 0;
-        bool truncated   = false;
+        std::size_t ceiling = MAX_TS_MATCHES;
+        bool truncate       = true;
+        std::size_t rows    = 0;
+        bool truncated      = false;
     };
 
     // Appends one row per match; false once the match cap is hit.
@@ -872,12 +931,12 @@ namespace {
             if (!ts_predicates_hold(predicates, query, match, parsed.code)) {
                 continue;
             }
-            if (state.rows == MAX_TS_MATCHES) {
+            if (state.rows >= state.ceiling) {
                 state.truncated = true;
                 return false;
             }
             ++state.rows;
-            push_match_row(L, file, query, match, parsed.code);
+            push_match_row(L, file, query, match, parsed.code, state.truncate);
             lua_rawseti(L, -2, static_cast<lua_Integer>(state.rows));
         }
         return true;
@@ -916,6 +975,7 @@ namespace {
     {
         const std::string path  = opt_string(L, 1).value_or(".");
         const std::string query = luaL_checkstring(L, 2);
+        const bool truncate     = opt_boolean(L, 3).value_or(true);
         if (query.empty()) {
             return binding_error(
                 L, "ts_query: query must be a non-empty string");
@@ -935,7 +995,8 @@ namespace {
         }
 
         lua_newtable(L);
-        TsQueryState state { L };
+        TsQueryState state { L,
+            truncate ? MAX_TS_MATCHES : MAX_TS_MATCHES_UNCAPPED, truncate };
         if (fs::is_regular_file(status)) {
             const TSLanguage* language = language_for_path(target);
             if (language == nullptr) {
@@ -966,7 +1027,7 @@ namespace {
             for_each_file(
                 options,
                 [&](const fs::path& relative) {
-                    if (state.rows == MAX_TS_MATCHES) {
+                    if (state.rows >= state.ceiling) {
                         state.truncated = true;
                         return false;
                     }
@@ -1012,11 +1073,13 @@ namespace {
         {
             "read",
             binding_read,
-            R"desc((path: string, first_line?: integer=1 last_line?: integer=nil) returns string | MediaFile, throws
+            R"desc((path: string, first_line?: integer=1, last_line?: integer=nil,
+truncate?: bool=true) returns string | MediaFile, throws
 Read the file at `path` returning its content.
 first_line..last_line inclusive omit last_line to read to the end.
 Throws on no such file, first_line past the end, last_line < first_line, or a
-binary file. Over 64 KB is cut and marked "[truncated]".
+binary file. Over 64 KB is cut and marked "[truncated]" (1 MB with
+`truncate=false`).
 A file sniffed as an image (PNG, JPEG, GIF, WebP) or PDF instead returns
 a {kind="media", path, media_type, size} descriptor and sends the file
 itself to the model as viewable media; call it without a line range
@@ -1025,25 +1088,30 @@ itself to the model as viewable media; call it without a line range
         {
             "list",
             binding_list,
-            R"desc((path?: string=".", depth?: integer=1, show_hidden?: bool=false) returns FileEntry[], throws
+            R"desc((path?: string=".", depth?: integer=1, show_hidden?: bool=false,
+truncate?: bool=true) returns FileEntry[], throws
 List files and directories in `path`, returning their paths and sizes.
 Paths are relative to the requested directory. Filename-sorted listing;
 depth (1..5) descends into subdirectories and their entries come back flat.
 `size` is absent for directories and "-" when unreadable.
-Capped at 2000 entries. Throws when the directory is missing or
-unreadable.)desc",
+Capped at 2000 entries (50000 with `truncate=false`); a final row has
+`truncated = true` and `path = "[truncated]"`, so skip it before reading
+fields. Throws when the directory is missing or unreadable.)desc",
         },
         {
             "grep",
             binding_grep,
-            R"desc((path: string, pattern: string, timeout?: integer=10) returns GrepHit[], throws
+            R"desc((path: string, pattern: string, timeout?: integer=10,
+ignore_case?: bool=false, truncate?: bool=true) returns GrepHit[], throws
 Run a POSIX extended regex (not a Lua pattern) over a file or directory tree,
-one hit per matching line.
+one hit per matching line. POSIX ERE has no `\s`-style classes: spell
+them `[[:space:]]`, `[[:digit:]]`, and so on; `ignore_case=true` matches
+case-insensitively.
 Directory walks skip ignored paths (.git, build output, dependencies), so
 searching "." is fast even in a repository with a large build tree; a path
 you name explicitly is searched as given.
-Capped at 500 hits; a final row with `truncated = true` marks the cut, so
-skip rows where `row.truncated` before reading file/line/text.)desc",
+Capped at 500 hits (5000 with `truncate=false`); a final row with
+`truncated = true` marks the cut, so skip it before reading fields.)desc",
         },
         {
             "insert",
@@ -1112,7 +1180,7 @@ same rules as fs.copy.)desc",
         {
             "ts_query",
             binding_ts_query,
-            R"desc((path: string, query: string) returns TsQueryMatch[], throws
+            R"desc((path: string, query: string, truncate?: bool=true) returns TsQueryMatch[], throws
 Run a tree-sitter query over a file, or over every grammar-recognized
 file under a directory. `query` is the standard tree-sitter S-expression
 pattern language: node types, fields, captures, quantifiers, alternations,
@@ -1120,8 +1188,9 @@ and the portable predicates (#eq?, #not-eq?, #match?, #not-match?,
 #any-of?, #not-any-of?); captures are keyed by name.
 A single-file target with no registered grammar throws; a directory skips
 files without one. Directory walks also enforce the run's time budget.
-Capped at 200 matches, followed by a marker row whose text is
-"[truncated]".)desc",
+Capped at 200 matches (5000 with `truncate=false`, which raises
+the 400-character capture text cap to 16 KB), followed by a marker row
+whose text is "[truncated]".)desc",
         },
     };
 
@@ -1131,7 +1200,7 @@ const LuaModule& fs_module()
 {
     static constexpr std::string_view types[] = {
         "FileEntry = { path: string, type: \\\"file\\\" | \\\"dir\\\", size?: "
-        "string }",
+        "string, truncated?: bool }",
         "GrepHit = { file: string, line: integer, text: string }",
         "TsCapture = { kind: string, text: string, start_line: integer, "
         "end_line: integer }",

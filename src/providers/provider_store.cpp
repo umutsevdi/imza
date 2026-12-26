@@ -366,16 +366,14 @@ std::vector<ConnectionView> ProviderStore::connections() const
     views.reserve(config->providers.size());
     for (const Connection& connection : config->providers) {
         ConnectionView view;
-        view.id       = connection_key(connection);
-        view.provider = connection.id;
-        view.api_key  = connection.api_key;
-        if (subscription_connection(connection.id)) {
-            view.name = _catalog.providers.at(connection.id).name;
+        view.id               = connection_key(connection);
+        view.provider         = connection.id;
+        view.api_key          = connection.api_key;
+        const auto catalogued = _catalog.providers.find(connection.id);
+        if (catalogued != _catalog.providers.end()) {
+            view.name = catalogued->second.name;
         } else if (!connection.endpoint.empty()) {
             view.name = "Custom";
-        } else if (const auto it = _catalog.providers.find(connection.id);
-            it != _catalog.providers.end()) {
-            view.name = it->second.name;
         }
         if (view.name.empty()) {
             view.name = connection.id;
@@ -465,6 +463,19 @@ ProviderStore::provider_options() const
     std::sort(options.begin() + 1, options.end());
     options.emplace_back(std::string(CUSTOM_PROVIDER_ID), "Custom");
     return options;
+}
+
+std::string ProviderStore::missing_endpoint_variable(
+    std::string_view provider_id) const
+{
+    std::unique_lock lock(_mutex);
+    _wait_catalog_locked(lock);
+    const auto it = _catalog.providers.find(std::string(provider_id));
+    std::string missing;
+    std::ignore = catalog_base(
+        it == _catalog.providers.end() ? CachedProvider { } : it->second,
+        provider_id, &missing);
+    return missing;
 }
 
 ProviderSelection ProviderStore::_selection_locked(const Connection& connection,

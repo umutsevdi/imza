@@ -351,6 +351,25 @@ TEST_CASE("imza.fs.read returns 1-based windows and empty for empty files")
     CHECK(bad_range.text.find("1-based") != std::string::npos);
 }
 
+TEST_CASE("imza.fs.read truncate=false lifts the 64 KB cut")
+{
+    imza::test::TempDir dir;
+    imza::test::write_file(dir.file("big.txt"), std::string(70000, 'a'));
+
+    const imza::ToolOutput capped = imza::test::run_lua(
+        "local s = imza.fs.read([[" + imza::utf8_from_path(dir.file("big.txt"))
+        + "]])\nprint(#s, s:sub(#s - 11))");
+    REQUIRE(capped.kind == imza::ToolOutput::Kind::OUTPUT);
+    CHECK(capped.text.find("[truncated]") != std::string::npos);
+
+    const imza::ToolOutput full = imza::test::run_lua(
+        "local s = imza.fs.read([[" + imza::utf8_from_path(dir.file("big.txt"))
+        + "]], 1, nil, false)\nprint(#s, s:sub(70000, 70000))");
+    REQUIRE(full.kind == imza::ToolOutput::Kind::OUTPUT);
+    // join_lines terminates the last line, so 70000 bytes read back as 70001.
+    CHECK(full.text == "70001    a\n");
+}
+
 TEST_CASE("imza.fs.read returns images and PDFs as viewable media")
 {
     imza::test::TempDir dir;
@@ -405,13 +424,36 @@ TEST_CASE("imza.fs.list returns entries with type and size fields")
     imza::test::write_file(dir.file("sub/nested.txt"), "content");
 
     const imza::ToolOutput out = imza::test::run_lua(
-        "local rows = imza.fs.list([[" + imza::test::lua_path(dir.path)
+        "local rows = imza.fs.list([[" + imza::utf8_from_path(dir.path)
         + "]], 2)\n"
           "for _, r in ipairs(rows) do print(r.path, r.type) end");
     CHECK(out.kind == imza::ToolOutput::Kind::OUTPUT);
     CHECK(out.text.find("visible.txt    file") != std::string::npos);
     CHECK(out.text.find("sub    dir") != std::string::npos);
     CHECK(out.text.find("sub/nested.txt    file") != std::string::npos);
+}
+
+TEST_CASE(
+    "imza.fs.list caps results with a truncation marker unless asked otherwise")
+{
+    imza::test::TempDir dir;
+    for (int i = 0; i < 2005; ++i) {
+        imza::test::write_file(dir.file("f" + std::to_string(i) + ".txt"), "x");
+    }
+
+    const imza::ToolOutput capped = imza::test::run_lua(
+        "local rows = imza.fs.list([[" + imza::utf8_from_path(dir.path)
+        + "]])\n"
+          "print(#rows, rows[2001].path, rows[2001].truncated)");
+    REQUIRE(capped.kind == imza::ToolOutput::Kind::OUTPUT);
+    CHECK(capped.text == "2001    [truncated]    true\n");
+
+    const imza::ToolOutput full = imza::test::run_lua(
+        "local rows = imza.fs.list([[" + imza::utf8_from_path(dir.path)
+        + "]], 1, false, false)\n"
+          "print(#rows, rows[2005].truncated)");
+    REQUIRE(full.kind == imza::ToolOutput::Kind::OUTPUT);
+    CHECK(full.text == "2005    nil\n");
 }
 
 TEST_CASE("imza.fs.grep returns file, line, and text per match")
@@ -529,6 +571,14 @@ TEST_CASE("imza.fs.grep raises on invalid expressions")
     CHECK(out.text.find("grep: invalid POSIX extended regular expression")
         != std::string::npos);
     CHECK(out.text.find("dead") == std::string::npos);
+    CHECK(out.text.find("[[:space:]]") == std::string::npos);
+
+    // Perl-style \s has no POSIX ERE meaning; point to the class syntax.
+    const imza::ToolOutput perl = imza::test::run_lua("imza.fs.grep([["
+        + imza::utf8_from_path(dir.path) + "]], 'a\\\\sb')\nprint('dead')");
+    CHECK(perl.kind == imza::ToolOutput::Kind::ERROR);
+    CHECK(perl.text.find("[[:space:]]") != std::string::npos);
+    CHECK(perl.text.find("dead") == std::string::npos);
 }
 
 TEST_CASE("imza.fs.grep caps results and appends a truncation marker")
@@ -546,6 +596,27 @@ TEST_CASE("imza.fs.grep caps results and appends a truncation marker")
           "print(#rows, rows[500].line, rows[501].text)");
     REQUIRE(out.kind == imza::ToolOutput::Kind::OUTPUT);
     CHECK(out.text == "501    500    [truncated]\n");
+
+    const imza::ToolOutput full = imza::test::run_lua(
+        "local rows = imza.fs.grep([[" + imza::utf8_from_path(dir.path)
+        + "]], 'match', 10, false, false)\n"
+          "print(#rows, rows[501].line, rows[501].truncated)");
+    REQUIRE(full.kind == imza::ToolOutput::Kind::OUTPUT);
+    CHECK(full.text == "501    501    nil\n");
+}
+
+TEST_CASE("imza.fs.grep ignore_case matches case-insensitively")
+{
+    imza::test::TempDir dir;
+    imza::test::write_file(dir.file("case.txt"), "Imza\nIMZA\nimza\nnope\n");
+
+    const imza::ToolOutput out
+        = imza::test::run_lua("local rows = imza.fs.grep([["
+            + imza::utf8_from_path(dir.file("case.txt"))
+            + "]], 'imza', 10, true)\n"
+              "print(#rows, rows[1].line, rows[2].line, rows[3].line)");
+    REQUIRE(out.kind == imza::ToolOutput::Kind::OUTPUT);
+    CHECK(out.text == "3    1    2    3\n");
 }
 
 TEST_CASE("imza.fs.grep skips binary files")
@@ -950,6 +1021,41 @@ TEST_CASE("imza.sh env argument reaches the child and the gate")
     CHECK(no_env.text.find("plain") != std::string::npos);
 }
 
+TEST_CASE("imza.sh stdin reaches the child and the approval prompt")
+{
+    // The fixture binary is in no read-only catalogue, so the gate asks:
+    // the typed request must carry the payload the user is about to approve.
+    const std::string cat = imza::test::fixture_command("cat");
+    ShellFixture asking;
+    asking.verdict = imza::ToolVerdict { imza::ToolDecision::ACCEPT_ONCE, "" };
+    const imza::ToolOutput out
+        = imza::test::run_lua("local r = imza.shell([[" + cat
+                + "]], 10, nil, nil, 'fed on stdin')\n"
+                  "print(r.output, r.code)",
+            asking.host());
+    REQUIRE(asking.ask_calls == 1);
+    REQUIRE(asking.last_prompt.has_value());
+    const auto& request
+        = std::get<imza::ShellRequest>(asking.last_prompt->request);
+    CHECK(request.stdin == "fed on stdin");
+    REQUIRE(out.kind == imza::ToolOutput::Kind::OUTPUT);
+    CHECK(imza::test::normalize_newlines(out.text) == "fed on stdin    0\n");
+}
+
+TEST_CASE("imza.sh reports the command's wall-clock duration")
+{
+    ShellFixture fx;
+    fx.verdict = imza::ToolVerdict { imza::ToolDecision::ACCEPT_ONCE, "" };
+    const imza::ToolOutput out = imza::test::run_lua("local r = imza.shell([["
+            + imza::test::sleep_seconds(1)
+            + "]])\nprint(type(r.duration), r.duration >= 0.5, r.duration < "
+              "10)",
+        fx.host());
+    REQUIRE(out.kind == imza::ToolOutput::Kind::OUTPUT);
+    CHECK(
+        imza::test::normalize_newlines(out.text) == "number    true    true\n");
+}
+
 TEST_CASE("imza.sh rejects only multiple command expressions")
 {
     ShellFixture fx;
@@ -1150,6 +1256,30 @@ TEST_CASE("imza.fs.ts_query applies #match?, #any-of?, and #not-eq?")
     CHECK(negated.text == "1    one\n");
 }
 
+TEST_CASE("imza.fs.ts_query truncate=false returns long capture text whole")
+{
+    imza::test::TempDir dir;
+    // One string literal longer than the 400-character per-node cap.
+    imza::test::write_file(dir.file("long.c"),
+        "const char* s = \"" + std::string(600, 'x') + "\";\n");
+
+    const std::string query = "'(string_literal) @s'";
+    const imza::ToolOutput capped
+        = imza::test::run_lua("local rows = imza.fs.ts_query([["
+            + dir.file("long.c").string() + "]], " + query
+            + ")\n"
+              "local t = rows[1].captures.s.text\n"
+              "print(#t, t:sub(-11))");
+    REQUIRE(capped.kind == imza::ToolOutput::Kind::OUTPUT);
+    CHECK(capped.text == "412    [truncated]\n");
+
+    const imza::ToolOutput full = imza::test::run_lua(
+        "local rows = imza.fs.ts_query([[" + dir.file("long.c").string()
+        + "]], " + query + ", false)\nprint(#rows[1].captures.s.text)");
+    REQUIRE(full.kind == imza::ToolOutput::Kind::OUTPUT);
+    CHECK(full.text == "602\n");
+}
+
 TEST_CASE("imza.fs.ts_query rejects invalid queries")
 {
     imza::test::TempDir dir;
@@ -1203,6 +1333,15 @@ TEST_CASE("imza.fs.ts_query caps matches with a truncation marker")
           "print(#rows, rows[#rows].text)");
     REQUIRE(out.kind == imza::ToolOutput::Kind::OUTPUT);
     CHECK(out.text.find("201    [truncated]") != std::string::npos);
+
+    const imza::ToolOutput full = imza::test::run_lua(
+        "local rows = imza.fs.ts_query([[" + dir.file("many.c").string()
+        + "]], '(function_definition declarator: (function_declarator "
+          "declarator: (identifier) @fn))', false)\n"
+          "print(#rows, rows[#rows].truncated, "
+          "rows[#rows].captures.fn.text)");
+    REQUIRE(full.kind == imza::ToolOutput::Kind::OUTPUT);
+    CHECK(full.text == "210    nil    fn210\n");
 }
 
 TEST_CASE("ts_query bindings raise on bad paths and unknown grammars")
@@ -1805,13 +1944,14 @@ TEST_CASE("imza.json round-trips values and fails closed on bad input")
 local doc = imza.json.decode('{"a":[1,2,3],"b":{"c":true},"d":null}')
 print(doc.a[2] == 2, doc.b.c == true, doc.d == nil)
 print(imza.json.encode({ x = 1, y = { "a", "b" } }))
-print(imza.json.decode('{not json') == nil)
+print('malformed', imza.json.decode('{not json') == nil)
 )lua");
     CHECK(out.kind == imza::ToolOutput::Kind::OUTPUT);
     CHECK(out.text.find("true    true    true") != std::string::npos);
     CHECK(out.text.find(R"({"x":1,"y":["a","b"]})") != std::string::npos);
     // Malformed input decodes to nil rather than raising.
-    CHECK(out.text.find("true") != std::string::npos);
+    CHECK(imza::test::normalize_newlines(out.text).find("malformed    true\n")
+        != std::string::npos);
 }
 
 TEST_CASE("imza.fs.copy and move transfer a file and fail closed")
@@ -1932,6 +2072,8 @@ TEST_CASE("session.search finds transcript matches with limit and reverse")
         "for _, h in ipairs(hits) do print(h.index, h.kind) end\n"
         "print('count', #hits)",
         std::move(host));
+    // run_lua takes the host by value and moves from it, so restore the
+    // transcript hook for the follow-up scripts below.
     host.search_transcript = [&] { return items; };
     CHECK(out.kind == imza::ToolOutput::Kind::OUTPUT);
     CHECK(out.text.find("count    3") != std::string::npos);

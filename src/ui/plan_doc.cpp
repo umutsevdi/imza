@@ -35,11 +35,6 @@ namespace {
             : _state(std::move(state))
             , _layout(std::move(layout))
             , _focused(focused)
-            , _plan_subscription(
-                  _state->session->subscribe_to_documents_change([this] {
-                      _on_plan_changed.store(true);
-                      animation::RequestAnimationFrame();
-                  }))
             , _editor([this] { animation::RequestAnimationFrame(); })
         {
             Add(_editor.input());
@@ -48,6 +43,11 @@ namespace {
             // Parented like Review's action buttons: unparented FTXUI
             // buttons report Focused() permanently and never change style.
             Add(_revise_button);
+            _plan_subscription
+                = _state->session->subscribe_to_documents_change([this] {
+                      _on_plan_changed.store(true);
+                      animation::RequestAnimationFrame();
+                  });
         }
 
         Element OnRender() override
@@ -516,7 +516,6 @@ namespace {
         std::shared_ptr<ApplicationState> _state;
         LayoutFn _layout;
         const bool* _focused;
-        Signal<>::Subscription _plan_subscription;
         AnnotationEditor<int> _editor;
         Component _revise_button;
         std::string _current;
@@ -538,6 +537,9 @@ namespace {
         std::size_t _revision    = 0;
         std::string _status;
         std::atomic<bool> _on_plan_changed { false };
+        // Declared last so the subscription disconnects before any state it
+        // touches is destroyed.
+        Signal<>::Subscription _plan_subscription;
     };
 
 } // namespace

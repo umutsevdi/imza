@@ -24,16 +24,8 @@ inline constexpr std::string_view MCP_PROTOCOL_VERSION = "2025-11-25";
 // servers may add fields. Binary and resource content blocks parse but are
 // not surfaced; callers consume text.
 
-struct McpServerInfo {
-    std::string name;
-    std::optional<std::string> title;
-    std::optional<std::string> version;
-};
-
 struct McpInitializeResult {
     std::string protocol_version; // "protocolVersion"
-    std::optional<McpServerInfo> server_info;
-    std::optional<std::string> instructions;
 };
 
 struct McpContentItem {
@@ -142,8 +134,7 @@ std::string mcp_first_text(const McpToolCallResult& result);
 template <> struct glz::meta<imza::McpInitializeResult> {
     using T = imza::McpInitializeResult;
     static constexpr auto value
-        = glz::object("protocolVersion", &T::protocol_version, "serverInfo",
-            &T::server_info, "instructions", &T::instructions);
+        = glz::object("protocolVersion", &T::protocol_version);
 };
 
 template <> struct glz::meta<imza::McpToolCallResult> {

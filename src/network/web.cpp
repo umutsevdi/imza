@@ -15,6 +15,8 @@ namespace {
 
     constexpr long FETCH_TIMEOUT_SECS    = 30;
     constexpr std::size_t MAX_BODY_BYTES = 5 * 1024 * 1024;
+    // Longest `&#x10FFFF;`-style reference treated as an entity.
+    constexpr std::size_t MAX_ENTITY_SPAN = 10;
 
 #if defined(_WIN32)
     constexpr std::string_view UA_PLATFORM = "Windows NT 10.0; Win64; x64";
@@ -111,7 +113,12 @@ namespace {
             if (start >= end) {
                 return false;
             }
-            const unsigned long cp = std::strtoul(start, nullptr, base);
+            char* end_ptr = nullptr;
+            const unsigned long cp
+                = std::strtoul(const_cast<char*>(start), &end_ptr, base);
+            if (end_ptr != end) { // `&#12abc;` stays literal
+                return false;
+            }
             if (cp == 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) {
                 return false;
             }
@@ -282,7 +289,7 @@ std::string html_to_text(const std::string& html)
         }
         if (html[i] == '&') {
             const auto semi = low.find(';', i + 1);
-            if (semi != std::string::npos && semi - i <= 10) {
+            if (semi != std::string::npos && semi - i <= MAX_ENTITY_SPAN) {
                 std::string decoded;
                 if (decode_entity(low, i, semi, decoded)) {
                     flush_space();

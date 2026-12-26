@@ -6,7 +6,6 @@
 
 #include <curl/curl.h>
 #include <algorithm>
-#include <array>
 #include <atomic>
 #include <cctype>
 #include <charconv>
@@ -425,20 +424,10 @@ namespace {
     struct SseStreamCtx {
         const std::atomic_bool* stop     = nullptr;
         const SseEventCallback* on_event = nullptr;
-        long http_status                 = 0;
         std::string buf;
         std::size_t consumed = 0;
         SseLineState line;
     };
-
-    size_t sse_header_callback(
-        char* ptr, size_t size, size_t nmemb, void* userdata)
-    {
-        auto* ctx          = static_cast<SseStreamCtx*>(userdata);
-        const size_t total = size * nmemb;
-        parse_status_line(std::string_view(ptr, total), ctx->http_status);
-        return total;
-    }
 
     void sse_dispatch(SseStreamCtx& ctx)
     {
@@ -517,8 +506,6 @@ Status http_sse_get(const std::string& url,
     curl_easy_setopt(curl, CURLOPT_HTTPGET, 1L);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, sse_write_callback);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &ctx);
-    curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, sse_header_callback);
-    curl_easy_setopt(curl, CURLOPT_HEADERDATA, &ctx);
     curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
     curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, sse_progress_callback);
     curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &ctx);
@@ -780,30 +767,11 @@ namespace {
             != hay.end();
     }
 
-    // icontains over `kind + " " + msg` without materializing the join: a
-    // needle spanning the two halves sits inside the seam window built
-    // from the last needle bytes of one side and the first of the other.
     bool icontains_joined(
         std::string_view kind, std::string_view msg, std::string_view needle)
     {
-        if (icontains(kind, needle) || icontains(msg, needle)) {
-            return true;
-        }
-        if (needle.size() < 2) {
-            return false;
-        }
-        const std::size_t half = needle.size() - 1;
-        std::array<char, 64> seam { };
-        std::size_t used = 0;
-        const std::string_view tail
-            = kind.size() > half ? kind.substr(kind.size() - half) : kind;
-        std::memcpy(seam.data(), tail.data(), tail.size());
-        used += tail.size();
-        seam[used++]                = ' ';
-        const std::string_view head = msg.substr(0, std::min(half, msg.size()));
-        std::memcpy(seam.data() + used, head.data(), head.size());
-        used += head.size();
-        return icontains(std::string_view(seam.data(), used), needle);
+        return icontains(kind, needle) || icontains(msg, needle)
+            || icontains(std::string(kind) + " " + std::string(msg), needle);
     }
 
 } // namespace
@@ -821,19 +789,16 @@ Status parse_api_error(std::string_view body, std::string& message)
     std::string msg;
     std::string kind;
     const JsonValue* err = find_member(root, "error");
-    const auto text_of   = [](const JsonValue* v) -> std::string {
-        return v != nullptr && v->is_string() ? v->as<std::string>() : "";
-    };
     if (err != nullptr && err->is_object()) {
-        msg  = text_of(find_member(*err, "message"));
-        kind = text_of(find_member(*err, "type"));
+        msg  = json_string_member(*err, "message");
+        kind = json_string_member(*err, "type");
         if (kind.empty()) {
-            kind = text_of(find_member(*err, "code"));
+            kind = json_string_member(*err, "code");
         }
     } else if (err != nullptr && err->is_string()) {
         msg = err->as<std::string>();
     } else {
-        msg = text_of(find_member(root, "message"));
+        msg = json_string_member(root, "message");
     }
     if (msg.empty() && kind.empty()) {
         return Status::OK;

@@ -831,7 +831,7 @@ struct CommitFixture {
 TEST_CASE("commit modal commits on Enter and keeps Push reachable")
 {
     if (!imza::test::git_available()) {
-        return;
+        SKIP_TEST("git is not on PATH");
     }
     CommitFixture fixture;
     imza::open_commit_modal(*fixture.state);
@@ -888,7 +888,8 @@ TEST_CASE("commit modal commits on Enter and keeps Push reachable")
     CHECK(committed.find("will be committed to:") == std::string::npos);
 
     const imza::CommandResult log = imza::run_command("git -C "
-            + imza::shell_quote(fixture.scratch.path) + " log -1 --format=%s",
+            + imza::shell_quote(fixture.scratch.path.string())
+            + " log -1 --format=%s",
         std::chrono::seconds { 10 });
     CHECK(imza::trim(log.output) == "Add feature");
 
@@ -904,7 +905,7 @@ TEST_CASE("commit modal commits on Enter and keeps Push reachable")
 TEST_CASE("commit modal names the origin remote when one is configured")
 {
     if (!imza::test::git_available()) {
-        return;
+        SKIP_TEST("git is not on PATH");
     }
     CommitFixture fixture("https://example.test/repo.git");
 

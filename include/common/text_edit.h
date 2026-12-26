@@ -87,14 +87,6 @@ inline std::optional<std::string> replace_text(const std::string& content,
     return out;
 }
 
-// Diff of two file versions as localized hunks: patience diff with a
-// Myers fallback computes the edit script, hunks separated by fewer than
-// 2*context unchanged lines are merged, and large gaps collapse into
-// DiffRow::Kind::SKIP elision rows.
-DiffView make_diff_view(const std::string& path,
-    const std::vector<std::string>& old_lines,
-    const std::vector<std::string>& new_lines);
-
 namespace text_detail {
 
     struct EditSpan {
@@ -390,15 +382,15 @@ namespace text_detail {
             }
         };
 
-        // Git-style hunk grouping: fewer than 2*context unchanged
-        // lines between edits render in full, merging the hunks; larger
-        // gaps keep context on both sides and elide the middle.
+        // Git-style hunk grouping: up to 2*context unchanged lines
+        // between edits merge the hunks; larger gaps keep context on both
+        // sides and elide the middle.
         std::size_t oi = 0;
         std::size_t ni = 0;
         for (const EditSpan& ed : edits) {
             const std::size_t gap_len = ed.old_begin - oi;
             if (gap_len > 0) {
-                if (gap_len >= 2 * context) {
+                if (gap_len > 2 * context) {
                     push_same(oi, oi + context, ni);
                     push_skip(gap_len - 2 * context, oi + context + 1,
                         ni + context + 1);

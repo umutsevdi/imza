@@ -590,37 +590,26 @@ void Environment::_start_git_worker()
             if (refresh_stamp.has_value() && current_stamp == refresh_stamp) {
                 continue;
             }
-            // Anchored to the repository root, like the diff below: the
-            // two must agree.
-            const CommandResult status
-                = run_command(git_command(root,
-                                  "status --porcelain=v1 "
-                                  "--untracked-files=all "
-                                  "--ignore-submodules=dirty"),
-                    std::chrono::seconds { 5 }, { }, { },
-                    StderrCapture::STDOUT_ONLY);
-            const CommandResult branch
-                = run_command(git_command(root, "branch --show-current"),
-                    std::chrono::seconds { 5 }, { }, { },
-                    StderrCapture::STDOUT_ONLY);
+            const std::optional<std::vector<ChangedFile>> changed_files
+                = git_changed_files(root, std::chrono::seconds { 5 });
+            const std::optional<std::string> branch
+                = git_current_branch(root, std::chrono::seconds { 5 });
             const std::optional<std::string> diff = git_working_diff(root,
                 { .renames             = true,
                     .numstat           = true,
                     .patch             = true,
                     .ignore_submodules = true });
-            if (command_ok(status) && command_ok(branch) && diff.has_value()) {
-                std::vector<ChangedFile> changed_files
-                    = parse_git_status(status.output);
-                const std::string branch_name
-                    = normalize_git_branch(branch.output);
-                ChangeSummary changes = summarize_git_diff(*diff);
-                summarize_untracked_files(root, changed_files, changes);
+            if (changed_files.has_value() && branch.has_value()
+                && diff.has_value()) {
+                const std::string branch_name = normalize_git_branch(*branch);
+                ChangeSummary changes         = summarize_git_diff(*diff);
+                summarize_untracked_files(root, *changed_files, changes);
                 const auto current = repository();
                 if (!current || changed_files != current->changed_files
                     || branch_name != current->branch
                     || changes != current->changes) {
                     RepositoryState next;
-                    next.changed_files = std::move(changed_files);
+                    next.changed_files = std::move(*changed_files);
                     next.branch        = branch_name;
                     next.changes       = std::move(changes);
                     _publish_repository(

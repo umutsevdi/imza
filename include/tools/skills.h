@@ -11,12 +11,9 @@
 #include <utility>
 #include <vector>
 
-#include "common/imza_signal.h"
 #include "common/tool_call.h"
 #include "common/types.h"
-#include "network/json.h"
 #include "tools/tool_args.h"
-#include "workspace/attachments.h"
 #include "workspace/skills.h"
 
 namespace imza {

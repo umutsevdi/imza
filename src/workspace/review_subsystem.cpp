@@ -167,10 +167,10 @@ ReviewLoadResult load_repository_review(const std::filesystem::path& root)
     if (review == nullptr) {
         return parsed;
     }
-    const std::string prefix = "git -C " + shell_quote(root);
-    const CommandResult untracked
-        = run_command(prefix + " ls-files --others --exclude-standard",
-            std::chrono::seconds { 5 }, { }, { }, StderrCapture::STDOUT_ONLY);
+    const std::string command
+        = git_command(root, "ls-files --others --exclude-standard");
+    const CommandResult untracked = run_command(command,
+        std::chrono::seconds { 5 }, { }, { }, StderrCapture::STDOUT_ONLY);
     if (command_ok(untracked)) {
         append_untracked(*review, root, untracked.output);
     }
@@ -370,6 +370,7 @@ void ReviewSubsystem::stop()
         std::lock_guard lock(_mutex);
         _reload_pending = false;
     }
+    std::lock_guard worker_lock(_worker_mutex);
     if (_worker.joinable()) {
         _worker.request_stop();
         _worker.join();
@@ -378,6 +379,10 @@ void ReviewSubsystem::stop()
 
 void ReviewSubsystem::_maybe_start_worker()
 {
+    std::lock_guard worker_lock(_worker_mutex);
+    if (!alive()) {
+        return;
+    }
     {
         std::lock_guard lock(_mutex);
         if (_reload_running) {

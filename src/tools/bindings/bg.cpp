@@ -75,9 +75,11 @@ namespace {
 
     void push_status(lua_State* L, const BackgroundProcessStatus& status)
     {
-        lua_createtable(L, 0, 3);
+        lua_createtable(L, 0, 4);
         lua_pushinteger(L, status.exit_code);
         lua_setfield(L, -2, "exit_code");
+        lua_pushnumber(L, status.duration);
+        lua_setfield(L, -2, "duration");
         const char* result = status.running ? "RUNNING"
             : status.timed_out              ? "TIMEOUT"
             : status.exit_code == 0         ? "OK"
@@ -169,8 +171,9 @@ environment.)desc",
 Blocks until the background process `pid` exits. With a positive `timeout`
 (seconds) it returns after that long even if the process is still running;
 without one it waits until exit. Time spent waiting does not consume the
-script's execution budget. Returns `{ exit_code, status, running }` in the
-imza.shell result shape; a timeout leaves the process running.
+script's execution budget. Returns `{ exit_code, status, running,
+duration }` in the imza.shell result shape; a timeout leaves the process
+running, and `duration` is the wall-clock seconds since it was spawned.
 Throws for a pid imza did not start, or one this run does not own.)desc",
             LuaCapability::SHELL,
             "bg.wait: shell access is disabled for this run",
@@ -180,9 +183,10 @@ Throws for a pid imza did not start, or one this run does not own.)desc",
             binding_bg_stop,
             R"desc((pid: integer) returns BgStatus, throws
 Terminates the background process `pid` (its whole process group) and
-returns its final status. A process that already exited is left alone and
-its exit status is returned. Throws for a pid imza did not start, or one
-this run does not own.)desc",
+returns its final status, `duration` being its total run time in seconds.
+A process that already exited is left alone and its exit status is
+returned. Throws for a pid imza did not start, or one this run does not
+own.)desc",
             LuaCapability::SHELL,
             "bg.stop: shell access is disabled for this run",
         },
@@ -194,7 +198,7 @@ const LuaModule& bg_module()
 {
     static constexpr std::string_view types[] = {
         "BgStatus = { exit_code: integer, status: 'OK' | 'ERROR' | 'TIMEOUT' "
-        "| 'RUNNING', running: boolean }",
+        "| 'RUNNING', running: boolean, duration: number }",
     };
     static constexpr LuaModule MODULE { true, "bg",
         "Start, wait on, and stop background processes. Output goes to a "

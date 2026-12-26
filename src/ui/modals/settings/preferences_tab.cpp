@@ -31,10 +31,11 @@ namespace {
         explicit PreferencesTab(std::shared_ptr<ApplicationState> state)
             : _state(std::move(state))
         {
-            _rows          = _make_rows();
-            _instructions  = _state->config->snapshot()->instructions;
-            _instr_input   = make_input(field_option(&_instr_buf, &_instr_cursor,
-                "path, e.g. docs/style.md", [this] { _instr_error.clear(); },
+            _rows         = _make_rows();
+            _instructions = _state->config->snapshot()->instructions;
+            _instr_input  = make_input(field_option(
+                &_instr_buf, &_instr_cursor, "path, e.g. docs/style.md",
+                [this] { _instr_error.clear(); },
                 [this] { _add_instruction(); }));
             _add_button = action_button("Add", [this] { _add_instruction(); });
             _instr_rows.set_add_input(_instr_input);
@@ -295,11 +296,10 @@ namespace {
         // The list rebuilds through the row list's change callback.
         void _write(std::vector<std::string> next)
         {
-            if (!save_preferences(
-                    *_state, [&next](Config& c) {
-                        c.instructions = next;
-                        return true;
-                    })) {
+            if (!save_preferences(*_state, [&next](Config& c) {
+                    c.instructions = next;
+                    return true;
+                })) {
                 _instr_error = "Could not save the configuration.";
                 return;
             }
@@ -342,11 +342,10 @@ namespace {
             const auto ws = _state->environment->workspace();
             std::error_code ec;
             const bool missing = !ws
-                || !std::filesystem::is_regular_file(
-                    path.is_absolute() ? path
-                                       : ws->project_root.value_or(
-                                             ws->working_directory)
-                                             / path,
+                || !std::filesystem::is_regular_file(path.is_absolute()
+                        ? path
+                        : ws->project_root.value_or(ws->working_directory)
+                            / path,
                     ec);
             return hbox({ text(missing ? "✗" : "✓")
                     | color(missing ? HL_RED : HL_GREEN),

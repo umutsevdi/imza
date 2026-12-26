@@ -6,7 +6,6 @@
 
 #include <ftxui/component/component.hpp>
 #include <ftxui/component/component_base.hpp>
-#include <ftxui/component/component_options.hpp>
 #include <ftxui/component/event.hpp>
 #include <ftxui/dom/elements.hpp>
 
@@ -34,22 +33,14 @@ namespace {
                 _tab_names.emplace_back(tab.spec.title);
                 _bodies.push_back(tab.make(_state));
             }
-            // The tab bar is rendered directly, so it has no parent to
-            // decide focus and would otherwise always report focused.
-            // Style it without the inverted focus state; the animated
-            // underline is unaffected.
-            MenuOption tab_option = MenuOption::HorizontalAnimated();
-            tab_option.entries_option.transform = [](const EntryState& s) {
-                Element e = text(s.label);
-                return s.active ? e | bold : e | dim;
-            };
-            tab_option.on_change = [this] { _switch_to(_tab); };
-            _tabs   = Menu(&_tab_names, &_tab, std::move(tab_option));
+            // The tab bar is mouse-only: it switches tabs without taking
+            // keyboard focus from the active body.
+            _tabs   = make_tab_bar(&_tab_names, &_tab,
+                [this] { _switch_to(static_cast<std::size_t>(_tab)); });
             _active = _initial_tab();
             _tab    = static_cast<int>(_active);
-            // Both are children so the tab menu only reports focused when
-            // it is the active child; a detached menu would always be
-            // focused and steal the terminal cursor from the tab body.
+            // The body is the only focusable child, so the tab strip can
+            // never hold the cursor away from the form.
             Add(_body = Container::Vertical({ }));
             Add(_tabs);
             _attach();

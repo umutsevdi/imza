@@ -36,10 +36,7 @@ public:
     // Live user-facing notice, not part of session history.
     std::string notice(std::string_view severity, std::string_view title,
         std::string_view description = { });
-    std::string available_commands(
-        const std::vector<std::tuple<std::string, std::string, std::string>>&
-            commands);
-    // Pre-built payload variants so callers can dedupe before sending.
+    // Pre-built payload variant so callers can dedupe before sending.
     std::string available_commands_payload(const JsonValue& commands);
     std::string config_option_update(const JsonValue& options);
     // Announced whenever the session's mode changes, whoever changed it.

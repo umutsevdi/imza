@@ -289,8 +289,9 @@ int run_installer(const std::filesystem::path& installer)
         return 1;
     }
 #if defined(_WIN32)
-    const CommandResult result = run_attached_command(shell_quote(installer)
-        + " /SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS");
+    const CommandResult result
+        = run_attached_command(shell_quote(installer.string())
+            + " /SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS");
     return result.spawned ? result.exit_code : 1;
 #elif defined(__APPLE__)
     return open_browser(installer.string()) ? 0 : 1;
@@ -301,7 +302,7 @@ int run_installer(const std::filesystem::path& installer)
     }
     command += installer.extension() == ".deb" ? "apt" : "dnf";
     command += " install -y ";
-    command += shell_quote(installer);
+    command += shell_quote(installer.string());
     const CommandResult result = run_attached_command(command);
     return result.spawned ? result.exit_code : 1;
 #endif

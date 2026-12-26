@@ -71,6 +71,21 @@ TEST_CASE("authenticated_route_for serves the cached token outside the "
     CHECK(refresh_calls.load() == 0);
 }
 
+TEST_CASE("connections() names an uncatalogued provider by its id")
+{
+    imza::test::IsolatedDataHome home;
+    imza::Connection connection;
+    connection.id = "no-such-provider";
+    imza::Config config;
+    config.providers.push_back(connection);
+    imza::ProviderStore providers(
+        imza::test::make_config_store(std::move(config)));
+
+    const auto views = providers.connections();
+    REQUIRE(views.size() == 1);
+    CHECK(views[0].name == "no-such-provider");
+}
+
 TEST_CASE("authenticated_route_for fails closed without a refresh token")
 {
     imza::test::IsolatedDataHome home;
@@ -286,7 +301,7 @@ TEST_CASE("a rejected or unroutable derived-endpoint connect fails closed")
 
     // Without its variable the connection cannot route at all, so it never
     // reaches verification and must not report a model list.
-    imza::test::unset_env("DATABRICKS_HOST");
+    const imza::test::ScopedEnv no_databricks("DATABRICKS_HOST", "");
     imza::ProviderStore unroutable(
         imza::test::make_config_store(), counting_models());
     const imza::ConnectOutcome refused = connect_databricks(unroutable);

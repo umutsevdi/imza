@@ -30,7 +30,8 @@ inline bool command_ok(const CommandResult& result)
 // and a discarded stream can never fill a pipe and block the child.
 enum class StderrCapture { MERGE, STDOUT_ONLY };
 
-std::string shell_quote(const std::filesystem::path& path);
+// POSIX single-quotes `text` for /bin/sh; Windows wraps it in double quotes.
+std::string shell_quote(std::string_view text);
 // `env` entries are merged over the inherited environment; empty
 // inherits unchanged.
 CommandResult run_command(const std::string& command,

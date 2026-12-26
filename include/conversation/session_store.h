@@ -45,8 +45,6 @@ public:
         Signal<>::Callback callback);
 
 private:
-    // The active session's file, or empty when none is guarded.
-    std::filesystem::path _active_path() const;
     void _publish(std::vector<SavedSession> entries);
     void _publish_if_current(
         std::vector<SavedSession> entries, std::uint64_t generation);

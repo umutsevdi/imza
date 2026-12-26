@@ -197,13 +197,14 @@ int resolve_shell_request(lua_State* L, std::string_view label,
 
     const GateOutcome gate = authorize_shell(L,
         ShellRequest { out.command, std::chrono::seconds(out.timeout),
-            fs::path(out.workspace), out.env });
+            fs::path(out.workspace), out.env, out.stdin });
     if (!gate) {
         return binding_error(L, gate.denial);
     }
     // Execution uses the authorized request's env, never the raw input.
     out.run_env = gate.shell ? gate.shell->env : out.env;
     out.run_dir = gate.shell ? gate.shell->workspace.string() : out.workspace;
+    out.stdin   = gate.shell ? gate.shell->stdin : out.stdin;
     return 0;
 }
 namespace {

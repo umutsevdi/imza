@@ -232,6 +232,7 @@ void TurnRunner::stop()
         std::lock_guard lock(_wait_mutex);
     }
     _wait_cv.notify_all();
+    _worker.reset();
     _compaction_worker.reset();
 }
 
@@ -453,6 +454,7 @@ void TurnRunner::_drive(std::vector<Message> history, TurnSettings settings)
             _stream_events.clear();
         }
         std::string text_buffer;
+        AssistantTurn reasoning_turn;
         std::string error_msg;
         Status error_status                 = Status::OK;
         bool saw_stream                     = false;
@@ -464,8 +466,8 @@ void TurnRunner::_drive(std::vector<Message> history, TurnSettings settings)
 
         StreamCallback cb =
             [this, model = req.model, connection_id = settings.connection_id,
-                &text_buffer, &error_msg, &error_status, &saw_stream,
-                &received_data, &request_prompt_tokens,
+                &text_buffer, &reasoning_turn, &error_msg, &error_status,
+                &saw_stream, &received_data, &request_prompt_tokens,
                 &stream_updates](const StreamEvent& ev) {
                 if (ev.kind == StreamEvent::Kind::ERROR) {
                     error_status = ev.error;
@@ -489,6 +491,15 @@ void TurnRunner::_drive(std::vector<Message> history, TurnSettings settings)
                 }
                 if (ev.kind == StreamEvent::Kind::CONTENT_DELTA) {
                     text_buffer += ev.text;
+                }
+                if (ev.kind == StreamEvent::Kind::REASONING) {
+                    if (!ev.text.empty()) {
+                        reasoning_turn.reasoning += ev.text;
+                    }
+                    if (!ev.thinking_signature.empty()) {
+                        reasoning_turn.reasoning_signature
+                            = ev.thinking_signature;
+                    }
                 }
                 if (ev.kind == StreamEvent::Kind::USAGE) {
                     request_prompt_tokens = ev.usage.prompt;
@@ -643,8 +654,8 @@ void TurnRunner::_drive(std::vector<Message> history, TurnSettings settings)
         }
 
         const size_t history_before = history.size();
-        _drain_pending_asks(history, text_buffer, active_dialect, settings.mode,
-            settings.capabilities);
+        _drain_pending_asks(history, text_buffer, reasoning_turn,
+            active_dialect, settings.mode, settings.capabilities);
         if (!alive()) {
             return;
         }
@@ -673,7 +684,8 @@ void TurnRunner::_drive(std::vector<Message> history, TurnSettings settings)
 }
 
 void TurnRunner::_drain_pending_asks(std::vector<Message>& history,
-    const std::string& assistant_text, ApiStandard dialect, Session::Mode mode,
+    const std::string& assistant_text, const AssistantTurn& reasoning_turn,
+    ApiStandard dialect, Session::Mode mode,
     std::optional<Capabilities> capabilities)
 {
     std::vector<Message> tool_msgs;
@@ -750,10 +762,8 @@ void TurnRunner::_drain_pending_asks(std::vector<Message>& history,
         return;
     }
 
-    const std::optional<AssistantTurn> reasoning_source
-        = _state->session->last_assistant();
-    Message assistant = assistant_message(assistant_text,
-        reasoning_source.has_value() ? &*reasoning_source : nullptr, dialect);
+    Message assistant
+        = assistant_message(assistant_text, &reasoning_turn, dialect);
     for (const auto& ev : events) {
         if (ev.kind == StreamEvent::Kind::TOOL_CALL) {
             assistant.tool_calls.push_back(ToolCallEntry {

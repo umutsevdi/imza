@@ -45,32 +45,17 @@ namespace {
         return "Document:";
     }
 
-    std::string string_member(const JsonValue& value, std::string_view key)
-    {
-        const JsonValue* found = find_member(value, key);
-        if (found == nullptr || !found->is_string()) {
-            return { };
-        }
-        return found->get<std::string>();
-    }
-
     // Converts a stored local "%Y-%m-%d %H:%M:%S" stamp to the RFC 3339
     // form ACP's updatedAt requires, in UTC so the Z suffix is honest.
     // Unparseable input yields an empty string.
     std::string rfc3339_from_local(std::string_view local_stamp)
     {
-        std::tm tm { };
-        std::istringstream in { std::string(local_stamp) };
-        in >> std::get_time(&tm, "%Y-%m-%d %H:%M:%S");
-        if (in.fail()) {
+        const auto parsed = parse_local_time(local_stamp, "%Y-%m-%d %H:%M:%S");
+        if (!parsed.has_value()) {
             return { };
         }
-        tm.tm_isdst             = -1;
-        const std::time_t value = std::mktime(&tm);
-        if (value == static_cast<std::time_t>(-1)) {
-            return { };
-        }
-        const std::tm utc = utc_tm(value);
+        const std::tm utc
+            = utc_tm(std::chrono::system_clock::to_time_t(*parsed));
         std::ostringstream out;
         out << std::put_time(&utc, "%Y-%m-%dT%H:%M:%SZ");
         return std::move(out).str();
@@ -155,9 +140,9 @@ namespace {
         } else if (content != nullptr && content->is_array()) {
             std::size_t index = 1;
             for (const JsonValue& block : content->get<JsonValue::array_t>()) {
-                if (string_member(block, "type") == "text") {
+                if (json_string_member(block, "type") == "text") {
                     fields["card" + std::to_string(index)]
-                        = string_member(block, "text");
+                        = json_string_member(block, "text");
                 }
                 ++index;
             }
@@ -336,7 +321,7 @@ void AcpInterface::handle_notification(
     if (name != "session/cancel") {
         return; // Unknown notifications are ignored per spec.
     }
-    const std::string session_id = string_member(params, "sessionId");
+    const std::string session_id = json_string_member(params, "sessionId");
     std::lock_guard lock(_mutex);
     auto session = find_session(session_id);
     if (session == nullptr) {
@@ -356,7 +341,7 @@ JsonValue AcpInterface::call_client(
 {
     std::int64_t call_id = 0;
     std::future<JsonValue> reply;
-    const std::string session_id = string_member(params, "sessionId");
+    const std::string session_id = json_string_member(params, "sessionId");
     {
         std::lock_guard lock(_mutex);
         auto session = find_session(session_id);
@@ -459,7 +444,12 @@ JsonValue AcpInterface::available_commands_payload(AcpSession& session)
                 "Mention as $" + skill.name + " in a prompt");
         }
     }
-    return session.updates.available_commands(commands);
+    JsonValue::array_t entries;
+    entries.reserve(commands.size());
+    for (const auto& [name, description, hint] : commands) {
+        entries.push_back(available_command(name, description, hint));
+    }
+    return JsonValue(std::move(entries));
 }
 
 void AcpInterface::send_available_commands(AcpSession& session)
@@ -604,16 +594,21 @@ void AcpInterface::handle_session_new(
     }
 
     std::shared_ptr<AcpSession> observer_target;
+    bool collision = false;
     {
         std::lock_guard lock(_mutex);
         auto [entry, inserted] = _sessions.try_emplace(protocol_id,
             std::make_shared<AcpSession>(
                 protocol_id, state, UpdateBuilder(protocol_id)));
         if (!inserted) {
-            reply_error(id, RPC_INTERNAL_ERROR, "session id collision");
-            return;
+            collision = true;
+        } else {
+            observer_target = entry->second;
         }
-        observer_target = entry->second;
+    }
+    if (collision) {
+        reply_error(id, RPC_INTERNAL_ERROR, "session id collision");
+        return;
     }
     // Outside the adapter mutex: the signals subscribed here replay to
     // ready subscribers synchronously, and their callbacks take _mutex.
@@ -635,7 +630,7 @@ void AcpInterface::handle_session_new(
 void AcpInterface::handle_session_load(
     const JsonValue& id, std::string_view method, const JsonValue& params)
 {
-    const std::string requested     = string_member(params, "sessionId");
+    const std::string requested     = json_string_member(params, "sessionId");
     std::vector<SavedSession> saved = saved_sessions_of(_client_label);
     const auto found                = std::find_if(
         saved.begin(), saved.end(), [&](const SavedSession& entry) {
@@ -689,17 +684,23 @@ void AcpInterface::handle_session_load(
     install_additional_directories(*state, params);
 
     std::shared_ptr<AcpSession> observer_target;
+    bool collision = false;
     {
         std::lock_guard lock(_mutex);
         auto [entry, inserted] = _sessions.try_emplace(protocol_id,
             std::make_shared<AcpSession>(
                 protocol_id, state, UpdateBuilder(protocol_id)));
         if (!inserted) {
-            reply_error(id, RPC_INTERNAL_ERROR, "session id collision");
-            return;
+            collision = true;
+        } else {
+            entry->second->lock = std::move(std::get<FileLock>(guard));
+            observer_target     = entry->second;
         }
-        entry->second->lock = std::move(std::get<FileLock>(guard));
-        observer_target     = entry->second;
+    }
+    // Outside the adapter mutex: reply_error takes it itself.
+    if (collision) {
+        reply_error(id, RPC_INTERNAL_ERROR, "session id collision");
+        return;
     }
     // Outside the adapter mutex: see handle_session_new.
     install_observer(*observer_target);
@@ -893,7 +894,7 @@ void AcpInterface::run_prompt_turn(const JsonValue& id,
 
 bool AcpInterface::accept_cwd(const JsonValue& id, const JsonValue& params)
 {
-    const std::string requested = string_member(params, "cwd");
+    const std::string requested = json_string_member(params, "cwd");
     if (requested.empty()) {
         return true;
     }
@@ -916,7 +917,7 @@ void AcpInterface::handle_session_list(
     const JsonValue& id, const JsonValue& params)
 {
     std::vector<SavedSession> saved = saved_sessions_of(_client_label);
-    const std::string requested_cwd = string_member(params, "cwd");
+    const std::string requested_cwd = json_string_member(params, "cwd");
     if (!requested_cwd.empty()) {
         // Checked before canonicalizing: weakly_canonical resolves a
         // relative path against the cwd and would return it absolute.
@@ -946,7 +947,7 @@ void AcpInterface::handle_session_list(
     // Opaque offset cursor; the listing is sorted, so it is stable.
     constexpr std::size_t PAGE = 100;
     std::size_t offset         = 0;
-    const std::string cursor   = string_member(params, "cursor");
+    const std::string cursor   = json_string_member(params, "cursor");
     if (!cursor.empty()) {
         try {
             offset = static_cast<std::size_t>(std::stoull(cursor));
@@ -980,7 +981,7 @@ void AcpInterface::handle_session_list(
 void AcpInterface::handle_session_delete(
     const JsonValue& id, const JsonValue& params)
 {
-    const std::string session_id    = string_member(params, "sessionId");
+    const std::string session_id    = json_string_member(params, "sessionId");
     std::vector<SavedSession> saved = saved_sessions_of(_client_label);
     const auto found                = std::find_if(
         saved.begin(), saved.end(), [&](const SavedSession& entry) {
@@ -1016,20 +1017,25 @@ void AcpInterface::handle_session_delete(
 void AcpInterface::handle_session_close(
     const JsonValue& id, const JsonValue& params)
 {
-    const std::string session_id = string_member(params, "sessionId");
+    const std::string session_id = json_string_member(params, "sessionId");
     std::shared_ptr<AcpSession> session;
+    bool unknown = false;
     {
         std::lock_guard lock(_mutex);
-        // Idempotent: an unknown or already-closed session succeeds.
         const auto found = _sessions.find(session_id);
+        // Idempotent: an unknown or already-closed session succeeds.
         if (found == _sessions.end()) {
-            reply(id, json_object());
-            return;
+            unknown = true;
+        } else {
+            session = found->second;
+            // Dropping the map's reference releases the file lock; a running
+            // prompt thread keeps the session itself alive to finish cleanly.
+            _sessions.erase(found);
         }
-        session = found->second;
-        // Dropping the map's reference releases the file lock; a running
-        // prompt thread keeps the session itself alive to finish cleanly.
-        _sessions.erase(found);
+    }
+    if (unknown) {
+        reply(id, json_object());
+        return;
     }
     // Cancel any work as if session/cancel had been sent.
     session->state->session->request_interrupt();
@@ -1039,12 +1045,12 @@ void AcpInterface::handle_session_close(
 void AcpInterface::handle_set_config_option(
     const JsonValue& id, const JsonValue& params, std::string_view method)
 {
-    const std::string session_id = string_member(params, "sessionId");
+    const std::string session_id = json_string_member(params, "sessionId");
     // The legacy session/set_mode method names the target differently from
     // session/set_config_option; both reach the same switch.
     const bool legacy_mode = method == "session/set_mode";
     const std::string config_id
-        = legacy_mode ? "mode" : string_member(params, "configId");
+        = legacy_mode ? "mode" : json_string_member(params, "configId");
     const JsonValue* value = find_member(params, "value");
     std::string typed      = value != nullptr && value->is_string()
         ? value->get<std::string>()
@@ -1055,7 +1061,7 @@ void AcpInterface::handle_set_config_option(
         typed      = typed_bool ? "true" : "false";
     }
     if (legacy_mode) {
-        typed = string_member(params, "modeId");
+        typed = json_string_member(params, "modeId");
     }
     const bool switching_mode
         = config_id == "mode" && (typed == "plan" || typed == "build");
@@ -1077,15 +1083,13 @@ void AcpInterface::handle_set_config_option(
     }
     std::shared_ptr<ApplicationState> mode_target;
     std::shared_ptr<ApplicationState> options_target;
+    bool unknown = false;
     {
         std::lock_guard lock(_mutex);
         auto session = find_session(session_id);
         if (session == nullptr) {
-            reply_error(
-                id, ERR_RESOURCE_NOT_FOUND, "unknown session", session_id);
-            return;
-        }
-        if (switching_mode) {
+            unknown = true;
+        } else if (switching_mode) {
             mode_target = session->state;
         } else if (config_id == "skip_permissions") {
             // Does not reach the provider store, so no callback re-entry.
@@ -1093,6 +1097,10 @@ void AcpInterface::handle_set_config_option(
         } else {
             options_target = session->state;
         }
+    }
+    if (unknown) {
+        reply_error(id, ERR_RESOURCE_NOT_FOUND, "unknown session", session_id);
+        return;
     }
     // set_mode publishes synchronously on this thread and the observer
     // re-locks _mutex, so it must run outside the lock. Same rule for
@@ -1388,7 +1396,7 @@ std::future<ModalResult> AcpInterface::request_modal(
         std::string reason;
         if (const JsonValue* meta = find_member(raw, "_meta");
             meta != nullptr && meta->is_object()) {
-            reason = string_member(*meta, "_imza.reject_reason");
+            reason = json_string_member(*meta, "_imza.reject_reason");
         }
         if (permission_outcome_rejects_always(raw) && reason.empty()) {
             // No deny-store exists yet: the rejection applies to this
@@ -1445,8 +1453,14 @@ void AcpInterface::stop()
     _prompt_threads.clear();
     // Erasing releases each session's chat-active lock; without this,
     // an editor-driven process exit would leave sessions looking locked.
-    std::lock_guard lock(_mutex);
-    _sessions.clear();
+    // Destroy outside `_mutex` so disconnecting signal subscriptions cannot
+    // deadlock against a worker callback that acquires `_mutex`.
+    std::map<std::string, std::shared_ptr<AcpSession>> doomed;
+    {
+        std::lock_guard lock(_mutex);
+        doomed = std::move(_sessions);
+    }
+    doomed.clear();
 }
 
 } // namespace imza::acp

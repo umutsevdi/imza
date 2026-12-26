@@ -237,12 +237,6 @@ std::string Session::session_id() const
     return _session_id;
 }
 
-std::string Session::client() const
-{
-    std::lock_guard lock(_mutex);
-    return _client;
-}
-
 Session::Phase Session::phase() const
 {
     std::lock_guard lock(_mutex);
@@ -760,7 +754,8 @@ void Session::append_item(ConversationItem item)
 
 void Session::append_notice(std::string text)
 {
-    const std::string& published = text;
+    // Copy before the move below.
+    const std::string published = text;
     {
         std::lock_guard lock(_mutex);
         _dirty = true;
@@ -784,15 +779,19 @@ Signal<const std::string&>::Subscription Session::subscribe_to_error(
 
 std::pair<std::size_t, std::size_t> Session::begin_compaction()
 {
-    std::lock_guard lock(_mutex);
-    const std::size_t id     = _next_compaction_id++;
-    const std::size_t prefix = last_user_turn_index(*_items).value_or(0);
-    _ensure_unique(_items);
-    _items->emplace_back(
-        CompactionEvent { id, CompactionEvent::Status::RUNNING });
-    ++_running_compactions;
+    std::pair<std::size_t, std::size_t> result;
+    {
+        std::lock_guard lock(_mutex);
+        const std::size_t id     = _next_compaction_id++;
+        const std::size_t prefix = last_user_turn_index(*_items).value_or(0);
+        _ensure_unique(_items);
+        _items->emplace_back(
+            CompactionEvent { id, CompactionEvent::Status::RUNNING });
+        ++_running_compactions;
+        result = { id, prefix };
+    }
     _compaction_changed.publish();
-    return { id, prefix };
+    return result;
 }
 
 CompactionEvent* Session::_find_compaction_locked(std::size_t id)
@@ -816,37 +815,43 @@ bool Session::_complete_compaction_locked(
     event->status = status;
     _dirty        = true;
     --_running_compactions;
-    _compaction_changed.publish();
     return true;
 }
 
 void Session::finish_compaction(std::size_t id, std::string summary,
     std::size_t compacted_item_count, bool success)
 {
-    std::lock_guard lock(_mutex);
-    _ensure_unique(_items);
-    if (!_complete_compaction_locked(id,
-            success ? CompactionEvent::Status::COMPLETED
-                    : CompactionEvent::Status::FAILED)) {
-        return;
+    {
+        std::lock_guard lock(_mutex);
+        _ensure_unique(_items);
+        if (!_complete_compaction_locked(id,
+                success ? CompactionEvent::Status::COMPLETED
+                        : CompactionEvent::Status::FAILED)) {
+            return;
+        }
+        if (success) {
+            _compacted_summary    = std::move(summary);
+            _compacted_item_count = compacted_item_count;
+        }
     }
-    if (success) {
-        _compacted_summary    = std::move(summary);
-        _compacted_item_count = compacted_item_count;
-    }
+    _compaction_changed.publish();
 }
 
 void Session::complete_manual_compaction(
     std::size_t id, std::string summary, std::size_t absorbed_items)
 {
-    std::lock_guard lock(_mutex);
-    _ensure_unique(_items);
-    if (!_complete_compaction_locked(id, CompactionEvent::Status::COMPLETED)) {
-        return;
+    {
+        std::lock_guard lock(_mutex);
+        _ensure_unique(_items);
+        if (!_complete_compaction_locked(
+                id, CompactionEvent::Status::COMPLETED)) {
+            return;
+        }
+        _compacted_summary = fold_compaction_summary(
+            std::move(_compacted_summary), std::move(summary));
+        _compacted_item_count += absorbed_items;
     }
-    _compacted_summary = fold_compaction_summary(
-        std::move(_compacted_summary), std::move(summary));
-    _compacted_item_count += absorbed_items;
+    _compaction_changed.publish();
 }
 
 ToolCall* Session::_find_tool_locked(
@@ -907,6 +912,7 @@ void Session::fill_tool_result(
     // stable without an unbounded copy of the result text.
     std::shared_ptr<const std::vector<ConversationItem>> buffer;
     const ToolCall* finished = nullptr;
+    ToolResultObserver observer;
     {
         std::lock_guard lock(_mutex);
         _ensure_unique(_items);
@@ -917,12 +923,12 @@ void Session::fill_tool_result(
         }
         // Same lock as the result, so stack order matches transcript order.
         _push_undo_locked(std::move(changes));
-        buffer = _items;
+        buffer   = _items;
+        observer = _tool_result_observer;
     }
     // Outside the lock: external interfaces push the final update.
-    if (_tool_result_observer && finished != nullptr
-        && !finished->call_id.empty()) {
-        _tool_result_observer(*finished);
+    if (observer && finished != nullptr && !finished->call_id.empty()) {
+        observer(*finished);
     }
 }
 
@@ -1315,18 +1321,20 @@ std::vector<Message> Session::build_history(
 void Session::apply(const StreamEvent& ev, const ModelPricing& pricing)
 {
     bool usage_changed = false;
+    StreamObserver observer;
     {
         std::lock_guard lock(_mutex);
         _apply_locked(ev, pricing);
         usage_changed = ev.kind == StreamEvent::Kind::USAGE;
+        observer      = _stream_observer;
     }
     // Published outside the session lock: subscribers read status_view(),
     // which takes this mutex.
     if (usage_changed) {
         _usage_changed.publish();
     }
-    if (_stream_observer) {
-        _stream_observer(ev);
+    if (observer) {
+        observer(ev);
     }
 }
 

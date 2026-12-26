@@ -228,4 +228,14 @@ inline const JsonValue* find_member(
 // capability objects).
 inline JsonValue json_object() { return JsonValue(JsonValue::object_t { }); }
 
+// The string value of `object[key]`, or `fallback` when the member is
+// absent or not a string.
+inline std::string json_string_member(const JsonValue& object,
+    std::string_view key, std::string_view fallback = { })
+{
+    const JsonValue* found = find_member(object, key);
+    return found != nullptr && found->is_string() ? found->get<std::string>()
+                                                  : std::string(fallback);
+}
+
 } // namespace imza

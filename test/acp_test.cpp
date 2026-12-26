@@ -920,15 +920,16 @@ TEST_CASE("session/new reply advertises availableCommands")
     const std::string id = created_session_id(sink.snapshot());
     REQUIRE_FALSE(id.empty());
     imza::test::wait_for_environment(*state);
-    bool reply_has_commands = false;
-    for (const std::string& line : sink.snapshot()) {
-        if (line.find("\"id\":1") != std::string::npos
-            && line.find("availableCommands") != std::string::npos) {
-            reply_has_commands = true;
-        }
-    }
-    CHECK(reply_has_commands);
-    CHECK(contains_line(sink.snapshot(), "demo-skill"));
+    const std::string reply = reply_for(sink.snapshot(), 1);
+    JsonValue parsed;
+    REQUIRE(imza::json_parse(reply, parsed));
+    const JsonValue* commands = imza::find_member(parsed, "result");
+    REQUIRE(commands != nullptr);
+    commands = imza::find_member(*commands, "availableCommands");
+    REQUIRE(commands != nullptr);
+    // An array of commands, not the serialized update frame.
+    REQUIRE(commands->is_array());
+    CHECK(reply.find("demo-skill") != std::string::npos);
 }
 
 TEST_CASE("config option updates are deduped per session")
@@ -989,6 +990,31 @@ TEST_CASE("available commands include discovered skills")
                    "\"sessionUpdate\":\"available_commands_update\"")
             && contains_line(sink.snapshot(), "demo-skill");
     }));
+    // The update carries the array itself, not a nested frame.
+    for (const std::string& line : sink.snapshot()) {
+        if (line.find("\"available_commands_update\"") != std::string::npos) {
+            CHECK(line.find("\"availableCommands\":[") != std::string::npos);
+        }
+    }
+}
+
+// Both used to reply while holding the adapter mutex, deadlocking.
+TEST_CASE("requests naming an unknown session reply instead of hanging")
+{
+    auto state = imza::test::make_test_state();
+    WireSink sink;
+    imza::acp::AcpInterface interface(*state, { });
+    interface.set_writer([&sink](std::string_view line) { sink.write(line); });
+    initialize(interface);
+    interface.handle_request(JsonValue(1), "session/close",
+        object_of({ { "sessionId", JsonValue("no-such-session") } }));
+    CHECK(reply_for(sink.snapshot(), 1).find("\"result\":{}")
+        != std::string::npos);
+    interface.handle_request(JsonValue(2), "session/set_config_option",
+        object_of({ { "sessionId", JsonValue("no-such-session") },
+            { "configId", JsonValue("thought_level") },
+            { "value", JsonValue("high") } }));
+    CHECK(reply_for(sink.snapshot(), 2).find("-32002") != std::string::npos);
 }
 
 TEST_CASE("usage changes push usage_update to the client")

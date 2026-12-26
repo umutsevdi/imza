@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <ctime>
 #include <filesystem>
 #include <iomanip>
@@ -50,8 +51,8 @@ inline std::string portable_string(const std::filesystem::path& path)
 inline std::string env_or_empty(const char* key)
 {
 #ifdef _WIN32
-    char* buf = nullptr;
-    size_t sz = 0;
+    char* buf      = nullptr;
+    std::size_t sz = 0;
     if (_dupenv_s(&buf, &sz, key) != 0 || buf == nullptr) {
         return "";
     }
@@ -180,8 +181,8 @@ inline std::string expand_env_vars(const std::string& text)
 }
 inline std::string_view trim(std::string_view s)
 {
-    size_t b = 0;
-    size_t e = s.size();
+    std::size_t b = 0;
+    std::size_t e = s.size();
     while (b < e && std::isspace(static_cast<unsigned char>(s[b]))) {
         ++b;
     }
@@ -348,8 +349,8 @@ inline std::size_t utf8_valid_sequence_length(
     }
     return length;
 }
-// Number of display columns: one per UTF-8 sequence.
-inline std::size_t utf8_width(std::string_view s)
+// Code points, not display columns.
+inline std::size_t utf8_codepoint_count(std::string_view s)
 {
     std::size_t w = 0;
     for (std::size_t i = 0; i < s.size();) {

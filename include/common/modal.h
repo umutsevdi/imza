@@ -80,7 +80,12 @@ struct CommitModal { };
 // The one settings surface: a tab per configuration area, opened on
 // `tab`. `on(tab)` is the single way other code reaches a settings tab.
 enum class SettingsTabId {
-    PREFERENCES, PERMISSIONS, CONNECTIONS, MCP, SKILLS, SUBAGENTS
+    PREFERENCES,
+    PERMISSIONS,
+    CONNECTIONS,
+    MCP,
+    SKILLS,
+    SUBAGENTS
 };
 
 // What the Skills tab lists when it opens; the view refreshes it from

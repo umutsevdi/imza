@@ -1236,11 +1236,11 @@ namespace {
     std::string editor_command(const std::filesystem::path& path)
     {
 #if defined(_WIN32)
-        return "cmd /c start \"\" " + shell_quote(path);
+        return "cmd /c start \"\" " + shell_quote(path.string());
 #elif defined(__APPLE__)
-        return "open -t " + shell_quote(path);
+        return "open -t " + shell_quote(path.string());
 #else
-        return "xdg-open " + shell_quote(path);
+        return "xdg-open " + shell_quote(path.string());
 #endif
     }
 

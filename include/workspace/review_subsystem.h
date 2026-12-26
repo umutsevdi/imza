@@ -117,6 +117,7 @@ private:
     void _publish();
     void _maybe_start_worker();
     mutable std::mutex _mutex;
+    std::mutex _worker_mutex;
     Snapshot _state;
     std::size_t _next_comment_id = 1;
     std::filesystem::path _reload_root;

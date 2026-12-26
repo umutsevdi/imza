@@ -36,19 +36,6 @@ namespace {
     // `security -i` splits a stdin line longer than this into two commands.
     constexpr std::size_t SECURITY_LINE_LIMIT = 4096;
 
-    // Single-quote for /bin/sh, the form `security` sees through its shell.
-    std::string quote(std::string_view text)
-    {
-        std::string out = "'";
-        for (const char character : text) {
-            if (character == '\'') {
-                out += "'\\''";
-            } else {
-                out += character;
-            }
-        }
-        return out + "'";
-    }
 #endif
 
 #if !defined(_WIN32) && !defined(__APPLE__)
@@ -162,8 +149,8 @@ namespace {
         return value;
 #elif defined(__APPLE__)
         const CommandResult result = run_command(std::string(SECURITY_BIN)
-                + " find-generic-password -s " + quote(SERVICE) + " -a "
-                + quote(key) + " -w",
+                + " find-generic-password -s " + shell_quote(SERVICE) + " -a "
+                + shell_quote(key) + " -w",
             COMMAND_TIMEOUT);
         if (!command_ok(result)) {
             status
@@ -236,8 +223,9 @@ namespace {
         // The value travels on stdin: `security -i` reads commands from there,
         // so the secret never appears in the process table.
         const std::string command = "add-generic-password -U -s "
-            + quote(SERVICE) + " -a " + quote(key) + " -w "
-            + quote(std::string(BASE64_PREFIX) + base64_encode(value)) + "\n";
+            + shell_quote(SERVICE) + " -a " + shell_quote(key) + " -w "
+            + shell_quote(std::string(BASE64_PREFIX) + base64_encode(value))
+            + "\n";
         if (command.size() >= SECURITY_LINE_LIMIT) {
             return fail("the secret is too long for the keychain command");
         }
@@ -284,8 +272,8 @@ namespace {
         return Status::OK;
 #elif defined(__APPLE__)
         const CommandResult result = run_command(std::string(SECURITY_BIN)
-                + " delete-generic-password -s " + quote(SERVICE) + " -a "
-                + quote(key),
+                + " delete-generic-password -s " + shell_quote(SERVICE) + " -a "
+                + shell_quote(key),
             COMMAND_TIMEOUT);
         if (!command_ok(result)) {
             return result.output.find("could not be found") != std::string::npos

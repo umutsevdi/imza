@@ -51,6 +51,17 @@ TEST_CASE("session compaction replaces only old model history")
     CHECK(history[3].type == imza::Message::Type::ASSISTANT);
 }
 
+TEST_CASE("append_notice publishes the appended text to subscribers")
+{
+    imza::Session session;
+    std::string published;
+    auto subscription = session.subscribe_to_notice(
+        [&](const std::string& text) { published = text; });
+
+    session.append_notice("something happened");
+    CHECK(published == "something happened");
+}
+
 TEST_CASE("session reports pending turns, queued messages and tools")
 {
     imza::Session session;

@@ -1093,17 +1093,15 @@ TEST_CASE("json-rpc framing is shared by every protocol adapter")
 
 TEST_CASE("sigv4_headers matches the AWS published GET vector")
 {
-    imza::test::set_env(
+    const imza::test::ScopedEnv fake_time(
         "IMZA_FAKE_UNIX_TIME", "1440938160"); // 20150830T123600Z
-    imza::test::set_env("AWS_REGION", "us-east-1");
+    const imza::test::ScopedEnv region("AWS_REGION", "us-east-1");
     imza::AwsCredentials credentials;
     credentials.access_key = "AKIDEXAMPLE";
     credentials.secret_key = "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY";
 
     const std::vector<std::string> headers = imza::sigv4_headers(
         credentials, "GET", "https://example.amazonaws.com/", "");
-    imza::test::unset_env("IMZA_FAKE_UNIX_TIME");
-    imza::test::unset_env("AWS_REGION");
 
     REQUIRE(headers.size() == 2);
     CHECK(headers[0] == "x-amz-date: 20150830T123600Z");
@@ -1122,7 +1120,7 @@ TEST_CASE("sigv4_headers matches the AWS published GET vector")
 
 TEST_CASE("sigv4_headers signs payload and session token")
 {
-    imza::test::set_env(
+    const imza::test::ScopedEnv fake_time(
         "IMZA_FAKE_UNIX_TIME", "1767225600"); // 20260101T000000Z
     imza::AwsCredentials credentials;
     credentials.access_key = "AKIDEXAMPLE";
@@ -1135,7 +1133,6 @@ TEST_CASE("sigv4_headers signs payload and session token")
         = imza::sigv4_headers(credentials, "POST",
             "https://bedrock-runtime.eu-west-1.amazonaws.com/chat/completions",
             "{\"model\":\"claude\"}");
-    imza::test::unset_env("IMZA_FAKE_UNIX_TIME");
 
     REQUIRE(headers.size() == 3);
     CHECK(headers[1] == "x-amz-security-token: " + credentials.session_token);
@@ -1152,7 +1149,7 @@ TEST_CASE("sigv4_headers signs payload and session token")
 
 TEST_CASE("sigv4_headers region derives from the bedrock host")
 {
-    imza::test::set_env("IMZA_FAKE_UNIX_TIME", "1767225600");
+    const imza::test::ScopedEnv fake_time("IMZA_FAKE_UNIX_TIME", "1767225600");
     imza::AwsCredentials credentials;
     credentials.access_key = "AKIDEXAMPLE";
     credentials.secret_key = "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY";
@@ -1161,7 +1158,6 @@ TEST_CASE("sigv4_headers region derives from the bedrock host")
         "POST",
         "https://bedrock-runtime.ap-southeast-2.amazonaws.com/chat/completions",
         "{}");
-    imza::test::unset_env("IMZA_FAKE_UNIX_TIME");
     REQUIRE(headers.size() == 2);
     CHECK(headers[1].find("/ap-southeast-2/bedrock/aws4_request")
         != std::string::npos);

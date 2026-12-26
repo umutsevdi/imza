@@ -84,4 +84,6 @@ TEST_CASE("html_to_text handles markup, entities, and text")
     CHECK(imza::html_to_text("&#xDFFF;") == "&#xDFFF;");
     CHECK(imza::html_to_text("&#xD7FF;") != "&#xD7FF;");
     CHECK(imza::html_to_text("<p>&#xD800; ok</p>") == "&#xD800; ok");
+    CHECK(imza::html_to_text("&#12abc;") == "&#12abc;");
+    CHECK(imza::html_to_text("&#x1g;") == "&#x1g;");
 }

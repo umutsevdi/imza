@@ -623,11 +623,11 @@ namespace {
                 undo_hint = " · /undo (" + std::to_string(undo_depth)
                     + (undo_depth == 1 ? " change)" : " changes)");
             }
-            const int hint_width
-                = std::min(static_cast<int>(utf8_width(_hints.input_hint)),
-                    std::max(0,
-                        ctx.width - static_cast<int>(undo_hint.size())
-                            - (auto_on ? 6 : 0)));
+            const int hint_width = std::min(
+                static_cast<int>(utf8_codepoint_count(_hints.input_hint)),
+                std::max(0,
+                    ctx.width - static_cast<int>(undo_hint.size())
+                        - (auto_on ? 6 : 0)));
             Element hint_line = hbox({
                 text(auto_on ? " auto " : "") | color(PANEL_COLOR)
                     | bgcolor(HL_RED),

@@ -56,29 +56,30 @@ namespace {
             : _state(std::move(state))
             , _layout(std::move(layout))
             , _workflow(std::move(workflow))
-            , _workspace_subscription(
-                  _state->environment->subscribe_to_workspace_change([this] {
+        {
+            _workspace_subscription
+                = _state->environment->subscribe_to_workspace_change([this] {
                       _cwd_dirty.store(true);
                       animation::RequestAnimationFrame();
-                  }))
-            , _repository_subscription(
-                  _state->environment->subscribe_to_repository_change(
-                      [] { animation::RequestAnimationFrame(); }))
-            , _subagent_subscription(_state->subagents->subscribe_to_change(
-                  [](const SubagentEvent&) {
-                      animation::RequestAnimationFrame();
-                  }))
-            , _compaction_subscription(
-                  _state->session->subscribe_to_compaction_change(
-                      [] { animation::RequestAnimationFrame(); }))
-            , _provider_subscription(
-                  _state->providers->subscribe_to_change([this] {
-                      _provider_dirty.store(true);
-                      animation::RequestAnimationFrame();
-                  }))
-            , _credential_subscription(_state->credentials->subscribe_to_change(
-                  [] { animation::RequestAnimationFrame(); }))
-        {
+                  });
+            _repository_subscription
+                = _state->environment->subscribe_to_repository_change(
+                    [] { animation::RequestAnimationFrame(); });
+            _subagent_subscription = _state->subagents->subscribe_to_change(
+                [](const SubagentEvent&) {
+                    animation::RequestAnimationFrame();
+                });
+            _compaction_subscription
+                = _state->session->subscribe_to_compaction_change(
+                    [] { animation::RequestAnimationFrame(); });
+            _provider_subscription = _state->providers->subscribe_to_change(
+                [this] {
+                    _provider_dirty.store(true);
+                    animation::RequestAnimationFrame();
+                });
+            _credential_subscription
+                = _state->credentials->subscribe_to_change(
+                    [] { animation::RequestAnimationFrame(); });
         }
 
         Element OnRender() override
@@ -240,6 +241,10 @@ namespace {
         std::optional<Capabilities> _capabilities;
         bool _capabilities_valid = false;
         std::atomic<bool> _provider_dirty { false };
+        std::atomic<bool> _cwd_dirty { true };
+        std::string _cwd_text;
+        // Declared last so subscriptions disconnect before any state they
+        // touch is destroyed.
         Signal<>::Subscription _workspace_subscription;
         Signal<>::Subscription _repository_subscription;
         Signal<const SubagentEvent&>::Subscription _subagent_subscription;
@@ -316,9 +321,6 @@ namespace {
             }
             return _cwd_text;
         }
-
-        std::atomic<bool> _cwd_dirty { true };
-        std::string _cwd_text;
     };
 } // namespace
 

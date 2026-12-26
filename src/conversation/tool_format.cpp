@@ -105,28 +105,18 @@ namespace {
         { "mcp.call", MCP },
     };
 
-    bool is_legacy_skill_name(const std::string& name)
-    {
-        return name == "skill";
-    }
-
-    bool is_legacy_module_name(const std::string& name)
-    {
-        return name == "load";
-    }
-
 } // namespace
 
 // Loader calls across roster generations: pre-rename transcripts carry
 // the bare wire names.
 bool is_skill_call(const std::string& name)
 {
-    return name == "load_skill" || is_legacy_skill_name(name);
+    return name == "load_skill" || name == "skill";
 }
 
 bool is_module_call(const std::string& name)
 {
-    return name == "load_module" || is_legacy_module_name(name);
+    return name == "load_module" || name == "load";
 }
 
 std::string tool_display_name(const std::string& name)

@@ -226,7 +226,7 @@ namespace {
         const std::vector<wchar_t> env_block = windows_environment_block(env);
         if (!CreateProcessW(nullptr, cmdline.data(), nullptr, nullptr, TRUE,
                 CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
-                    | CREATE_UNICODE_ENVIRONMENT,
+                    | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
                 env_block.empty() ? nullptr
                                   : const_cast<wchar_t*>(env_block.data()),
                 wide_directory.empty() ? nullptr : wide_directory.c_str(),
@@ -236,7 +236,6 @@ namespace {
             }
             return false;
         }
-        CloseHandle(process.hThread);
         if (out_file != INVALID_HANDLE_VALUE) {
             CloseHandle(out_file);
         }
@@ -244,6 +243,8 @@ namespace {
         if (job != nullptr) {
             AssignProcessToJobObject(job, process.hProcess);
         }
+        ResumeThread(process.hThread);
+        CloseHandle(process.hThread);
         const auto terminate = [&] {
             if (job != nullptr) {
                 TerminateJobObject(job, 124);
@@ -339,25 +340,37 @@ namespace {
         return merged;
     }
 
-    // In-child exec of /bin/sh with `env` merged over the inherited
-    // environment; only returns when the exec itself failed.
-    void exec_child(const char* program, const std::string& command,
-        const std::map<std::string, std::string>& env)
+    struct PreparedEnv {
+        std::vector<std::string> storage;
+        std::vector<char*> ptrs;
+
+        static PreparedEnv build(const std::map<std::string, std::string>& env)
+        {
+            PreparedEnv out;
+            if (env.empty()) {
+                return out;
+            }
+            out.storage = merged_environment(env);
+            out.ptrs.reserve(out.storage.size() + 1);
+            for (std::string& entry : out.storage) {
+                out.ptrs.push_back(entry.data());
+            }
+            out.ptrs.push_back(nullptr);
+            return out;
+        }
+    };
+
+    // In-child exec of /bin/sh using a pre-built environment (never allocates
+    // after fork()); only returns when the exec itself failed.
+    void exec_child(const char* program, const char* command,
+        char* const* envp) noexcept
     {
-        if (env.empty()) {
-            execl(program, "sh", "-c", command.c_str(),
-                static_cast<char*>(nullptr));
+        if (envp == nullptr) {
+            execl(program, "sh", "-c", command, static_cast<char*>(nullptr));
             return;
         }
-        const std::vector<std::string> envp = merged_environment(env);
-        std::vector<char*> env_exec;
-        env_exec.reserve(envp.size() + 1);
-        for (const std::string& entry : envp) {
-            env_exec.push_back(const_cast<char*>(entry.c_str()));
-        }
-        env_exec.push_back(nullptr);
-        execle(program, "sh", "-c", command.c_str(),
-            static_cast<char*>(nullptr), env_exec.data());
+        execle(
+            program, "sh", "-c", command, static_cast<char*>(nullptr), envp);
     }
 
     CommandResult run_posix(const std::string& command,
@@ -372,7 +385,10 @@ namespace {
         }
         int stdin_pipefd[2];
         const bool has_stdin = !stdin_data.empty() && pipe(stdin_pipefd) == 0;
-        const pid_t pid      = fork();
+        const PreparedEnv prepared_env = PreparedEnv::build(env);
+        char* const* envp
+            = prepared_env.ptrs.empty() ? nullptr : prepared_env.ptrs.data();
+        const pid_t pid = fork();
         if (pid < 0) {
             close(pipefd[0]);
             close(pipefd[1]);
@@ -422,7 +438,7 @@ namespace {
             }
             close(pipefd[0]);
             close(pipefd[1]);
-            exec_child("/bin/sh", command, env);
+            exec_child("/bin/sh", command.c_str(), envp);
             _exit(127);
         }
 
@@ -527,6 +543,9 @@ namespace {
             log_fd
                 = open(output_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
         }
+        const PreparedEnv prepared_env = PreparedEnv::build(env);
+        char* const* envp
+            = prepared_env.ptrs.empty() ? nullptr : prepared_env.ptrs.data();
         const pid_t pid = fork();
         if (pid < 0) {
             if (log_fd >= 0) {
@@ -557,7 +576,7 @@ namespace {
                     close(out_fd);
                 }
             }
-            exec_child("/bin/sh", command, env);
+            exec_child("/bin/sh", command.c_str(), envp);
             _exit(127);
         }
         if (log_fd >= 0) {
@@ -635,13 +654,13 @@ namespace {
 
 } // namespace
 
-std::string shell_quote(const std::filesystem::path& path)
+std::string shell_quote(std::string_view text)
 {
 #ifdef _WIN32
-    return "\"" + path.string() + "\"";
+    return "\"" + std::string(text) + "\"";
 #else
     std::string quoted = "'";
-    for (const char character : path.string()) {
+    for (const char character : text) {
         if (character == '\'') {
             quoted += "'\\''";
         } else {
@@ -769,6 +788,15 @@ bool open_browser(std::string_view url)
         return false;
     }
     if (pid == 0) {
+        const int null_fd = open("/dev/null", O_RDWR);
+        if (null_fd >= 0) {
+            dup2(null_fd, STDIN_FILENO);
+            dup2(null_fd, STDOUT_FILENO);
+            dup2(null_fd, STDERR_FILENO);
+            if (null_fd > 2) {
+                close(null_fd);
+            }
+        }
 #ifdef __APPLE__
         execlp("open", "open", target.c_str(), static_cast<char*>(nullptr));
 #else

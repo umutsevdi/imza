@@ -211,9 +211,15 @@ namespace {
                     ++shown;
                 }
             }
-            return vbox({ code_block(preview_text(shell->command),
-                              shell_name(system), width),
-                hint_bar(metadata) });
+            Elements rows { code_block(
+                preview_text(shell->command), shell_name(system), width) };
+            if (!shell->stdin.empty()) {
+                rows.push_back(section_title("stdin"));
+                rows.push_back(code_block(
+                    preview_text(shell->stdin), shell_name(system), width));
+            }
+            rows.push_back(hint_bar(metadata));
+            return vbox(std::move(rows));
         }
         if (const auto* file = std::get_if<FilesystemRequest>(&req.request)) {
             return filesystem_body(req, *file, width);

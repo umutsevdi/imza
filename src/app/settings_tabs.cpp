@@ -40,8 +40,8 @@ std::span<const SettingsTabSpec> settings_tab_specs()
                 SettingsTabId::SKILLS } },
         { "Subagents",
             { "/subagents", "configure subagent models",
-                SlashCommand::Action::SUBAGENTS, false, SUBAGENTS_ALIASES,
-                { }, SettingsTabId::SUBAGENTS } },
+                SlashCommand::Action::SUBAGENTS, false, SUBAGENTS_ALIASES, { },
+                SettingsTabId::SUBAGENTS } },
     } };
     return specs;
 }

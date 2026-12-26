@@ -9,6 +9,7 @@
 #include <doctest/doctest.h>
 
 #include <chrono>
+#include <future>
 #include <string>
 #include <utility>
 #include <vector>
@@ -175,8 +176,10 @@ TEST_CASE("abort_all_transfers cancels an in-flight request promptly")
     // A handler that reads the request but never answers: the transfer
     // would ride out its full timeout without the abort.
     imza::test::LoopbackHttpServer server;
-    server.handle = [](imza::test::detail::Socket fd,
+    std::promise<void> arrived;
+    server.handle = [&](imza::test::detail::Socket fd,
                         const imza::test::LoopbackRequest&) {
+        arrived.set_value();
         char byte = 0;
         (void)imza::test::detail::receive_bytes(fd, &byte, 1);
     };
@@ -192,7 +195,8 @@ TEST_CASE("abort_all_transfers cancels an in-flight request promptly")
         finished.store(true);
     });
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    REQUIRE(arrived.get_future().wait_for(std::chrono::seconds(5))
+        == std::future_status::ready);
     const auto started = std::chrono::steady_clock::now();
     imza::abort_all_transfers();
     const auto deadline

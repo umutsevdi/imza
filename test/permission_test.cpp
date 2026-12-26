@@ -171,8 +171,8 @@ TEST_CASE("permission store installs complete valid sets atomically")
 {
     PermissionStore store;
     const auto empty_snapshot = store.snapshot();
-    const std::filesystem::path root
-        = std::filesystem::temp_directory_path().lexically_normal();
+    const imza::test::TempDir scratch;
+    const std::filesystem::path root = scratch.path;
     const std::vector<PermissionGrant> valid {
         ExternalGrant { root },
         ShellCommandGrant { "git", "status" },
@@ -203,9 +203,8 @@ TEST_CASE("permission store publishes only effective grant changes")
     int changes = 0;
     const auto subscription
         = store.subscribe_to_grants_change([&changes] { ++changes; });
-    const PermissionGrant grant = ExternalGrant {
-        std::filesystem::temp_directory_path().lexically_normal()
-    };
+    const imza::test::TempDir scratch;
+    const PermissionGrant grant = ExternalGrant { scratch.path };
 
     REQUIRE(store.install({ grant }));
     CHECK(changes == 1);
@@ -518,8 +517,8 @@ TEST_CASE("whole-program read-only commands are safe with any operand")
 TEST_CASE("application state shares grants with children")
 {
     auto parent = imza::test::make_test_state();
-    const std::vector<PermissionGrant> grants { ExternalGrant {
-        std::filesystem::current_path().lexically_normal() } };
+    const imza::test::TempDir scratch;
+    const std::vector<PermissionGrant> grants { ExternalGrant { scratch.path } };
     REQUIRE(parent->permissions->install(grants));
     auto child = imza::make_child_application_state(
         *parent, imza::test::run_immediately);

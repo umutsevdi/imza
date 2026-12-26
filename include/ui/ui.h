@@ -212,6 +212,11 @@ ftxui::Component split_hover_link(std::string primary, std::string secondary,
     std::function<void()> on_click,
     const ftxui::Color& primary_color   = HL_GREEN,
     const ftxui::Color& secondary_color = PANEL_FG_DIM);
+// Mouse-driven horizontal tab strip. A click updates `selected` without
+// taking keyboard focus, so a pane hosting it keeps its input cursor; the
+// host owns keyboard navigation (Tab/Shift+Tab) and reacts via `on_change`.
+ftxui::Component make_tab_bar(std::vector<std::string>* entries, int* selected,
+    std::function<void()> on_change = { });
 // Link text for markdown: paints the OSC 8 escape and records its cells, so
 // a left press opens the URL even where the terminal reports clicks to imza.
 ftxui::Decorator clickable_link(std::string url);

@@ -125,7 +125,7 @@ namespace {
 TEST_CASE("git stage and unstage move a file across the index")
 {
     if (!imza::test::git_available()) {
-        return;
+        SKIP_TEST("git is not on PATH");
     }
     const imza::test::TempDir dir;
     imza::test::init_test_repo(dir.path, true);
@@ -149,7 +149,7 @@ TEST_CASE("git stage and unstage move a file across the index")
 TEST_CASE("git unstage works before the first commit")
 {
     if (!imza::test::git_available()) {
-        return;
+        SKIP_TEST("git is not on PATH");
     }
     const imza::test::TempDir dir;
     imza::test::init_test_repo(dir.path, false);
@@ -166,7 +166,7 @@ TEST_CASE("git unstage works before the first commit")
 TEST_CASE("git commit takes a multi-line message and reports the new head")
 {
     if (!imza::test::git_available()) {
-        return;
+        SKIP_TEST("git is not on PATH");
     }
     const imza::test::TempDir dir;
     imza::test::init_test_repo(dir.path, true);
@@ -186,7 +186,7 @@ TEST_CASE("git commit takes a multi-line message and reports the new head")
 TEST_CASE("git staged stat counts the index against HEAD")
 {
     if (!imza::test::git_available()) {
-        return;
+        SKIP_TEST("git is not on PATH");
     }
     const imza::test::TempDir dir;
     imza::test::init_test_repo(dir.path, true);
@@ -215,7 +215,7 @@ TEST_CASE("git staged stat counts the index against HEAD")
 TEST_CASE("git commit failure carries git's diagnosis")
 {
     if (!imza::test::git_available()) {
-        return;
+        SKIP_TEST("git is not on PATH");
     }
     const imza::test::TempDir dir;
     imza::test::init_test_repo(dir.path, true);
@@ -228,15 +228,15 @@ TEST_CASE("git commit failure carries git's diagnosis")
 TEST_CASE("git push publishes the branch and names it on success")
 {
     if (!imza::test::git_available()) {
-        return;
+        SKIP_TEST("git is not on PATH");
     }
     const imza::test::TempDir dir;
     imza::test::init_test_repo(dir.path, true);
     // A bare local repository as origin: a real push with no network.
     const imza::test::TempDir origin;
     REQUIRE(git_ok(origin.path, "init -q --bare"));
-    REQUIRE(git_ok(
-        dir.path, "remote add origin " + imza::shell_quote(origin.path)));
+    REQUIRE(git_ok(dir.path,
+        "remote add origin " + imza::shell_quote(origin.path.string())));
     imza::test::write_file(dir.file("pushed.txt"), "pushed\n");
     REQUIRE(git_ok(dir.path, "add pushed.txt"));
     REQUIRE(git_ok(dir.path, "commit -q -m pushed"));
@@ -267,15 +267,15 @@ TEST_CASE("git push publishes the branch and names it on success")
 TEST_CASE("git push failure carries git's diagnosis")
 {
     if (!imza::test::git_available()) {
-        return;
+        SKIP_TEST("git is not on PATH");
     }
     const imza::test::TempDir dir;
     imza::test::init_test_repo(dir.path, true);
     // The origin points at a directory that is not a repository, so git
     // rejects the push and explains itself.
     const imza::test::TempDir not_a_repo;
-    REQUIRE(git_ok(
-        dir.path, "remote add origin " + imza::shell_quote(not_a_repo.path)));
+    REQUIRE(git_ok(dir.path,
+        "remote add origin " + imza::shell_quote(not_a_repo.path.string())));
 
     const imza::GitActionResult pushed = imza::git_push(dir.path);
     CHECK_FALSE(pushed.ok);
@@ -413,7 +413,6 @@ TEST_CASE("system environment placeholders immediately, populates async")
     CHECK_FALSE(sys->default_shell.empty());
     CHECK_FALSE(sys->today.empty());
     CHECK(std::filesystem::is_directory(sys->temporary_directory));
-    CHECK_FALSE(sys->today.empty());
 }
 
 TEST_CASE("system detection announces its arrival")

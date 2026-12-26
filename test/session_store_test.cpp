@@ -1290,8 +1290,7 @@ TEST_CASE("SessionStore::trim republishes the listing once the sweep finishes")
     REQUIRE(store.trim(std::chrono::days { 30 }));
     CHECK_FALSE(store.trim(std::chrono::days { 30 }));
     REQUIRE(imza::test::wait_until([&] {
-        return store.ready()
-            && store.sessions().size() == imza::TRIM_KEEP_MIN;
+        return store.ready() && store.sessions().size() == imza::TRIM_KEEP_MIN;
     }));
     store.stop();
     CHECK_FALSE(store.trim(std::chrono::days { 30 }));

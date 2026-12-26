@@ -38,8 +38,7 @@ namespace {
     {
         int width = COL_NAME_MIN;
         for (const auto& view : views) {
-            width = std::max(
-                width, static_cast<int>(utf8_width(view.name)) + COL_NAME_GAP);
+            width = std::max(width, string_width(view.name) + COL_NAME_GAP);
         }
         return text(fit(name, width));
     }
@@ -374,8 +373,8 @@ namespace {
                 res.id     = "";
                 return res;
             }
-            std::string missing;
-            std::ignore = catalog_base(CachedProvider { }, res.id, &missing);
+            const std::string missing
+                = _provider_store.missing_endpoint_variable(res.id);
             if (!missing.empty()) {
                 _row_error = "Set " + missing + " first.";
                 res.id     = "";
@@ -413,9 +412,8 @@ namespace {
             if (!catalog_models_only(_selected_provider)) {
                 return nullptr;
             }
-            std::string missing;
-            std::ignore = catalog_base(
-                CachedProvider { }, _selected_provider, &missing);
+            const std::string missing
+                = _provider_store.missing_endpoint_variable(_selected_provider);
             if (!missing.empty()) {
                 return status_text("Missing " + missing, false);
             }

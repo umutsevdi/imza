@@ -160,6 +160,54 @@ TEST_CASE("chat focused: annotator keys land in the chat input")
     CHECK(rendered.find("c[]") != std::string::npos);
     CHECK(rendered.find("Leave a note") == std::string::npos);
 }
+TEST_CASE("workflow tab clicks switch without stealing chat focus")
+{
+    auto state = imza::test::make_test_state();
+    imza::test::wait_for_environment(*state);
+    ftxui::ScreenInteractive screen
+        = ftxui::ScreenInteractive::FixedSize(100, 40);
+    auto root = imza::make_repl_root(state, &screen);
+    (void)root->Render();
+
+    const auto click = [&](std::string_view label) {
+        ftxui::Screen rendered = ftxui::Screen::Create(
+            ftxui::Dimension::Fixed(100), ftxui::Dimension::Fixed(40));
+        ftxui::Render(rendered, root->Render());
+        const std::vector<std::string> lines
+            = imza::split_lines(rendered.ToString());
+        for (std::size_t y = 0; y < lines.size(); ++y) {
+            const std::size_t x
+                = imza::test::without_ansi(lines[y]).find(label);
+            if (x == std::string::npos) {
+                continue;
+            }
+            for (const auto motion :
+                { ftxui::Mouse::Pressed, ftxui::Mouse::Released }) {
+                ftxui::Mouse mouse;
+                mouse.button = ftxui::Mouse::Left;
+                mouse.motion = motion;
+                mouse.x      = static_cast<int>(x);
+                mouse.y      = static_cast<int>(y);
+                (void)root->OnEvent(ftxui::Event::Mouse("", mouse));
+            }
+            return true;
+        }
+        return false;
+    };
+
+    // Clicking the active tab must keep the chat input focused, and
+    // switching tabs must leave it focused after the release event too.
+    REQUIRE(click("Plan"));
+    imza::test::require_type(root, "a");
+    REQUIRE(click("Build"));
+    CHECK(state->session->mode() == imza::Session::Mode::BUILD);
+    imza::test::require_type(root, "b");
+
+    // The tab strip sits left of the session title.
+    const std::string drawn = imza::test::without_ansi(
+        imza::test::to_text(root->Render(), 100, 40));
+    CHECK(drawn.find("Plan") < drawn.find("New Session"));
+}
 TEST_CASE("review pane shortcuts: p sends to plan, r refuses without a diff")
 {
     auto state = imza::test::make_test_state(

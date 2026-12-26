@@ -17,6 +17,13 @@ session retention, web access and extra instruction files without editing config
 - `/subagents` now opens the Subagents tab, which also holds the subagent limit.
 - The startup session cleanup now always keeps the newest 30 sessions,
 whatever their age, so coming back after a long time never wipes the history.
+- Fixed shell approval dialogs not displaying `stdin`.
+- Fixed Plan/Build/Review buttons sometimes taking focus.
+- Improved capabilities of imza's Lua runtime.
+- Databricks now connects through Unity Gateway (`/ai-gateway/mlflow/v1`),
+its current route. Provider URLs that depend on your environment are read
+from the provider catalog instead of being hard-coded.
+- Removed the `llama` provider, which is no longer offered.
 
 -------------------------------------------------------------------------------
 0.8.3 - 2026-12-13

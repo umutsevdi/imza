@@ -56,9 +56,9 @@ void inject_local_providers(Catalog& catalog);
 
 AuthType auth_from_npm(std::string_view npm);
 ApiStandard dialect_from_npm(std::string_view npm);
-// Base URL for a catalog provider, derived from the environment when the
-// provider's endpoint depends on the user's cloud tenancy. Empty when a
-// required variable is unset, with `missing` naming it.
+// Base URL for a catalog provider, expanding any ${VAR} template from the
+// environment. Empty when a required variable is unset, with `missing`
+// naming it.
 std::string catalog_base(const CachedProvider& provider,
     std::string_view provider_id = { }, std::string* missing = nullptr);
 // Whether the provider lists models from the catalog instead of probing.

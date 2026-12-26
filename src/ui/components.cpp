@@ -1328,6 +1328,66 @@ Component split_hover_link(std::string primary, std::string secondary,
         std::move(on_click), secondary_color);
 }
 
+namespace {
+
+    // Mouse-driven tab strip shared by the workflow tabs and modals.
+    // FTXUI's Menu calls TakeFocus on every mouse event over an entry
+    // (including release), which would hand keyboard focus to the tab bar
+    // and strand the chat input. The Menu stays detached from the component
+    // tree, so its TakeFocus is a no-op; this wrapper is non-focusable and
+    // only forwards mouse events and animations. Keyboard tab switching is
+    // owned by each host (Tab/Shift+Tab) and reported through on_change.
+    class TabBar : public ComponentBase {
+    public:
+        TabBar(std::vector<std::string>* entries, int* selected,
+            std::function<void()> on_change)
+            : _selected(selected)
+            , _on_change(std::move(on_change))
+        {
+            MenuOption option               = MenuOption::HorizontalAnimated();
+            option.entries_option.transform = [](const EntryState& state) {
+                Element e = text(state.label);
+                return state.active ? e | bold : e | dim;
+            };
+            _menu = Menu(entries, selected, std::move(option));
+        }
+
+        Element OnRender() override { return _menu->Render(); }
+
+        bool OnEvent(Event event) override
+        {
+            if (!event.is_mouse()) {
+                return false;
+            }
+            const int previous = *_selected;
+            const bool handled = _menu->OnEvent(event);
+            if (*_selected != previous && _on_change) {
+                _on_change();
+            }
+            return handled;
+        }
+
+        void OnAnimation(animation::Params& params) override
+        {
+            _menu->OnAnimation(params);
+        }
+
+        bool Focusable() const override { return false; }
+
+    private:
+        int* _selected;
+        std::function<void()> _on_change;
+        Component _menu;
+    };
+
+} // namespace
+
+Component make_tab_bar(std::vector<std::string>* entries, int* selected,
+    std::function<void()> on_change)
+{
+    return Make<TabBar>(entries, selected, std::move(on_change));
+}
+
 std::string elapsed_text(std::chrono::milliseconds elapsed)
 {
     const auto total = std::max<std::int64_t>(0, elapsed.count()) / 1000;

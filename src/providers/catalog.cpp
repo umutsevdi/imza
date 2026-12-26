@@ -61,7 +61,7 @@ namespace {
     constexpr long FETCH_TIMEOUT_SECS       = 60;
     constexpr std::int64_t STALE_AFTER_SECS = 7 * 24 * 3600;
 
-    constexpr std::array<std::string_view, 60> WHITELIST = {
+    constexpr std::array<std::string_view, 59> WHITELIST = {
         "abacus",
         "alibaba",
         "alibaba-cn",
@@ -89,7 +89,6 @@ namespace {
         "kilo",
         "kimi-code-plan-cn",
         "kimi-code-plan-global",
-        "llama",
         "llmgateway",
         "llmgateway-providers",
         "llmtr",
@@ -145,7 +144,7 @@ namespace {
         };
 
     // Endpoints that depend on the user's own cloud tenancy, which models.dev
-    // cannot express: it publishes no URL or an unresolved ${VAR} template.
+    // does not publish a URL for.
     struct DerivedEndpoint {
         std::string_view id;
         std::string_view env;
@@ -153,15 +152,20 @@ namespace {
         std::string_view suffix;
         std::string_view fallback; // empty = env is required
     };
-    constexpr std::array<DerivedEndpoint, 4> DERIVED_ENDPOINTS = { {
+    constexpr std::array<DerivedEndpoint, 3> DERIVED_ENDPOINTS = { {
         { "databricks", "DATABRICKS_HOST", "", "/serving-endpoints", "" },
         { "azure", "AZURE_RESOURCE_NAME", "https://",
             ".openai.azure.com/openai/v1", "" },
-        { "cloudflare-workers-ai", "CLOUDFLARE_ACCOUNT_ID",
-            "https://api.cloudflare.com/client/v4/accounts/", "/ai/v1", "" },
         { "amazon-bedrock", "AWS_REGION", "https://bedrock-runtime.",
             ".amazonaws.com/openai/v1", "us-east-1" },
     } };
+
+    constexpr std::array<std::string_view, 4> CATALOG_MODELS_ONLY = {
+        "amazon-bedrock",
+        "azure",
+        "cloudflare-workers-ai",
+        "databricks",
+    };
 
     const DerivedEndpoint* derived_endpoint(std::string_view id)
     {
@@ -170,6 +174,18 @@ namespace {
                 return candidate.id == id;
             });
         return rule == DERIVED_ENDPOINTS.end() ? nullptr : &*rule;
+    }
+
+    std::string without_scheme(std::string value)
+    {
+        value = strip_slash(trim(value));
+        for (std::string_view scheme : { "https://", "http://" }) {
+            if (value.starts_with(scheme)) {
+                value.erase(0, scheme.size());
+                break;
+            }
+        }
+        return value;
     }
 
     std::string with_scheme(std::string value)
@@ -279,18 +295,13 @@ namespace {
         return stored;
     }
 
-    bool endpoint_backed(const Connection& conn)
-    {
-        return !conn.endpoint.empty();
-    }
-
     constexpr std::string_view CHAT_SUFFIX      = "/chat/completions";
     constexpr std::string_view RESPONSES_SUFFIX = "/responses";
     constexpr std::string_view MESSAGES_SUFFIX  = "/messages";
 
     std::string normalize_base(std::string_view base)
     {
-        std::string out = strip_slash(base);
+        std::string out = strip_slash(trim(base));
         for (std::string_view suffix :
             { CHAT_SUFFIX, RESPONSES_SUFFIX, MESSAGES_SUFFIX }) {
             if (out.size() > suffix.size()
@@ -460,10 +471,78 @@ ApiStandard dialect_from_npm(std::string_view npm)
     return ApiStandard::OPENAI;
 }
 
+namespace {
+
+    bool is_template(std::string_view api)
+    {
+        return api.find("${") != std::string_view::npos;
+    }
+
+    // Expands ${VAR} and ${VAR:-default}. Returns empty, naming the first
+    // unset variable in `missing`, rather than passing a hollow URL on.
+    // A scheme on `bare_host_var`'s value is dropped, as the rules did.
+    std::string expand_template(std::string_view api, std::string* missing,
+        std::string_view bare_host_var = { })
+    {
+        std::string out;
+        out.reserve(api.size());
+        std::size_t pos = 0;
+        while (true) {
+            const std::size_t begin = api.find("${", pos);
+            if (begin == std::string_view::npos) {
+                out += api.substr(pos);
+                return out;
+            }
+            const std::size_t end = api.find('}', begin + 2);
+            if (end == std::string_view::npos) {
+                out += api.substr(pos);
+                return out;
+            }
+            out += api.substr(pos, begin - pos);
+            const std::string_view ref(api.data() + begin + 2, end - begin - 2);
+            const std::size_t sep = ref.find(":-");
+            const std::string name(ref.substr(0, sep));
+            std::string value = env_or_empty(name.c_str());
+            if (name == bare_host_var) {
+                value = without_scheme(value);
+            }
+            if (value.empty()) {
+                if (sep == std::string_view::npos) {
+                    if (missing != nullptr) {
+                        *missing = name;
+                    }
+                    return { };
+                }
+                out += ref.substr(sep + 2);
+            } else {
+                out += value;
+            }
+            pos = end + 1;
+        }
+    }
+
+} // namespace
+
 std::string catalog_base(const CachedProvider& provider,
     std::string_view provider_id, std::string* missing)
 {
-    // The stored URL may be an unresolved template, so the rule wins.
+    // Bedrock's region has a documented default, so its rule runs first.
+    if (is_template(provider.api) && provider_id != "amazon-bedrock") {
+        std::string unset;
+        const DerivedEndpoint* rule = derived_endpoint(provider_id);
+        const bool bare_host        = rule != nullptr && rule->prefix.empty()
+            && provider.api.find(std::string("${") + std::string(rule->env))
+                != std::string::npos;
+        const std::string expanded = expand_template(
+            provider.api, &unset, bare_host ? rule->env : std::string_view { });
+        if (expanded.empty()) {
+            if (missing != nullptr) {
+                *missing = unset;
+            }
+            return { };
+        }
+        return strip_slash(expanded);
+    }
     if (const DerivedEndpoint* rule = derived_endpoint(provider_id)) {
         std::string value = env_or_empty(std::string(rule->env).c_str());
         if (trim(value).empty()) {
@@ -487,7 +566,9 @@ std::string catalog_base(const CachedProvider& provider,
 
 bool catalog_models_only(std::string_view provider_id)
 {
-    return derived_endpoint(provider_id) != nullptr;
+    return std::find(CATALOG_MODELS_ONLY.begin(), CATALOG_MODELS_ONLY.end(),
+               provider_id)
+        != CATALOG_MODELS_ONLY.end();
 }
 
 namespace {
@@ -538,14 +619,14 @@ Route resolve_route(const Connection& conn, const Catalog& catalog,
     route.api_key    = conn.api_key;
     route.account_id = conn.account_id;
 
-    if (endpoint_backed(conn)) {
+    if (!conn.endpoint.empty()) {
         route.api = normalize_base(conn.endpoint);
         if (dialect == ApiStandard::OPENAI_RESPONSES
             || std::string_view(conn.endpoint).ends_with(RESPONSES_SUFFIX)) {
             route.endpoint = route.api + std::string(RESPONSES_SUFFIX);
             route.dialect  = ApiStandard::OPENAI_RESPONSES;
         } else {
-            route.endpoint = conn.endpoint;
+            route.endpoint = route.api + std::string(CHAT_SUFFIX);
             route.dialect  = ApiStandard::OPENAI;
         }
         route.auth = conn.api_key.empty() ? AuthType::NONE : AuthType::BEARER;

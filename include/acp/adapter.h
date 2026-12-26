@@ -54,6 +54,16 @@ private:
         // (TUI or another ACP connection) and shows the session as locked.
         // Released when the last reference to the session dies.
         std::optional<FileLock> lock;
+        // Last sent payloads; identical republishes skip the wire.
+        std::string sent_config_options;
+        std::vector<std::pair<int, std::string>> pushed_documents;
+        std::vector<std::string> advertised_skills;
+        bool skills_advertised = false;
+        // Own lock: touched under the adapter mutex (session/new) and
+        // from environment threads.
+        std::mutex advertised_mutex;
+        // Declared last so subscriptions disconnect before any state they
+        // read is destroyed.
         Signal<>::Subscription mode_subscription;
         Signal<>::Subscription title_subscription;
         Signal<>::Subscription todo_subscription;
@@ -64,14 +74,6 @@ private:
         Signal<const std::string&>::Subscription notice_subscription;
         Signal<const std::string&>::Subscription error_subscription;
         Signal<>::Subscription provider_subscription;
-        // Last sent payloads; identical republishes skip the wire.
-        std::string sent_config_options;
-        std::vector<std::pair<int, std::string>> pushed_documents;
-        std::vector<std::string> advertised_skills;
-        bool skills_advertised = false;
-        // Own lock: touched under the adapter mutex (session/new) and
-        // from environment threads.
-        std::mutex advertised_mutex;
     };
 
     std::shared_ptr<AcpSession> find_session(const std::string& id);
@@ -122,7 +124,9 @@ private:
     void send_notice_for(const std::string& session_id, const char* severity,
         const std::string& message);
     // The senders require _mutex held by the caller; config_options_for
-    // only reads the session it is given.
+    // only reads the session it is given. reply() and reply_error() take
+    // _mutex themselves and must never be called while it is held (it is
+    // non-recursive): compute under the lock, emit after the scope.
     void send_available_commands(AcpSession& session);
     JsonValue available_commands_payload(AcpSession& session);
     void send_config_options(AcpSession& session);

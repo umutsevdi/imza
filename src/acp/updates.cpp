@@ -4,11 +4,7 @@
 
 namespace imza::acp {
 
-using imza::parse_rpc_frame;
-using imza::rpc_error;
 using imza::rpc_notification;
-using imza::rpc_request;
-using imza::rpc_response;
 
 namespace {
 
@@ -254,18 +250,6 @@ std::string UpdateBuilder::notice(std::string_view severity,
         update["description"] = std::string(description);
     }
     return emit(std::move(update));
-}
-
-std::string UpdateBuilder::available_commands(
-    const std::vector<std::tuple<std::string, std::string, std::string>>&
-        commands)
-{
-    JsonValue::array_t entries;
-    entries.reserve(commands.size());
-    for (const auto& [name, description, hint] : commands) {
-        entries.push_back(available_command(name, description, hint));
-    }
-    return available_commands_payload(JsonValue(std::move(entries)));
 }
 
 std::string UpdateBuilder::available_commands_payload(const JsonValue& commands)
