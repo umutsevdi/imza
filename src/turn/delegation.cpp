@@ -3,6 +3,7 @@
 #include "common/tool_args.h"
 #include "common/types.h"
 #include "common/util.h"
+#include "conversation/transcript.h"
 #include "providers/provider_store.h"
 #include "runtime/mcp_subsystem.h"
 #include "turn/prompt_store.h"
@@ -23,51 +24,6 @@ namespace {
         label += mode_name;
         label += ")";
         return label;
-    }
-
-    std::string session_transcript(const Session& session)
-    {
-        const auto items  = session.items();
-        std::size_t total = 0;
-        for (const ConversationItem& item : *items) {
-            if (const auto* user = std::get_if<UserTurn>(&item)) {
-                total += user->text.size();
-            } else if (const auto* assistant
-                = std::get_if<AssistantTurn>(&item)) {
-                total
-                    += assistant->reasoning.size() + assistant->markdown.size();
-            } else if (const auto* tool = std::get_if<ToolCall>(&item)) {
-                total += tool->args.size();
-                if (tool->result) {
-                    total += tool->result->text.size();
-                }
-            }
-        }
-        std::string transcript;
-        transcript.reserve(total + 64 * items->size());
-        for (const ConversationItem& item : *items) {
-            if (const auto* user = std::get_if<UserTurn>(&item)) {
-                transcript += "## User\n\n" + user->text + "\n\n";
-            } else if (const auto* assistant
-                = std::get_if<AssistantTurn>(&item)) {
-                if (!assistant->reasoning.empty()) {
-                    transcript
-                        += "## Reasoning\n\n" + assistant->reasoning + "\n\n";
-                }
-                if (!assistant->markdown.empty()) {
-                    transcript
-                        += "## Assistant\n\n" + assistant->markdown + "\n\n";
-                }
-            } else if (const auto* tool = std::get_if<ToolCall>(&item)) {
-                transcript += "## Tool: " + tool->name + "\n\n";
-                transcript += "```json\n" + tool->args + "\n```\n\n";
-                if (tool->result) {
-                    transcript
-                        += "```text\n" + tool->result->text + "\n```\n\n";
-                }
-            }
-        }
-        return transcript;
     }
 
     std::string last_useful_output(const Session& session)
@@ -217,7 +173,7 @@ std::vector<SubagentReport> Delegation::collect_subagents(
         _deps.session->add_usage(task->session->drain_usage());
         chats.push_back(SubagentChat {
             task->label.empty() ? "Agent " + std::to_string(id) : task->label,
-            session_transcript(*task->session) });
+            session_markdown_transcript(*task->session) });
     };
 
     for (const SubagentHandle& handle : handles) {
@@ -289,7 +245,7 @@ SubagentChat Delegation::subagent_chat(std::size_t id, std::string title) const
     }
     std::string transcript = "**Task:** " + found->prompt + "\n\n";
     if (found->session) {
-        transcript += session_transcript(*found->session);
+        transcript += session_markdown_transcript(*found->session);
     } else {
         transcript += found->output;
     }

@@ -10,10 +10,6 @@
 
 namespace imza {
 
-// Bounded transcript shared by automatic compaction and sidechat seeding.
-std::string conversation_transcript(
-    const std::string& compacted_summary, const SessionSnapshot& snapshot);
-
 // Coalesces streamed events and publishes session updates at a bounded
 // rate from a dedicated publisher thread.
 class StreamUpdateBuffer {

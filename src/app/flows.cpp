@@ -3,6 +3,7 @@
 #include "app/slash_commands.h"
 #include "common/util.h"
 #include "conversation/persistence.h"
+#include "conversation/transcript.h"
 #include "permissions/evaluator.h"
 #include "permissions/permission_store.h"
 #include "permissions/shell_analysis.h"

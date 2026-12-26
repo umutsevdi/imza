@@ -15,16 +15,7 @@ namespace imza {
 class Session;
 struct LoadedSession;
 
-// Aggregate of saved usage grouped per (provider, model); built by
-// rollup_usage_by_model and rendered by the /usage tables.
-struct UsageBreakdownRow {
-    std::string provider;
-    std::string model;
-    std::uint64_t prompt     = 0;
-    std::uint64_t completion = 0;
-    std::uint64_t total      = 0;
-    double cost              = 0.0;
-};
+using UsageBreakdownRow = UsageModelRow;
 
 struct GlobalUsageSummary {
     std::uint64_t prompt     = 0;

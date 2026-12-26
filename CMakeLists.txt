@@ -214,6 +214,7 @@ imza_target(imza_workspace
     src/workspace/file_ops.cpp
     src/workspace/files.cpp
     src/workspace/git.cpp
+    src/workspace/review_ai.cpp
     src/workspace/review_subsystem.cpp
     src/workspace/skills.cpp
 )
@@ -248,6 +249,8 @@ imza_target(imza_conversation
     src/conversation/session.cpp
     src/conversation/session_store.cpp
     src/conversation/tool_format.cpp
+    src/conversation/transcript.cpp
+    src/conversation/usage.cpp
 )
 target_link_libraries(imza_conversation PUBLIC
     imza_providers

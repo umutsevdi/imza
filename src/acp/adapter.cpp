@@ -587,7 +587,7 @@ void AcpInterface::handle_session_new(
         StreamFn inherited = _root.runner->has_stream_override()
             ? _root.runner->stream_fn()
             : StreamFn { };
-        state              = make_child_application_state(
+        state = make_acp_session_state(
             _root, _root.post, std::move(inherited),
             [this, routing](ModalPayload payload) {
                 std::lock_guard lock(_mutex);
@@ -598,8 +598,7 @@ void AcpInterface::handle_session_new(
                     return dead.get_future();
                 }
                 return request_modal(*session, std::move(payload));
-            },
-            "ACP");
+            });
         SessionSnapshot snapshot;
         snapshot.client      = _client_label;
         snapshot.persistence = UnsavedSession { };
@@ -683,7 +682,7 @@ void AcpInterface::handle_session_load(
     StreamFn inherited            = _root.runner->has_stream_override()
         ? _root.runner->stream_fn()
         : StreamFn { };
-    auto state                    = make_child_application_state(
+    auto state = make_acp_session_state(
         _root, _root.post, std::move(inherited),
         [this, protocol_id](ModalPayload payload) {
             std::lock_guard lock(_mutex);
@@ -694,8 +693,7 @@ void AcpInterface::handle_session_load(
                 return dead.get_future();
             }
             return request_modal(*session, std::move(payload));
-        },
-        "ACP");
+        });
     install_session(*state, std::move(loaded.snapshot));
     install_additional_directories(*state, params);
 
@@ -1452,6 +1450,14 @@ void AcpInterface::stop()
         doomed = std::move(_sessions);
     }
     doomed.clear();
+}
+
+PermissionStore::Snapshot AcpInterface::session_grants(
+    const std::string& session_id)
+{
+    std::lock_guard lock(_mutex);
+    const auto session = find_session(session_id);
+    return session ? session->state->permissions->snapshot() : nullptr;
 }
 
 } // namespace imza::acp

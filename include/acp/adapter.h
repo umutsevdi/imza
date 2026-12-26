@@ -26,6 +26,7 @@ public:
     AcpInterface(ApplicationState& root, Config config);
     ~AcpInterface() override { stop(); }
     void stop() override;
+    PermissionStore::Snapshot session_grants(const std::string& session_id);
 
     using WriteFn = std::function<void(std::string_view)>;
     void set_writer(WriteFn write);

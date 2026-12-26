@@ -98,20 +98,11 @@ struct StoredUsageEntry {
 };
 
 // One "provider + model" row of a session's usage summary.
-struct StoredModelUsage {
-    std::string provider;
-    std::string model;
-    std::uint64_t prompt     = 0;
-    std::uint64_t completion = 0;
-    std::uint64_t total      = 0;
-    double cost              = 0.0;
-};
-
 struct StoredDayUsage {
     std::string day;
     std::uint64_t total = 0;
     double cost         = 0.0;
-    std::optional<std::vector<StoredModelUsage>> by_model;
+    std::optional<std::vector<UsageModelRow>> by_model;
 };
 
 struct StoredUsageSummary {
@@ -119,7 +110,7 @@ struct StoredUsageSummary {
     std::uint64_t completion = 0;
     std::uint64_t total      = 0;
     double cost              = 0.0;
-    std::optional<std::vector<StoredModelUsage>> by_model;
+    std::optional<std::vector<UsageModelRow>> by_model;
     std::optional<std::vector<StoredDayUsage>> by_day;
 };
 
@@ -254,58 +245,42 @@ namespace {
     {
         StoredDayUsage stored { row.day, row.total, row.cost, std::nullopt };
         if (!row.by_model.empty()) {
-            stored.by_model
-                = map_all(row.by_model, [](const UsageModelRow& model) {
-                      return StoredModelUsage { model.provider, model.model,
-                          model.prompt, model.completion, model.total,
-                          model.cost };
-                  });
+            stored.by_model = row.by_model;
         }
         return stored;
     }
 
-    // The one Stored <-> domain pair for summaries; every index and
-    // session-file path converts through these.
-    StoredUsageSummary to_stored(const UsageSummary& usage)
+    StoredUsageSummary build_stored_usage(std::uint64_t prompt,
+        std::uint64_t completion, std::uint64_t total, double cost,
+        const std::vector<UsageModelRow>& by_model,
+        const std::vector<UsageDayRow>& by_day)
     {
         StoredUsageSummary stored;
-        stored.prompt     = usage.prompt;
-        stored.completion = usage.completion;
-        stored.total      = usage.total;
-        stored.cost       = usage.cost;
-        if (!usage.by_model.empty()) {
-            stored.by_model
-                = map_all(usage.by_model, [](const UsageModelRow& row) {
-                      return StoredModelUsage { row.provider, row.model,
-                          row.prompt, row.completion, row.total, row.cost };
-                  });
+        stored.prompt     = prompt;
+        stored.completion = completion;
+        stored.total      = total;
+        stored.cost       = cost;
+        if (!by_model.empty()) {
+            stored.by_model = by_model;
         }
-        if (!usage.by_day.empty()) {
-            stored.by_day = map_all(usage.by_day,
+        if (!by_day.empty()) {
+            stored.by_day = map_all(by_day,
                 [](const UsageDayRow& row) { return to_stored(row); });
         }
         return stored;
+    }
+
+    StoredUsageSummary to_stored(const UsageSummary& usage)
+    {
+        return build_stored_usage(usage.prompt, usage.completion, usage.total,
+            usage.cost, usage.by_model, usage.by_day);
     }
 
     StoredUsageSummary to_stored(const GlobalUsageSummary& summary)
     {
-        StoredUsageSummary stored;
-        stored.prompt     = summary.prompt;
-        stored.completion = summary.completion;
-        stored.total      = summary.total;
-        stored.cost       = summary.total_cost;
-        if (!summary.by_model.empty()) {
-            stored.by_model
-                = map_all(summary.by_model, [](const UsageBreakdownRow& row) {
-                      return StoredModelUsage { row.provider, row.model,
-                          row.prompt, row.completion, row.total, row.cost };
-                  });
-        }
-        if (!summary.by_day.empty()) {
-            stored.by_day = map_all(summary.by_day,
-                [](const UsageDayRow& row) { return to_stored(row); });
-        }
-        return stored;
+        return build_stored_usage(summary.prompt, summary.completion,
+            summary.total, summary.total_cost, summary.by_model,
+            summary.by_day);
     }
 
     UsageSummary from_stored(const StoredUsageSummary& stored)
@@ -316,20 +291,13 @@ namespace {
         usage.total      = stored.total;
         usage.cost       = stored.cost;
         if (stored.by_model) {
-            for (const StoredModelUsage& row : *stored.by_model) {
-                usage.by_model.push_back({ row.provider, row.model, row.prompt,
-                    row.completion, row.total, row.cost });
-            }
+            usage.by_model = *stored.by_model;
         }
         if (stored.by_day) {
             for (const StoredDayUsage& row : *stored.by_day) {
                 UsageDayRow day { row.day, row.total, row.cost, { } };
                 if (row.by_model) {
-                    for (const StoredModelUsage& model : *row.by_model) {
-                        day.by_model.push_back(
-                            { model.provider, model.model, model.prompt,
-                                model.completion, model.total, model.cost });
-                    }
+                    day.by_model = *row.by_model;
                 }
                 usage.by_day.push_back(std::move(day));
             }
@@ -1118,174 +1086,6 @@ std::vector<SavedSession> saved_sessions_of(std::string_view client)
         return session.client != client;
     });
     return sessions;
-}
-
-std::vector<UsageBreakdownRow> rollup_usage_by_model(
-    const std::vector<UsageEntry>& entries)
-{
-    std::map<std::pair<std::string, std::string>, UsageBreakdownRow> rows;
-    for (const UsageEntry& entry : entries) {
-        auto& row    = rows[{ entry.provider, entry.model }];
-        row.provider = entry.provider;
-        row.model    = entry.model;
-        row.prompt += entry.usage.prompt;
-        row.completion += entry.usage.completion;
-        row.total += entry.usage.total;
-        row.cost += entry.cost;
-    }
-    std::vector<UsageBreakdownRow> out;
-    out.reserve(rows.size());
-    for (auto& [key, row] : rows) {
-        out.push_back(std::move(row));
-    }
-    return out;
-}
-
-// Spend day of one entry: its own request timestamp, rendered in local
-// time so days match what the user saw. Entries that predate
-// per-request timestamps (epoch 0) have no day; their caller buckets
-// them from the session's save date instead.
-static bool usage_entry_day(const UsageEntry& entry, std::string& day)
-{
-    if (entry.finished_at == std::chrono::system_clock::time_point { }) {
-        return false;
-    }
-    day = format_local_time(entry.finished_at, "%Y-%m-%d");
-    return true;
-}
-
-GlobalUsageSummary summarize_usage(
-    const std::vector<UsageEntry>& entries, std::string fallback_day)
-{
-    GlobalUsageSummary out;
-    std::map<std::string, UsageDayRow> by_day;
-    // The day's own model breakdown feeds stacked charts; accumulated
-    // per (provider, model) so repeat requests join their segment.
-    std::map<std::string,
-        std::map<std::pair<std::string, std::string>, UsageModelRow>>
-        day_models;
-    for (const UsageEntry& entry : entries) {
-        out.prompt += entry.usage.prompt;
-        out.completion += entry.usage.completion;
-        out.total += entry.usage.total;
-        out.total_cost += entry.cost;
-        // Entries without a request timestamp (recorded before they
-        // existed) land on the session's save day.
-        std::string day = fallback_day;
-        usage_entry_day(entry, day);
-        UsageDayRow& row = by_day[day];
-        row.day          = day;
-        row.total += entry.usage.total;
-        row.cost += entry.cost;
-        auto& model    = day_models[day][{ entry.provider, entry.model }];
-        model.provider = entry.provider;
-        model.model    = entry.model;
-        model.total += entry.usage.total;
-        model.cost += entry.cost;
-    }
-    out.by_model = rollup_usage_by_model(entries);
-    for (auto& [day, row] : by_day) {
-        auto& rows = day_models[day];
-        row.by_model.reserve(rows.size());
-        for (auto& [key, model] : rows) {
-            row.by_model.push_back(std::move(model));
-        }
-        out.by_day.push_back(std::move(row));
-    }
-    return out;
-}
-
-GlobalUsageSummary summarize_saved_usage(const std::vector<SavedSession>& saved)
-{
-    GlobalUsageSummary out;
-    std::map<std::string, UsageDayRow> by_day;
-    // Day model rows summed per (provider, model): sessions can overlap
-    // on a day, and stacked charts need one segment per model.
-    std::map<std::string,
-        std::map<std::pair<std::string, std::string>, UsageModelRow>>
-        day_models;
-    std::map<std::pair<std::string, std::string>, UsageBreakdownRow> by_model;
-    for (const SavedSession& saved : saved) {
-        out.prompt += saved.usage.prompt;
-        out.completion += saved.usage.completion;
-        out.total += saved.usage.total;
-        out.total_cost += saved.usage.cost;
-        for (const UsageModelRow& row : saved.usage.by_model) {
-            auto& agg    = by_model[{ row.provider, row.model }];
-            agg.provider = row.provider;
-            agg.model    = row.model;
-            agg.prompt += row.prompt;
-            agg.completion += row.completion;
-            agg.total += row.total;
-            agg.cost += row.cost;
-        }
-        // Index entries written before per-day buckets existed: fall back
-        // to the save day so the chart still sees their usage. saved_at
-        // is "%Y-%m-%d %H:%M:%S".
-        const std::string fallback_day
-            = saved.saved_at.size() >= 10 ? saved.saved_at.substr(0, 10) : "";
-        if (!saved.usage.by_day.empty()) {
-            for (const UsageDayRow& row : saved.usage.by_day) {
-                // Entries saved before request timestamps existed were
-                // once bucketed at the epoch; remap that poison bucket to
-                // the session's save day.
-                const std::string day
-                    = row.day == "1970-01-01" && !fallback_day.empty()
-                    ? fallback_day
-                    : row.day;
-                auto& agg = by_day[day];
-                agg.day   = day;
-                agg.total += row.total;
-                agg.cost += row.cost;
-                for (const UsageModelRow& model : row.by_model) {
-                    auto& segment
-                        = day_models[day][{ model.provider, model.model }];
-                    segment.provider = model.provider;
-                    segment.model    = model.model;
-                    segment.prompt += model.prompt;
-                    segment.completion += model.completion;
-                    segment.total += model.total;
-                    segment.cost += model.cost;
-                }
-            }
-        } else if (!fallback_day.empty()
-            && (saved.usage.total > 0 || saved.usage.cost > 0.0)) {
-            auto& agg = by_day[fallback_day];
-            agg.day   = fallback_day;
-            agg.total += saved.usage.total;
-            agg.cost += saved.usage.cost;
-            // Legacy bucket: the session's model rows are the best
-            // attribution its usage has.
-            for (const UsageModelRow& model : saved.usage.by_model) {
-                auto& segment
-                    = day_models[fallback_day][{ model.provider, model.model }];
-                segment.provider = model.provider;
-                segment.model    = model.model;
-                segment.prompt += model.prompt;
-                segment.completion += model.completion;
-                segment.total += model.total;
-                segment.cost += model.cost;
-            }
-        }
-    }
-    out.by_model.reserve(by_model.size());
-    for (auto& [key, row] : by_model) {
-        out.by_model.push_back(std::move(row));
-    }
-    for (auto& [day, row] : by_day) {
-        auto& rows = day_models[day];
-        row.by_model.reserve(rows.size());
-        for (auto& [key, model] : rows) {
-            row.by_model.push_back(std::move(model));
-        }
-        out.by_day.push_back(std::move(row));
-    }
-    return out;
-}
-
-GlobalUsageSummary global_usage_summary()
-{
-    return summarize_saved_usage(saved_sessions());
 }
 
 bool session_file_locked(const std::filesystem::path& path)

@@ -1096,8 +1096,8 @@ TEST_CASE("additionalDirectories widen the session's grants")
                 JsonValue(imza::portable_string(extra.path)) }) } }));
     const std::string id = created_session_id(sink.snapshot());
     REQUIRE_FALSE(id.empty());
-    // Each extra root installs as a session grant.
-    imza::PermissionStore::Snapshot grants = state->permissions->snapshot();
+    // Each extra root installs as an isolated session grant (not on root).
+    imza::PermissionStore::Snapshot grants = interface.session_grants(id);
     REQUIRE(grants != nullptr);
     bool found = false;
     for (const imza::PermissionGrant& grant : *grants) {
@@ -1109,6 +1109,7 @@ TEST_CASE("additionalDirectories widen the session's grants")
         }
     }
     CHECK(found);
+    CHECK(state->permissions->snapshot()->empty());
 }
 
 TEST_CASE("streamed chunks carry message ids that change at boundaries")

@@ -113,6 +113,8 @@ private:
         PostFn, Config, StreamFn, RuntimeFlag);
     friend std::shared_ptr<ApplicationState> make_child_application_state(
         ApplicationState&, PostFn, StreamFn, ModalRequestFn, std::string);
+    friend std::shared_ptr<ApplicationState> make_acp_session_state(
+        ApplicationState&, PostFn, StreamFn, ModalRequestFn);
     friend std::shared_ptr<ApplicationState> make_sidechat_application_state(
         ApplicationState&);
 };
@@ -124,6 +126,12 @@ std::shared_ptr<ApplicationState> make_application_state(PostFn post,
 std::shared_ptr<ApplicationState> make_child_application_state(
     ApplicationState& parent, PostFn post, StreamFn stream_fn = { },
     ModalRequestFn parent_routing = { }, std::string agent_label = { });
+
+// Isolated per-protocol session sharing process-wide services from `root`
+// but owning its own PermissionStore and SubagentSubsystem.
+std::shared_ptr<ApplicationState> make_acp_session_state(
+    ApplicationState& root, PostFn post, StreamFn stream_fn = { },
+    ModalRequestFn parent_routing = { });
 
 std::shared_ptr<ApplicationState> make_sidechat_application_state(
     ApplicationState& parent);

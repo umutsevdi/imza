@@ -577,9 +577,7 @@ namespace {
     std::vector<Tool> sidechat_roster(
         ApplicationState& parent, ApplicationState& child)
     {
-        // The sidechat keeps the lua sandbox but its host carries no
-        // delegation callbacks, so imza.subagent is unavailable.
-        return default_tools(lua_host(&parent), skill_deps(&child),
+        return default_tools(lua_host(&child), skill_deps(&child),
             *child.lua_state, mcp_docs(&parent));
     }
 
@@ -631,13 +629,53 @@ std::shared_ptr<ApplicationState> make_child_application_state(
 {
     std::shared_ptr<ApplicationState> state(new ApplicationState());
     state->lua_state = make_lua_state();
-    // A child's host carries no delegation callbacks: imza.subagent is
-    // unavailable inside it without stripping the roster.
-    std::vector<Tool> tools = default_tools(
-        lua_host(state.get()), skill_deps(state.get()), *state->lua_state);
+    std::vector<Tool> tools = default_tools(lua_host(state.get()),
+        skill_deps(state.get()), *state->lua_state, mcp_docs(&parent));
     return initialize_child(std::move(state), parent, std::move(post),
         std::move(stream_fn), std::move(parent_routing), std::move(agent_label),
         std::move(tools));
+}
+
+std::shared_ptr<ApplicationState> make_acp_session_state(
+    ApplicationState& root, PostFn post, StreamFn stream_fn,
+    ModalRequestFn parent_routing)
+{
+    std::shared_ptr<ApplicationState> state(new ApplicationState());
+    state->lua_state   = make_lua_state();
+    state->main_thread = root.main_thread;
+    state->subagents   = std::make_shared<SubagentSubsystem>();
+    state->permissions = std::make_shared<PermissionStore>();
+    state->permissions->set_skip_permissions(
+        root.permissions->skip_permissions());
+    if (const auto root_grants = root.permissions->snapshot();
+        root_grants && !root_grants->empty()) {
+        (void)state->permissions->install(*root_grants);
+    }
+    state->session         = std::make_shared<Session>();
+    state->sessions        = root.sessions;
+    state->input_history   = root.input_history;
+    state->config          = root.config;
+    state->credentials     = root.credentials;
+    state->providers       = root.providers;
+    state->mcp             = root.mcp;
+    state->environment     = root.environment;
+    state->skill_subsystem = root.skill_subsystem;
+    state->prompts         = root.prompts;
+    state->notifications   = root.notifications;
+    state->bg_processes    = root.bg_processes;
+    state->parent_state    = &root;
+    state->post            = guarded_post(state.get(), std::move(post));
+    wire_error_sink(*state);
+    state->on_exit        = [] { };
+    state->parent_routing = std::move(parent_routing);
+    state->agent_label    = "ACP";
+    state->runtime_flags  = root.runtime_flags;
+    state->max_subagents  = root.max_subagents;
+    state->can_delegate   = false;
+    std::vector<Tool> tools = default_tools(lua_host(state.get()),
+        skill_deps(state.get()), *state->lua_state, mcp_docs(&root));
+    wire(state, std::move(stream_fn), std::move(tools));
+    return state;
 }
 
 std::shared_ptr<ApplicationState> make_sidechat_application_state(
