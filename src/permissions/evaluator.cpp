@@ -5,7 +5,7 @@
 #include "common/json.h"
 #include "common/tool_args.h"
 #include "platform/config.h"
-#include "runtime/mcp_subsystem.h"
+#include "mcp/mcp_subsystem.h"
 #include "workspace/skills.h"
 
 #include <filesystem>

@@ -9,7 +9,7 @@
 #include "app/application_state.h"
 #include "app/flows.h"
 #include "platform/command_runner.h"
-#include "runtime/notification_store.h"
+#include "common/notification_store.h"
 #include "test_fs.h"
 #include "test_helpers.h"
 #include "test_platform.h"

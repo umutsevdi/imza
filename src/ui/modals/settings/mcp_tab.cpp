@@ -6,8 +6,8 @@
 #include "common/util.h"
 #include "network/web.h"
 #include "platform/config.h"
-#include "runtime/mcp_subsystem.h"
-#include "runtime/mcp_catalog.h"
+#include "mcp/mcp_subsystem.h"
+#include "mcp/mcp_catalog.h"
 #include "ui/ui.h"
 
 #include <ftxui/component/component.hpp>
@@ -506,38 +506,27 @@ namespace {
                 = all[static_cast<std::size_t>(index)];
             Components buttons;
             if (server.sign_in == McpSignInStatus::RUNNING) {
-                buttons.push_back(
-                    action_button("Cancel", [this, id = server.id] {
-                        if (_state->mcp) {
-                            _state->mcp->cancel_sign_in(id);
-                        }
-                    }));
+                buttons.push_back(action_button("Cancel", [this, id = server.id] {
+                    mcp_cancel_sign_in(*_state, id);
+                }));
             } else if (server.oauth
                 && (server.state == McpServerState::INACTIVE
                     || server.state == McpServerState::FAILED)) {
-                buttons.push_back(
-                    action_button("Sign in", [this, id = server.id] {
-                        if (_state->mcp) {
-                            _state->mcp->sign_in(id);
-                        }
-                    }));
+                buttons.push_back(action_button("Sign in", [this, id = server.id] {
+                    mcp_sign_in(*_state, id);
+                }));
             }
             if (server.state == McpServerState::CONNECTED
                 || server.state == McpServerState::FAILED) {
-                buttons.push_back(
-                    action_button("Disconnect", [this, id = server.id] {
-                        if (_state->mcp) {
-                            _state->mcp->disconnect(id);
-                        }
+                buttons.push_back(action_button(
+                    "Disconnect", [this, id = server.id] {
+                        mcp_disconnect(*_state, id);
                     }));
             } else if (server.state != McpServerState::CONNECTING
                 && server.state != McpServerState::INACTIVE) {
-                buttons.push_back(
-                    action_button("Connect", [this, id = server.id] {
-                        if (_state->mcp) {
-                            _state->mcp->connect(id);
-                        }
-                    }));
+                buttons.push_back(action_button("Connect", [this, id = server.id] {
+                    mcp_connect(*_state, id);
+                }));
             }
             buttons.push_back(
                 action_button("Remove", [this, index] { _rows.arm(index); }));

@@ -10,7 +10,7 @@
 #include "app/flows.h"
 #include "loopback_mcp_server.h"
 #include "platform/command_runner.h"
-#include "runtime/mcp_subsystem.h"
+#include "mcp/mcp_subsystem.h"
 #include "test_fs.h"
 #include "test_helpers.h"
 #include "test_platform.h"

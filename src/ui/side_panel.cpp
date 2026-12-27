@@ -1,8 +1,8 @@
 #include "app/application_state.h"
 #include "app/flows.h"
 #include "permissions/permission_store.h"
-#include "runtime/mcp_subsystem.h"
-#include "runtime/subagent_subsystem.h"
+#include "mcp/mcp_subsystem.h"
+#include "turn/subagent_subsystem.h"
 #include "turn/delegation.h"
 #include "ui/ui.h"
 #include "workspace/review_subsystem.h"
@@ -585,15 +585,7 @@ private:
                 return paragraph(current.label) | color(PANEL_FG);
             },
             [this](const SubagentLink& current) {
-                if (!_state->delegation) {
-                    return;
-                }
-                SubagentChat chat = _state->delegation->subagent_chat(
-                    current.id, current.label);
-                ViewerModal vm { std::move(chat.title),
-                    std::move(chat.transcript), "markdown", 1, true };
-                vm.save_name = "subagent";
-                enqueue_user_modal(*_state, std::move(vm));
+                open_subagent_viewer(*_state, current.id, current.label);
             },
             [](const SubagentLink& next, SubagentLink& existing) {
                 existing.label = next.label;
@@ -644,16 +636,8 @@ private:
             return;
         }
         animation::RequestAnimationFrame();
-        _state->environment->stage_many(std::move(paths), staged, _state->post,
-            [state = _state, pending = _pending_stage,
-                verb = staged ? "stage" : "unstage"](GitActionResult result) {
-                if (result.ok) {
-                    return;
-                }
-                pending->clear();
-                state->session->set_error(std::string("Could not ") + verb
-                    + " the changes: " + result.output);
-            });
+        stage_many_files(*_state, std::move(paths), staged,
+            [pending = _pending_stage] { pending->clear(); });
     }
 
     // `staged` is the area the user wants the file to end up in, read off
@@ -666,18 +650,8 @@ private:
         (*_pending_stage)[path]
             = staged ? ChangedFile::Area::STAGED : ChangedFile::Area::UNSTAGED;
         animation::RequestAnimationFrame();
-        _state->environment->stage(path, staged, _state->post,
-            [state = _state, pending = _pending_stage, path](
-                GitActionResult result) {
-                if (result.ok) {
-                    return;
-                }
-                // Already on the main thread: drop the optimistic row so
-                // it snaps back to what git reports.
-                pending->erase(path);
-                state->session->set_error(
-                    "Could not update the index: " + result.output);
-            });
+        stage_file(*_state, path, staged,
+            [pending = _pending_stage, path] { pending->erase(path); });
     }
 
     // One stock ftxui Checkbox per row, showing only the glyph; the path
@@ -740,7 +714,7 @@ private:
                 return changed_file_item(current);
             },
             [this](const ChangedFile& current) {
-                _state->review->request_file_jump(changed_file_target(current));
+                jump_to_review_file(*_state, changed_file_target(current));
                 _navigate(WorkflowPhase::REVIEW);
             },
             [](const ChangedFile& next, ChangedFile& existing) {
@@ -777,8 +751,9 @@ private:
         return _memoized_link(
             _comment_links, id, label,
             [](const std::string& current) { return text(current) | bold; },
-            [this, id](
-                const std::string&) { _state->review->request_jump(id); },
+            [this, id](const std::string&) {
+                jump_to_review_comment(*_state, id);
+            },
             [](const std::string& next, std::string& existing) {
                 if (existing != next) {
                     existing = next;

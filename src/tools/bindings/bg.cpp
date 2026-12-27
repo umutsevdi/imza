@@ -1,6 +1,6 @@
 #include "tools/bindings.h"
 
-#include "runtime/bg_process_subsystem.h"
+#include "platform/bg_process_subsystem.h"
 #include "workspace/environment.h"
 
 #include <chrono>

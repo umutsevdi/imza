@@ -1,4 +1,4 @@
-#include "runtime/mcp_catalog.h"
+#include "mcp/mcp_catalog.h"
 
 #include "mcp_catalog.inc"
 #include "common/json.h"

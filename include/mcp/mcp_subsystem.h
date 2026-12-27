@@ -4,7 +4,7 @@
 #include "common/subsystem.h"
 #include "common/types.h"
 #include "platform/config.h"
-#include "protocols/mcp.h"
+#include "mcp/mcp.h"
 
 #include <atomic>
 #include <condition_variable>

@@ -766,17 +766,7 @@ namespace {
             if (payload == nullptr) {
                 return;
             }
-            std::string error;
-            const std::string path
-                = export_viewer_content(*_state, *payload, error);
-            if (!_state->notifications) {
-                return;
-            }
-            if (!error.empty()) {
-                _state->notifications->publish(true, std::move(error));
-                return;
-            }
-            _state->notifications->publish(false, "Exported to " + path);
+            export_viewer_and_notify(*_state, *payload);
         }
 
         Element _viewer_body(const ViewerModal& payload)

@@ -1,4 +1,4 @@
-#include "protocols/mcp.h"
+#include "mcp/mcp.h"
 
 #include "common/util.h"
 #include "imza_version.h"

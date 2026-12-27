@@ -18,7 +18,7 @@
 #include "permissions/shell_analysis.h"
 #include "permissions/web.h"
 #include "platform/config.h"
-#include "runtime/mcp_subsystem.h"
+#include "mcp/mcp_subsystem.h"
 #include "test_fs.h"
 #include "test_helpers.h"
 #include "test_state.h"

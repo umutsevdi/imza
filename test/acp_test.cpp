@@ -5,7 +5,7 @@
 #include "app/flows.h"
 #include "conversation/persistence.h"
 #include "network/json_io.h"
-#include "protocols/mcp.h"
+#include "mcp/mcp.h"
 #include "test_fs.h"
 #include "test_state.h"
 

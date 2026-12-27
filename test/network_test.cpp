@@ -7,7 +7,7 @@
 #include "network/json_rpc.h"
 #include "network/network.h"
 #include "network/sse_parse.h"
-#include "protocols/mcp.h"
+#include "mcp/mcp.h"
 #include "test_platform.h"
 
 struct JsonTestPayload {

@@ -86,38 +86,14 @@ namespace {
             }
             const MigrateModal::Source& source
                 = _sources[static_cast<std::size_t>(_selected)];
-            MigrationBundle bundle = _parse(source.id);
-            MigrationApplied applied;
-            const ConfigUpdateResult result
-                = _state->config->update([&](Config& latest) {
-                      applied = apply_migration(latest, bundle);
-                      return applied.any();
-                  });
-            if (result == ConfigUpdateResult::FAILURE) {
-                _error = "Could not write the configuration.";
-            } else if (!bundle.error.empty()) {
-                _error = bundle.error;
-            } else if (!bundle.export_error.empty()) {
-                _error = bundle.export_error;
-            }
+            const MigrationApplied applied
+                = import_migration(*_state, source.id, _error);
             _imported_connections  = applied.connections;
             _imported_mcp          = applied.mcp_servers;
             _imported_instructions = applied.instructions;
             _adopted_model         = applied.default_model;
             _done                  = true;
             _close->TakeFocus();
-            _state->providers->start_model_fetches();
-        }
-
-        MigrationBundle _parse(const std::string& source_id)
-        {
-            std::vector<std::string> known;
-            for (const auto& [id, label] :
-                _state->providers->provider_options()) {
-                std::ignore = label;
-                known.push_back(id);
-            }
-            return parse_migration_source(source_id, known);
         }
 
         Element _render_choose()

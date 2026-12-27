@@ -1,8 +1,8 @@
 #include <doctest/doctest.h>
 
 #include "loopback_mcp_server.h"
-#include "protocols/mcp.h"
-#include "runtime/mcp_subsystem.h"
+#include "mcp/mcp.h"
+#include "mcp/mcp_subsystem.h"
 #include "test_helpers.h"
 #include "tools/tool.h"
 #include "turn/prompt_store.h"

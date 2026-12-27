@@ -1,9 +1,9 @@
-#include "runtime/mcp_subsystem.h"
+#include "mcp/mcp_subsystem.h"
 
 #include "network/json_io.h"
 #include "platform/process.h"
-#include "protocols/mcp_oauth.h"
-#include "runtime/mcp_catalog.h"
+#include "mcp/mcp_oauth.h"
+#include "mcp/mcp_catalog.h"
 
 #include <ctime>
 #include <utility>

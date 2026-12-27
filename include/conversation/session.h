@@ -25,7 +25,7 @@
 #include "network/chat.h"
 #include "network/network.h"
 #include "providers/pricing.h"
-#include "runtime/modal_queue.h"
+#include "common/modal_queue.h"
 #include "workspace/attachments.h"
 #include "workspace/skills.h"
 

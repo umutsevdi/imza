@@ -5,7 +5,7 @@
 #include "permissions/permission_store.h"
 #include "permissions/shell_analysis.h"
 #include "platform/config.h"
-#include "runtime/mcp_subsystem.h"
+#include "mcp/mcp_subsystem.h"
 #include "workspace/skills.h"
 
 #include <algorithm>
@@ -141,6 +141,74 @@ bool mcp_begin_server_sign_in(
         state.mcp->sign_in(server.id);
     }
     return true;
+}
+
+void mcp_connect(ApplicationState& state, const std::string& id)
+{
+    if (state.mcp) {
+        state.mcp->connect(id);
+    }
+}
+
+void mcp_disconnect(ApplicationState& state, const std::string& id)
+{
+    if (state.mcp) {
+        state.mcp->disconnect(id);
+    }
+}
+
+void mcp_sign_in(ApplicationState& state, const std::string& id)
+{
+    if (state.mcp) {
+        state.mcp->sign_in(id);
+    }
+}
+
+void mcp_cancel_sign_in(ApplicationState& state, const std::string& id)
+{
+    if (state.mcp) {
+        state.mcp->cancel_sign_in(id);
+    }
+}
+
+bool save_skill_policies(
+    ApplicationState& state, const SkillPolicyChanges& changes)
+{
+    const ConfigUpdateResult updated
+        = state.config->update([&changes](Config& config) {
+              apply_skill_policies(config, changes);
+              return true;
+          });
+    if (updated == ConfigUpdateResult::FAILURE) {
+        state.session->set_error("Failed to save skill policies.");
+        return false;
+    }
+    return true;
+}
+
+MigrationApplied import_migration(
+    ApplicationState& state, const std::string& source_id, std::string& error)
+{
+    std::vector<std::string> known;
+    for (const auto& [id, label] : state.providers->provider_options()) {
+        std::ignore = label;
+        known.push_back(id);
+    }
+    MigrationBundle bundle = parse_migration_source(source_id, known);
+    MigrationApplied applied;
+    const ConfigUpdateResult result = state.config->update([&](Config& latest) {
+        applied = apply_migration(latest, bundle);
+        return applied.any();
+    });
+    if (result == ConfigUpdateResult::FAILURE) {
+        error = "Could not write the configuration.";
+    } else if (!bundle.error.empty()) {
+        error = bundle.error;
+    } else if (!bundle.export_error.empty()) {
+        error = bundle.export_error;
+    }
+    state.providers->start_model_fetches();
+    return applied;
 }
 
 bool allow_add_directory(

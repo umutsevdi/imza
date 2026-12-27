@@ -10,7 +10,7 @@
 
 #include "common/util.h"
 #include "common/json.h"
-#include "runtime/bg_process_subsystem.h"
+#include "platform/bg_process_subsystem.h"
 #include "test_fs.h"
 #include "test_helpers.h"
 #include "test_platform.h"

@@ -13,7 +13,7 @@
 #include "platform/config.h"
 #include "platform/console_mode.h"
 #include "platform/credential_subsystem.h"
-#include "runtime/mcp_subsystem.h"
+#include "mcp/mcp_subsystem.h"
 #include "workspace/skills.h"
 #include "ui/ui.h"
 

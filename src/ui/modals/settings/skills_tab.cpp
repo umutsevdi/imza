@@ -4,7 +4,7 @@
 #include "app/flows.h"
 #include "common/types.h"
 #include "common/util.h"
-#include "runtime/skill_subsystem.h"
+#include "workspace/skill_subsystem.h"
 #include "ui/ui.h"
 
 #include <ftxui/component/animation.hpp>
@@ -232,14 +232,7 @@ namespace {
                 changes.entries.push_back(
                     { entry.name, entry.project_root, entry.policy });
             }
-            const ConfigUpdateResult updated
-                = _state->config->update([&changes](Config& config) {
-                      apply_skill_policies(config, changes);
-                      return true;
-                  });
-            if (updated == ConfigUpdateResult::FAILURE) {
-                _state->session->set_error("Failed to save skill policies.");
-            }
+            save_skill_policies(*_state, changes);
         }
 
         void _remove(int index)

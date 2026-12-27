@@ -3,7 +3,7 @@
 #include "loopback_mcp_server.h"
 #include "common/json.h"
 #include "network/json_io.h"
-#include "protocols/mcp.h"
+#include "mcp/mcp.h"
 
 #include <deque>
 #include <string>

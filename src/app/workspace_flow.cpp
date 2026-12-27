@@ -257,6 +257,85 @@ void run_handoff(ApplicationState& state)
     }
 }
 
+void stage_file(ApplicationState& state, std::string path, bool staged,
+    std::function<void()> on_failed)
+{
+    state.environment->stage(path, staged, state.post,
+        [&state, on_failed = std::move(on_failed)](GitActionResult result) {
+            if (result.ok) {
+                return;
+            }
+            if (on_failed) {
+                on_failed();
+            }
+            state.session->set_error(
+                "Could not update the index: " + result.output);
+        });
+}
+
+void stage_many_files(ApplicationState& state, std::vector<std::string> paths,
+    bool staged, std::function<void()> on_failed)
+{
+    state.environment->stage_many(std::move(paths), staged, state.post,
+        [&state, verb = staged ? "stage" : "unstage",
+            on_failed = std::move(on_failed)](GitActionResult result) {
+            if (result.ok) {
+                return;
+            }
+            if (on_failed) {
+                on_failed();
+            }
+            state.session->set_error(std::string("Could not ") + verb
+                + " the changes: " + result.output);
+        });
+}
+
+void open_subagent_viewer(
+    ApplicationState& state, std::size_t id, std::string label)
+{
+    if (!state.delegation) {
+        return;
+    }
+    SubagentChat chat = state.delegation->subagent_chat(id, std::move(label));
+    ViewerModal vm;
+    vm.title        = std::move(chat.title);
+    vm.content      = std::move(chat.transcript);
+    vm.lang         = "markdown";
+    vm.start_line   = 1;
+    vm.line_numbers = true;
+    vm.save_name    = "subagent";
+    enqueue_user_modal(state, std::move(vm));
+}
+
+void jump_to_review_file(ApplicationState& state, std::string path)
+{
+    if (state.review) {
+        state.review->request_file_jump(std::move(path));
+    }
+}
+
+void jump_to_review_comment(ApplicationState& state, std::size_t id)
+{
+    if (state.review) {
+        state.review->request_jump(id);
+    }
+}
+
+void export_viewer_and_notify(
+    ApplicationState& state, const ViewerModal& payload)
+{
+    std::string error;
+    const std::string path = export_viewer_content(state, payload, error);
+    if (!state.notifications) {
+        return;
+    }
+    if (!error.empty()) {
+        state.notifications->publish(true, std::move(error));
+        return;
+    }
+    state.notifications->publish(false, "Exported to " + path);
+}
+
 void open_commit_modal(ApplicationState& state)
 {
     if (state.is_sidechat) {

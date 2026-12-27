@@ -4,7 +4,7 @@
 #include "common/json.h"
 #include "platform/config.h"
 #include "platform/json_file.h"
-#include "runtime/main_thread_queue.h"
+#include "common/main_thread_queue.h"
 #include "test_fs.h"
 #include "test_state.h"
 

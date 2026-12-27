@@ -30,7 +30,7 @@
 #include "network/network.h"
 #include "permissions/permission_store.h"
 #include "platform/config.h"
-#include "runtime/notification_store.h"
+#include "common/notification_store.h"
 #include "workspace/skills.h"
 
 namespace imza {

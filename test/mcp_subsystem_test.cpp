@@ -2,10 +2,10 @@
 
 #include "loopback_mcp_server.h"
 #include "loopback_oauth_server.h"
-#include "protocols/mcp.h"
-#include "runtime/mcp_subsystem.h"
+#include "mcp/mcp.h"
+#include "mcp/mcp_subsystem.h"
 #include "test_platform.h"
-#include "runtime/mcp_catalog.h"
+#include "mcp/mcp_catalog.h"
 
 #include <atomic>
 #include <chrono>

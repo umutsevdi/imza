@@ -5,7 +5,7 @@
 #include "common/util.h"
 #include "conversation/transcript.h"
 #include "providers/provider_store.h"
-#include "runtime/mcp_subsystem.h"
+#include "mcp/mcp_subsystem.h"
 #include "turn/prompt_store.h"
 #include "workspace/environment.h"
 

@@ -10,6 +10,7 @@
 #include "app/application_state.h"
 #include "common/modal.h"
 #include "permissions/permission_store.h"
+#include "providers/migration.h"
 #include "turn/turn_runner.h"
 #include "workspace/review_subsystem.h"
 
@@ -120,6 +121,14 @@ bool mcp_set_server_autoload(
     ApplicationState& state, const std::string& id, bool autoload);
 bool mcp_begin_server_sign_in(
     ApplicationState& state, const McpServerConfig& server);
+void mcp_connect(ApplicationState& state, const std::string& id);
+void mcp_disconnect(ApplicationState& state, const std::string& id);
+void mcp_sign_in(ApplicationState& state, const std::string& id);
+void mcp_cancel_sign_in(ApplicationState& state, const std::string& id);
+bool save_skill_policies(
+    ApplicationState& state, const SkillPolicyChanges& changes);
+MigrationApplied import_migration(
+    ApplicationState& state, const std::string& source_id, std::string& error);
 
 std::future<ModalResult> request_modal(
     ApplicationState& state, ModalPayload payload);
@@ -142,12 +151,22 @@ std::optional<std::size_t> run_review_pass(
     ApplicationState& state, ReviewPassRequest request, std::string& error);
 bool cancel_review_pass(ApplicationState& state, ReviewPass pass);
 void open_commit_modal(ApplicationState& state);
+void stage_file(ApplicationState& state, std::string path, bool staged,
+    std::function<void()> on_failed = { });
+void stage_many_files(ApplicationState& state, std::vector<std::string> paths,
+    bool staged, std::function<void()> on_failed = { });
 void commit_and_notify(ApplicationState& state, std::string message, bool push,
     std::function<void(bool)> on_committed = { });
 void push_and_notify(ApplicationState& state);
 void run_handoff(ApplicationState& state);
+void open_subagent_viewer(
+    ApplicationState& state, std::size_t id, std::string label);
+void jump_to_review_file(ApplicationState& state, std::string path);
+void jump_to_review_comment(ApplicationState& state, std::size_t id);
 std::string export_viewer_content(
     ApplicationState& state, const ViewerModal& payload, std::string& error);
+void export_viewer_and_notify(
+    ApplicationState& state, const ViewerModal& payload);
 void compact_session(ApplicationState& state, TurnSettings settings);
 void interrupt(ApplicationState& state);
 void undo_last(ApplicationState& state);

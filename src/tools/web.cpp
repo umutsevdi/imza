@@ -2,7 +2,7 @@
 
 #include "common/json.h"
 #include "common/util.h"
-#include "protocols/mcp.h"
+#include "mcp/mcp.h"
 
 #include <algorithm>
 #include <utility>

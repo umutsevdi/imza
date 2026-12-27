@@ -2,7 +2,7 @@
 #include "common/json.h"
 #include "common/util.h"
 #include "conversation/session.h"
-#include "runtime/mcp_subsystem.h"
+#include "mcp/mcp_subsystem.h"
 #include "workspace/skills.h"
 
 #include <chrono>

@@ -9,8 +9,8 @@
 
 #include "common/subsystem.h"
 #include "conversation/session.h"
-#include "runtime/callbacks.h"
-#include "runtime/subagent_subsystem.h"
+#include "turn/callbacks.h"
+#include "turn/subagent_subsystem.h"
 #include "turn/turn_runner.h"
 
 namespace imza {

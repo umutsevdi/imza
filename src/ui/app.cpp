@@ -4,7 +4,7 @@
 #include "platform/clipboard.h"
 #include "platform/command_runner.h"
 #include "providers/migration.h"
-#include "runtime/main_thread_queue.h"
+#include "common/main_thread_queue.h"
 #include "ui/frame_pulse.h"
 #include "ui/ui.h"
 #include "workspace/skills.h"

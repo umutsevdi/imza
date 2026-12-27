@@ -6,7 +6,7 @@
 // stop().
 
 #include "loopback_http.h"
-#include "protocols/mcp.h"
+#include "mcp/mcp.h"
 
 #include <atomic>
 #include <chrono>

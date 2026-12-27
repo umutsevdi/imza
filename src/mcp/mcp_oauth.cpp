@@ -1,10 +1,10 @@
-#include "protocols/mcp_oauth.h"
+#include "mcp/mcp_oauth.h"
 
 #include "common/sha256.h"
 #include "common/url.h"
 #include "common/util.h"
 #include "common/json.h"
-#include "protocols/mcp.h"
+#include "mcp/mcp.h"
 
 #include <algorithm>
 #include <array>

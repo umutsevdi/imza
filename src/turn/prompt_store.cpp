@@ -4,7 +4,7 @@
 #include "common/json.h"
 #include "platform/json_file.h"
 #include "providers/provider_store.h"
-#include "runtime/mcp_subsystem.h"
+#include "mcp/mcp_subsystem.h"
 #include "workspace/skills.h"
 #include "workspace/git.h"
 

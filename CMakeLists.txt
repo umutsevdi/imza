@@ -93,15 +93,14 @@ file(GLOB TEST_SOURCES CONFIGURE_DEPENDS "test/*.cpp")
 # ---- Library layout ----
 # Strict 1:1 directory-to-library acyclic DAG; each library links only the
 # tiers beneath it (verified to have zero circular module dependencies):
-#   imza_common        src/common       (value types & compiled utilities)
+#   imza_common        src/common       (value types, queues, utilities)
 #   imza_treesitter    src/common/ts_query.cpp (on common, tree-sitter)
 #   imza_network       src/network      (on common, libcurl)
-#   imza_protocols     src/protocols    (on network)
 #   imza_platform      src/platform     (on network, libsecret)
+#   imza_mcp           src/mcp          (on platform)
 #   imza_providers     src/providers    (on platform)
 #   imza_workspace     src/workspace    (on platform)
-#   imza_runtime       src/runtime      (on platform, protocols)
-#   imza_conversation  src/conversation (on providers, workspace, runtime)
+#   imza_conversation  src/conversation (on providers, workspace, mcp)
 #   imza_permissions   src/permissions  (on conversation)
 #   imza_tools         src/tools        (on permissions, lua, treesitter)
 #   imza_turn          src/turn         (on tools)
@@ -110,8 +109,11 @@ file(GLOB TEST_SOURCES CONFIGURE_DEPENDS "test/*.cpp")
 #   imza_ui            src/ui           (on app, ftxui, cmark, treesitter)
 # Support libraries: imza_lua, imza_cmark, imza_tree_sitter_grammars.
 
-# Common value types and compiled utilities (no curl, no ftxui, no cmark)
+# Common value types, queues, and compiled utilities (no curl, no ftxui, no cmark)
 imza_target(imza_common
+    src/common/main_thread_queue.cpp
+    src/common/modal_queue.cpp
+    src/common/notification_store.cpp
     src/common/sha256.cpp
     src/common/shell_policy.cpp
     src/common/text_edit.cpp
@@ -152,20 +154,9 @@ target_link_libraries(imza_network PRIVATE
     CURL::libcurl
 )
 
-# External protocol adapters (no ftxui, no cmark)
-imza_target(imza_protocols
-    src/protocols/mcp.cpp
-    src/protocols/mcp_oauth.cpp
-)
-target_link_libraries(imza_protocols PUBLIC
-    imza_network
-)
-if(WIN32)
-    target_link_libraries(imza_protocols PRIVATE bcrypt)
-endif()
-
 # Platform services (no ftxui, no cmark)
 imza_target(imza_platform
+    src/platform/bg_process_subsystem.cpp
     src/platform/clipboard.cpp
     src/platform/command_runner.cpp
     src/platform/config.cpp
@@ -198,6 +189,20 @@ if(NOT WIN32)
     )
 endif()
 
+# MCP client, OAuth, bundled catalog, and server lifecycle manager
+imza_target(imza_mcp
+    src/mcp/mcp.cpp
+    src/mcp/mcp_catalog.cpp
+    src/mcp/mcp_oauth.cpp
+    src/mcp/mcp_subsystem.cpp
+)
+target_link_libraries(imza_mcp PUBLIC
+    imza_platform
+)
+if(WIN32)
+    target_link_libraries(imza_mcp PRIVATE bcrypt)
+endif()
+
 # Providers, catalog, pricing, subscriptions, and migration
 imza_target(imza_providers
     src/providers/catalog.cpp
@@ -219,26 +224,11 @@ imza_target(imza_workspace
     src/workspace/git.cpp
     src/workspace/review_ai.cpp
     src/workspace/review_subsystem.cpp
+    src/workspace/skill_subsystem.cpp
     src/workspace/skills.cpp
 )
 target_link_libraries(imza_workspace PUBLIC
     imza_platform
-)
-
-# Long-lived runtime infrastructure and queues
-imza_target(imza_runtime
-    src/runtime/bg_process_subsystem.cpp
-    src/runtime/main_thread_queue.cpp
-    src/runtime/mcp_catalog.cpp
-    src/runtime/mcp_subsystem.cpp
-    src/runtime/modal_queue.cpp
-    src/runtime/notification_store.cpp
-    src/runtime/skill_subsystem.cpp
-    src/runtime/subagent_subsystem.cpp
-)
-target_link_libraries(imza_runtime PUBLIC
-    imza_platform
-    imza_protocols
 )
 
 # Conversation transcript, persistence, formatting, and session store
@@ -255,7 +245,7 @@ imza_target(imza_conversation
 target_link_libraries(imza_conversation PUBLIC
     imza_providers
     imza_workspace
-    imza_runtime
+    imza_mcp
 )
 
 # Permission policy engine and session grants
@@ -297,9 +287,11 @@ target_link_libraries(imza_tools PUBLIC
 
 # Turn execution, delegation, streaming updates, and prompts
 imza_target(imza_turn
+    src/turn/compaction.cpp
     src/turn/delegation.cpp
     src/turn/prompt_store.cpp
     src/turn/stream_updates.cpp
+    src/turn/subagent_subsystem.cpp
     src/turn/turn_runner.cpp
 )
 target_link_libraries(imza_turn PUBLIC
