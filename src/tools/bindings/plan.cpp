@@ -14,12 +14,13 @@ namespace {
     bool plan_frozen(lua_State* L)
     {
         LuaRunContext* run = run_of(L);
-        return run->host->plan_frozen && run->host->plan_frozen();
+        if (run->host->plan_frozen) {
+            return run->host->plan_frozen();
+        }
+        return run->host->session != nullptr
+            && run->host->session->mode() == Session::Mode::BUILD;
     }
 
-    // Shared guard of plan.create and plan.edit: reject when a build
-    // stint holds the doc as its contract, then when the host context
-    // lacks the mutating callback. Failures raise; 0 means proceed.
     int plan_guard(lua_State* L, const std::string& binding, bool available)
     {
         if (plan_frozen(L)) {
@@ -34,11 +35,17 @@ namespace {
     int binding_plan_get(lua_State* L)
     {
         LuaRunContext* run = run_of(L);
-        if (!run->host->plan_doc) {
+        if (!run->host->plan_doc && run->host->session == nullptr) {
             return binding_error(L, "plan.get: unavailable in this context");
         }
-        const std::string content = run->host->plan_doc();
-        run->host->mark_plan_seen();
+        const std::string content = run->host->plan_doc
+            ? run->host->plan_doc()
+            : run->host->session->plan_doc();
+        if (run->host->mark_plan_seen) {
+            run->host->mark_plan_seen();
+        } else if (run->host->session != nullptr) {
+            run->host->session->mark_plan_seen();
+        }
         record_call(L, "plan.get", "", true);
         lua_pushlstring(L, content.data(), content.size());
         return 1;
@@ -48,13 +55,15 @@ namespace {
     {
         const std::string doc = luaL_checkstring(L, 1);
         LuaRunContext* run    = run_of(L);
-        const int guard
-            = plan_guard(L, "plan.create", run->host->create_plan != nullptr);
+        const int guard       = plan_guard(L, "plan.create",
+            run->host->create_plan != nullptr || run->host->session != nullptr);
         if (guard != 0) {
             return guard;
         }
-        if (const std::string error = run->host->create_plan(doc);
-            !error.empty()) {
+        const std::string error = run->host->create_plan
+            ? run->host->create_plan(doc)
+            : run->host->session->create_plan(doc);
+        if (!error.empty()) {
             record_call(L, "plan.create", "", false);
             return binding_error(L, "plan.create: " + error, true);
         }
@@ -77,13 +86,15 @@ namespace {
             return binding_error(L, "plan.edit: old must be non-empty");
         }
         LuaRunContext* run = run_of(L);
-        const int guard
-            = plan_guard(L, "plan.edit", run->host->edit_plan != nullptr);
+        const int guard    = plan_guard(L, "plan.edit",
+            run->host->edit_plan != nullptr || run->host->session != nullptr);
         if (guard != 0) {
             return guard;
         }
-        if (const std::string error = run->host->edit_plan(old, fresh, count);
-            !error.empty()) {
+        const std::string error = run->host->edit_plan
+            ? run->host->edit_plan(old, fresh, count)
+            : run->host->session->edit_plan(old, fresh, count);
+        if (!error.empty()) {
             record_call(L, "plan.edit", "", false);
             return binding_error(L, error, true);
         }

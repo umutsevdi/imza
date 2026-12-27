@@ -1,5 +1,8 @@
 #include "tools/bindings.h"
 
+#include "providers/provider_store.h"
+#include "workspace/environment.h"
+
 #include <algorithm>
 #include <cstring>
 #include <string>
@@ -62,10 +65,33 @@ namespace {
     int binding_session_info(lua_State* L)
     {
         LuaRunContext* run = run_of(L);
-        if (!run->host->session_info) {
+        if (!run->host->session_info && run->host->session == nullptr) {
             return binding_error(L, "session.info: unavailable in this run");
         }
-        const LuaHost::SessionInfo info = run->host->session_info();
+        LuaHost::SessionInfo info;
+        if (run->host->session_info) {
+            info = run->host->session_info();
+        } else {
+            if (run->host->environment != nullptr) {
+                if (const auto ws = run->host->environment->workspace()) {
+                    info.workspace = ws->working_directory.string();
+                }
+            }
+            const Session::StatusView view = run->host->session->status_view();
+            info.mode = view.mode == Session::Mode::BUILD ? "build" : "plan";
+            info.title             = run->host->session->title();
+            info.prompt_tokens     = view.totals.prompt;
+            info.completion_tokens = view.totals.completion;
+            info.total_tokens      = view.totals.total;
+            info.cost              = view.total_cost;
+            info.context_used      = view.last.prompt;
+            if (run->host->providers != nullptr) {
+                if (const auto sel = run->host->providers->active_selection()) {
+                    info.context_limit = run->host->providers->context_limit_for(
+                        sel->model, sel->connection_id);
+                }
+            }
+        }
         lua_createtable(L, 0, 6);
         lua_pushliteral(L, "workspace");
         lua_pushlstring(L, info.workspace.data(), info.workspace.size());
@@ -106,7 +132,7 @@ namespace {
     int binding_session_search(lua_State* L)
     {
         LuaRunContext* run = run_of(L);
-        if (!run->host->search_transcript) {
+        if (!run->host->search_transcript && run->host->session == nullptr) {
             return binding_error(L, "session.search: unavailable in this run");
         }
         const char* pattern           = luaL_checkstring(L, 1);
@@ -128,8 +154,9 @@ namespace {
             lua_pop(L, 1);
         }
 
-        const std::vector<ConversationItem> items
-            = run->host->search_transcript();
+        const std::vector<ConversationItem> items = run->host->search_transcript
+            ? run->host->search_transcript()
+            : *run->host->session->items();
         if (items.empty()) {
             lua_newtable(L);
             return 1;

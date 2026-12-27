@@ -310,9 +310,14 @@ target_link_libraries(imza_turn PUBLIC
 imza_target(imza_app
     src/app/application_state.cpp
     src/app/cli.cpp
-    src/app/flows.cpp
+    src/app/modal_flow.cpp
     src/app/one_shot.cpp
+    src/app/session_flow.cpp
+    src/app/settings_flow.cpp
     src/app/slash_commands.cpp
+    src/app/slash_flow.cpp
+    src/app/turn_flow.cpp
+    src/app/workspace_flow.cpp
 )
 target_link_libraries(imza_app PRIVATE
     CLI11::CLI11
@@ -337,10 +342,13 @@ imza_target(imza_ui
     src/ui/annotations.cpp
     src/ui/app.cpp
     src/ui/autocomplete.cpp
-    src/ui/components.cpp
+    src/ui/diff_view.cpp
     src/ui/frame_pulse.cpp
     src/ui/greeting.cpp
     src/ui/markdown.cpp
+    src/ui/pickers.cpp
+    src/ui/text_layout.cpp
+    src/ui/widgets.cpp
     src/ui/modals/commit.cpp
     src/ui/modals/migrate.cpp
     src/ui/modals/model_picker.cpp

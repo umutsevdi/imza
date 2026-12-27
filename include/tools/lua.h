@@ -54,7 +54,11 @@ struct LuaModule {
 };
 
 struct Tool; // defined in tools/tool.h; returned by value from make_lua_tool
+class BgProcessSubsystem;
+class Environment;
 class McpSubsystem;
+class PermissionStore;
+class ProviderStore;
 
 // Immutable module registry: built once by make_lua_state, read by
 // every lua tool call. A value type, not an Subsystem - it
@@ -82,6 +86,15 @@ std::string render_module_documentation(const LuaModule& module);
 // trusted mode (the gate auto-allows every request), ask empty = ASK
 // auto-rejects, todo empty = binding returns an error.
 struct LuaHost {
+    // Direct subsystem handles used by production runs; the std::function
+    // callbacks below remain optional overrides for isolated unit tests.
+    Session* session               = nullptr;
+    Environment* environment       = nullptr;
+    PermissionStore* permissions   = nullptr;
+    ProviderStore* providers       = nullptr;
+    McpSubsystem* mcp_subsystem    = nullptr;
+    BgProcessSubsystem* bg_manager = nullptr;
+
     std::function<PermissionContext()> permission_context;
     std::function<std::future<ModalResult>(ModalPayload)> ask;
     std::function<TodoList()> todo;

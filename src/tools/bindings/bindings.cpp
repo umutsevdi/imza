@@ -236,7 +236,11 @@ bool resolve_ask(LuaRunContext& run, const std::string& label,
         denial = std::move(reason);
         return false;
     };
-    if (run.host->skip_permissions && run.host->skip_permissions()) {
+    const bool skip = run.host->skip_permissions
+        ? run.host->skip_permissions()
+        : (run.host->permissions != nullptr
+            && run.host->permissions->skip_permissions());
+    if (skip) {
         return true;
     }
     if (run.host->unattended) {
@@ -255,11 +259,17 @@ bool resolve_ask(LuaRunContext& run, const std::string& label,
         return deny(label + ": "
             + (verdict->reason.empty() ? "rejected" : verdict->reason));
     }
+    std::function<bool(PermissionStore::Grants)> installer
+        = run.host->install_grants;
+    if (!installer && run.host->permissions != nullptr) {
+        installer = [store = run.host->permissions](
+                        PermissionStore::Grants g) {
+            return store->install(std::move(g));
+        };
+    }
     const SessionGrantOutcome granted
         = resolve_session_grant(*verdict, std::move(session_grants),
-            run.host->install_grants
-                ? run.host->install_grants
-                : std::function<bool(PermissionStore::Grants)> { });
+            std::move(installer));
     if (!granted.ok) {
         return deny(label + ": " + granted.reason);
     }

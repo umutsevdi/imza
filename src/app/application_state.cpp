@@ -32,219 +32,95 @@ namespace {
         };
     }
 
-    // Lua tool bindings reach session state and the modal queue through
-    // this host; the ask routes into the modal queue only in attended mode.
+    // Lua tool bindings reach core subsystems directly via pointers on LuaHost;
+    // only modal routing and subagent delegation (which sit above imza_tools
+    // in the DAG) use callbacks. Must run after `state`'s subsystems exist.
     LuaHost lua_host(ApplicationState* state)
     {
-        return LuaHost {
-            .permission_context =
-                [state] {
-                    std::vector<std::string> denied_domains;
-                    if (state->config) {
-                        denied_domains = state->config->snapshot()->deny.domains;
-                    }
-                    return state->environment && state->permissions
-                        ? make_permission_context(*state->environment,
-                              *state->permissions, state->session->mode(),
-                              state->session->loaded_skill_directories(),
-                              state->mcp.get(), state->max_subagents,
-                              state->web_access, std::move(denied_domains))
-                        : PermissionContext { };
-                },
-            .ask = [state](ModalPayload payload) -> std::future<ModalResult> {
-                if ((state->runtime_flags & RuntimeFlag::ATTENDED)
-                    == RuntimeFlag::NONE) {
-                    std::promise<ModalResult> denied;
-                    denied.set_value(
-                        ToolVerdict { ToolDecision::REJECT, "unattended run" });
-                    return denied.get_future();
-                }
-                return request_modal(*state, std::move(payload));
-            },
-            .todo = [state] { return *state->session->todo(); },
-            .set_todo
-            = [state](
-                  TodoList todo) { state->session->set_todo(std::move(todo)); },
-            .plan_doc = [state] { return state->session->plan_doc(); },
-            .create_plan =
-                [state](std::string content) {
-                    return state->session->create_plan(std::move(content));
-                },
-            .edit_plan =
-                [state](const std::string& old, const std::string& fresh,
-                    std::size_t count) {
-                    return state->session->edit_plan(old, fresh, count);
-                },
-            .mark_plan_seen = [state] { state->session->mark_plan_seen(); },
-            .plan_frozen =
-                [state] {
-                    return state->session->mode() == Session::Mode::BUILD;
-                },
-            .append_build_decision =
-                [state](std::string entry) {
-                    return state->session->append_build_decision(
-                        std::move(entry));
-                },
-            .build_mode =
-                [state] {
-                    return state->session->mode() == Session::Mode::BUILD;
-                },
-            .install_grants =
-                [state](PermissionStore::Grants grants) {
-                    return state->permissions->install(std::move(grants));
-                },
-            .mcp = [state] -> McpSubsystem* { return state->mcp.get(); },
-            .interrupted
-            = [state] { return state->session->interrupt_requested(); },
-            .bg_log_directory = [state] -> std::filesystem::path {
-                const auto system = state->environment
-                    ? state->environment->system()
-                    : nullptr;
-                return system ? system->temporary_directory / "bg"
-                              : std::filesystem::path { };
-            },
-            .artifacts_directory = [state] -> std::filesystem::path {
-                const auto system = state->environment
-                    ? state->environment->system()
-                    : nullptr;
-                return system ? system->artifacts_directory
-                              : std::filesystem::path { };
-            },
-            .bg_owner = [state] { return state->session->session_id(); },
-            .session_info = [state]() -> LuaHost::SessionInfo {
-                LuaHost::SessionInfo info;
-                const auto workspace = state->environment
-                    ? state->environment->workspace()
-                    : nullptr;
-                if (workspace) {
-                    info.workspace = workspace->working_directory.string();
-                }
-                const Session::StatusView view = state->session->status_view();
-                switch (view.mode) {
-                case Session::Mode::BUILD: info.mode = "build"; break;
-                case Session::Mode::PLAN: info.mode = "plan"; break;
-                }
-                info.title             = state->session->title();
-                info.prompt_tokens     = view.totals.prompt;
-                info.completion_tokens = view.totals.completion;
-                info.total_tokens      = view.totals.total;
-                info.cost              = view.total_cost;
-                info.context_used      = view.last.prompt;
-                if (state->providers) {
-                    const auto selection = state->providers->active_selection();
-                    if (selection) {
-                        info.context_limit
-                            = state->providers->context_limit_for(
-                                selection->model, selection->connection_id);
-                    }
-                }
-                return info;
-            },
-            .search_transcript =
-                [state]() {
-                    const auto items = state->session->items();
-                    return *items;
-                },
-            .spawn_subagents =
-                [state](const ToolCallRequest& req,
-                    const std::vector<std::pair<std::string, std::string>>&
-                        tasks) {
-                    std::vector<LuaHost::SpawnedAgent> out;
-                    if (!state->can_delegate || state->delegation == nullptr) {
-                        return out;
-                    }
-                    std::vector<SubagentTaskRequest> requests;
-                    requests.reserve(tasks.size());
-                    for (const auto& [mode, prompt] : tasks) {
-                        requests.push_back({ mode, prompt });
-                    }
-                    for (const SubagentHandle& handle :
-                        state->delegation->spawn_subagents(requests, req)) {
-                        out.push_back({ handle.id });
-                    }
-                    return out;
-                },
-            .collect_subagents =
-                [state](const ToolCallRequest& req,
-                    const std::vector<std::size_t>& ids, long timeout) {
-                    std::vector<LuaHost::AgentReport> out;
-                    if (!state->can_delegate || state->delegation == nullptr) {
-                        return out;
-                    }
-                    std::vector<SubagentHandle> handles;
-                    for (const std::size_t id : ids) {
-                        const auto task = state->subagents->task(id);
-                        if (task == nullptr) {
-                            continue;
-                        }
-                        handles.push_back({ id, task->completion });
-                    }
-                    for (const SubagentReport& report :
-                        state->delegation->collect_subagents(
-                            req, handles, timeout)) {
-                        out.push_back(
-                            { report.id, report.status, report.output });
-                    }
-                    return out;
-                },
-            .stop_subagent
-            = [state](std::size_t id) -> std::optional<LuaHost::AgentReport> {
-                if (!state->can_delegate || state->delegation == nullptr) {
-                    return std::nullopt;
-                }
-                const auto report = state->delegation->stop_subagent(id);
-                if (!report) {
-                    return std::nullopt;
-                }
-                return LuaHost::AgentReport { report->id, report->status,
-                    report->output };
-            },
-            .spawn_bg
-            = [state](const std::string& command, std::chrono::seconds timeout,
-                  const std::string& workspace, const std::string& log,
-                  const std::map<std::string, std::string>& env,
-                  const std::string& owner) -> LuaHost::BgHandle {
-                auto& manager = state->bg_processes;
-                if (manager == nullptr) {
-                    return { };
-                }
-                const auto handle = manager->start(
-                    command, timeout, workspace, log, env, owner);
-                if (!handle) {
-                    return { };
-                }
-                return { handle->pid, handle->log };
-            },
-            .bg_wait
-            = [state](std::uint64_t pid, std::chrono::milliseconds timeout,
-                  std::stop_token stop, const std::string& owner)
-                -> std::optional<BackgroundProcessStatus> {
-                auto& manager = state->bg_processes;
-                return manager == nullptr
-                    ? std::nullopt
-                    : manager->wait(pid, timeout, stop, owner);
-            },
-            .bg_stop = [state](std::uint64_t pid, const std::string& owner)
-                -> std::optional<BackgroundProcessStatus> {
-                auto& manager = state->bg_processes;
-                return manager == nullptr ? std::nullopt
-                                          : manager->stop_process(pid, owner);
-            },
-            .web_enabled
-            = (state->runtime_flags & RuntimeFlag::WEB) != RuntimeFlag::NONE
-                && web_access_enabled(state->web_access),
-            .shell_enabled
-            = (state->runtime_flags & RuntimeFlag::SHELL) != RuntimeFlag::NONE,
-            .mcp_enabled
-            = (state->runtime_flags & RuntimeFlag::MCP) != RuntimeFlag::NONE,
-            .skip_permissions =
-                [state] {
-                    return state->permissions != nullptr
-                        && state->permissions->skip_permissions();
-                },
-            .unattended = (state->runtime_flags & RuntimeFlag::ATTENDED)
-                == RuntimeFlag::NONE,
+        LuaHost host;
+        host.session       = state->session.get();
+        host.environment   = state->environment.get();
+        host.permissions   = state->permissions.get();
+        host.providers     = state->providers.get();
+        host.mcp_subsystem = state->mcp.get();
+        host.bg_manager    = state->bg_processes.get();
+        host.permission_context = [state] {
+            return state->environment && state->permissions
+                ? permission_context_for(*state, state->session->mode())
+                : PermissionContext { };
         };
+        host.ask = [state](ModalPayload payload) -> std::future<ModalResult> {
+            if ((state->runtime_flags & RuntimeFlag::ATTENDED)
+                == RuntimeFlag::NONE) {
+                std::promise<ModalResult> denied;
+                denied.set_value(
+                    ToolVerdict { ToolDecision::REJECT, "unattended run" });
+                return denied.get_future();
+            }
+            return request_modal(*state, std::move(payload));
+        };
+        host.spawn_subagents
+            = [state](const ToolCallRequest& req,
+                  const std::vector<std::pair<std::string, std::string>>&
+                      tasks) {
+                  std::vector<LuaHost::SpawnedAgent> out;
+                  if (!state->can_delegate || state->delegation == nullptr) {
+                      return out;
+                  }
+                  std::vector<SubagentTaskRequest> requests;
+                  requests.reserve(tasks.size());
+                  for (const auto& [mode, prompt] : tasks) {
+                      requests.push_back({ mode, prompt });
+                  }
+                  for (const SubagentHandle& handle :
+                      state->delegation->spawn_subagents(requests, req)) {
+                      out.push_back({ handle.id });
+                  }
+                  return out;
+              };
+        host.collect_subagents
+            = [state](const ToolCallRequest& req,
+                  const std::vector<std::size_t>& ids, long timeout) {
+                  std::vector<LuaHost::AgentReport> out;
+                  if (!state->can_delegate || state->delegation == nullptr) {
+                      return out;
+                  }
+                  std::vector<SubagentHandle> handles;
+                  for (const std::size_t id : ids) {
+                      if (const auto task = state->subagents->task(id)) {
+                          handles.push_back({ id, task->completion });
+                      }
+                  }
+                  for (const SubagentReport& report :
+                      state->delegation->collect_subagents(
+                          req, handles, timeout)) {
+                      out.push_back(
+                          { report.id, report.status, report.output });
+                  }
+                  return out;
+              };
+        host.stop_subagent
+            = [state](std::size_t id) -> std::optional<LuaHost::AgentReport> {
+            if (!state->can_delegate || state->delegation == nullptr) {
+                return std::nullopt;
+            }
+            const auto report = state->delegation->stop_subagent(id);
+            return report
+                ? std::optional<LuaHost::AgentReport> { { report->id,
+                      report->status, report->output } }
+                : std::nullopt;
+        };
+        host.web_enabled
+            = (state->runtime_flags & RuntimeFlag::WEB) != RuntimeFlag::NONE
+            && web_access_enabled(state->web_access);
+        host.shell_enabled
+            = (state->runtime_flags & RuntimeFlag::SHELL) != RuntimeFlag::NONE;
+        host.mcp_enabled
+            = (state->runtime_flags & RuntimeFlag::MCP) != RuntimeFlag::NONE;
+        host.unattended
+            = (state->runtime_flags & RuntimeFlag::ATTENDED)
+            == RuntimeFlag::NONE;
+        return host;
     }
 
     // Session errors become app-wide notifications; the ~40 set_error call
@@ -552,11 +428,12 @@ namespace {
         return state;
     }
 
-    std::shared_ptr<ApplicationState> initialize_child(
+    std::shared_ptr<ApplicationState> initialize_derived(
         std::shared_ptr<ApplicationState> state, ApplicationState& parent,
         PostFn post, StreamFn stream_fn, ModalRequestFn parent_routing,
-        std::string agent_label, std::vector<Tool> tools)
+        std::string agent_label, bool isolated_permissions)
     {
+        state->lua_state       = make_lua_state();
         state->session         = std::make_shared<Session>();
         state->sessions        = parent.sessions;
         state->input_history   = parent.input_history;
@@ -566,20 +443,23 @@ namespace {
         state->mcp             = parent.mcp;
         state->environment     = parent.environment;
         state->skill_subsystem = parent.skill_subsystem;
-        state->permissions     = parent.permissions;
         state->prompts         = parent.prompts;
         state->notifications   = parent.notifications;
-        // Background processes are app-wide, so a child shares the root's
-        // manager: imza.bg.shell works inside a subagent, and teardown
-        // kills every process this process started.
-        state->bg_processes = parent.bg_processes;
-        // Marks every component above as shared: register_stoppable skips
-        // them, so a child dying mid-run cannot stop process-wide state.
-        state->parent_state = &parent;
-        // A child owns no review pane and spawns no subagents of its own:
-        // delegation is stripped from its roster and the review tab is
-        // root-only. Both stay null here rather than allocating a
-        // component nothing reads.
+        state->bg_processes    = parent.bg_processes;
+        state->parent_state    = &parent;
+        if (isolated_permissions) {
+            state->main_thread = parent.main_thread;
+            state->subagents   = std::make_shared<SubagentSubsystem>();
+            state->permissions = std::make_shared<PermissionStore>();
+            state->permissions->set_skip_permissions(
+                parent.permissions->skip_permissions());
+            if (const auto grants = parent.permissions->snapshot();
+                grants && !grants->empty()) {
+                (void)state->permissions->install(*grants);
+            }
+        } else {
+            state->permissions = parent.permissions;
+        }
         state->post = guarded_post(state.get(), std::move(post));
         wire_error_sink(*state);
         state->on_exit        = [] { };
@@ -589,15 +469,12 @@ namespace {
         state->web_access     = parent.web_access;
         state->max_subagents  = parent.max_subagents;
         state->can_delegate   = false;
+        // Built after all subsystem pointers above are populated so LuaHost
+        // captures live handles directly.
+        std::vector<Tool> tools = default_tools(lua_host(state.get()),
+            skill_deps(state.get()), *state->lua_state, mcp_docs(&parent));
         wire(state, std::move(stream_fn), std::move(tools));
         return state;
-    }
-
-    std::vector<Tool> sidechat_roster(
-        ApplicationState& parent, ApplicationState& child)
-    {
-        return default_tools(lua_host(&child), skill_deps(&child),
-            *child.lua_state, mcp_docs(&parent));
     }
 
 } // namespace
@@ -647,12 +524,9 @@ std::shared_ptr<ApplicationState> make_child_application_state(
     ModalRequestFn parent_routing, std::string agent_label)
 {
     std::shared_ptr<ApplicationState> state(new ApplicationState());
-    state->lua_state = make_lua_state();
-    std::vector<Tool> tools = default_tools(lua_host(state.get()),
-        skill_deps(state.get()), *state->lua_state, mcp_docs(&parent));
-    return initialize_child(std::move(state), parent, std::move(post),
+    return initialize_derived(std::move(state), parent, std::move(post),
         std::move(stream_fn), std::move(parent_routing), std::move(agent_label),
-        std::move(tools));
+        false);
 }
 
 std::shared_ptr<ApplicationState> make_acp_session_state(
@@ -660,56 +534,16 @@ std::shared_ptr<ApplicationState> make_acp_session_state(
     ModalRequestFn parent_routing)
 {
     std::shared_ptr<ApplicationState> state(new ApplicationState());
-    state->lua_state   = make_lua_state();
-    state->main_thread = root.main_thread;
-    state->subagents   = std::make_shared<SubagentSubsystem>();
-    state->permissions = std::make_shared<PermissionStore>();
-    state->permissions->set_skip_permissions(
-        root.permissions->skip_permissions());
-    if (const auto root_grants = root.permissions->snapshot();
-        root_grants && !root_grants->empty()) {
-        (void)state->permissions->install(*root_grants);
-    }
-    state->session         = std::make_shared<Session>();
-    state->sessions        = root.sessions;
-    state->input_history   = root.input_history;
-    state->config          = root.config;
-    state->credentials     = root.credentials;
-    state->providers       = root.providers;
-    state->mcp             = root.mcp;
-    state->environment     = root.environment;
-    state->skill_subsystem = root.skill_subsystem;
-    state->prompts         = root.prompts;
-    state->notifications   = root.notifications;
-    state->bg_processes    = root.bg_processes;
-    state->parent_state    = &root;
-    state->post            = guarded_post(state.get(), std::move(post));
-    wire_error_sink(*state);
-    state->on_exit        = [] { };
-    state->parent_routing = std::move(parent_routing);
-    state->agent_label    = "ACP";
-    state->runtime_flags  = root.runtime_flags;
-    state->web_access     = root.web_access;
-    state->max_subagents  = root.max_subagents;
-    state->can_delegate   = false;
-    std::vector<Tool> tools = default_tools(lua_host(state.get()),
-        skill_deps(state.get()), *state->lua_state, mcp_docs(&root));
-    wire(state, std::move(stream_fn), std::move(tools));
-    return state;
+    return initialize_derived(std::move(state), root, std::move(post),
+        std::move(stream_fn), std::move(parent_routing), "ACP", true);
 }
 
 std::shared_ptr<ApplicationState> make_sidechat_application_state(
     ApplicationState& parent)
 {
     std::shared_ptr<ApplicationState> state(new ApplicationState());
-    state->lua_state = make_lua_state();
-    // Marks the flows that copy the parent transcript or open UI on the
-    // parent; the teardown guard in register_stoppable keys on
-    // parent_state instead, which initialize_child sets for every child.
     state->is_sidechat = true;
-    // Built first: the roster captures the child that is moved below.
-    std::vector<Tool> roster = sidechat_roster(parent, *state);
-    state                    = initialize_child(
+    return initialize_derived(
         std::move(state), parent, parent.post, { },
         [&parent](ModalPayload payload) -> std::future<ModalResult> {
             if (!parent.alive.load()) {
@@ -719,8 +553,7 @@ std::shared_ptr<ApplicationState> make_sidechat_application_state(
             }
             return request_modal(parent, std::move(payload));
         },
-        "Sidechat", std::move(roster));
-    return state;
+        "Sidechat", false);
 }
 
 } // namespace imza

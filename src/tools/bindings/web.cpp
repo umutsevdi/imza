@@ -6,6 +6,7 @@
 #include "network/web.h"
 #include "permissions/web.h"
 #include "tools/web.h"
+#include "workspace/environment.h"
 
 #include <algorithm>
 #include <atomic>
@@ -196,6 +197,10 @@ namespace {
         if (download) {
             if (run->host->artifacts_directory) {
                 artifacts_dir = run->host->artifacts_directory();
+            } else if (run->host->environment != nullptr) {
+                if (const auto sys = run->host->environment->system()) {
+                    artifacts_dir = sys->artifacts_directory;
+                }
             }
             std::error_code ec;
             if (artifacts_dir.empty()) {
@@ -217,10 +222,18 @@ namespace {
         std::string current_url = parsed.normalized();
         HttpFetchResponse resp;
 
+        const auto is_interrupted = [host = run->host]() -> bool {
+            if (host->interrupted) {
+                return host->interrupted();
+            }
+            return host->session != nullptr
+                && host->session->interrupt_requested();
+        };
+
         const auto run_transfer
             = [&](std::size_t cap, long tsecs, std::string& err) -> Status {
             HttpFetchOptions opts { method, headers, body, tsecs, cap, download,
-                run->host->interrupted };
+                is_interrupted };
             if (std::ranges::none_of(headers, [](const std::string& h) {
                     return iequal(header_name(h), "user-agent");
                 })) {
