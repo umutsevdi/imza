@@ -4,6 +4,7 @@
 #include <system_error>
 #include <type_traits>
 
+#include "common/url.h"
 #include "common/util.h"
 #include "permissions/shell_analysis.h"
 
@@ -38,6 +39,7 @@ namespace {
                     return !value.program.empty()
                         && (!value.subcommand || !value.subcommand->empty())
                         && !shell_deletion_denied(value.program)
+                        && !shell_http_denied(value.program)
                         && !shell_launcher_denied(value.program);
                 } else if constexpr (std::is_same_v<T, McpGrant>) {
                     return !value.server_id.empty();
@@ -49,6 +51,13 @@ namespace {
                     value.path
                         = std::filesystem::weakly_canonical(value.path, error);
                     return !error;
+                } else if constexpr (std::is_same_v<T, WebGrant>) {
+                    std::string normalized;
+                    if (!domain_pattern_valid(value.pattern, normalized)) {
+                        return false;
+                    }
+                    value.pattern = std::move(normalized);
+                    return true;
                 }
             },
             grant);
@@ -90,8 +99,14 @@ bool grant_covers(
     if (const auto* skill = std::get_if<SkillGrant>(&stored)) {
         return *skill == std::get<SkillGrant>(requested);
     }
-    return std::get<McpGrant>(stored).server_id
-        == std::get<McpGrant>(requested).server_id;
+    if (const auto* mcp = std::get_if<McpGrant>(&stored)) {
+        return mcp->server_id == std::get<McpGrant>(requested).server_id;
+    }
+    const auto& web   = std::get<WebGrant>(stored);
+    const auto& other = std::get<WebGrant>(requested);
+    return (other.access == WebGrant::Access::READ
+               || web.access == WebGrant::Access::READ_WRITE)
+        && domain_pattern_covers(web.pattern, other.pattern);
 }
 
 bool PermissionStore::install(Grants grants)
@@ -198,6 +213,13 @@ PermissionStore::Grants allow_grants(const AllowConfig& allow)
     }
     for (const ShellCommandGrant& command : allow.commands) {
         grants.emplace_back(command);
+    }
+    for (const std::string& domain : allow.domains) {
+        std::string normalized;
+        if (domain_pattern_valid(domain, normalized)) {
+            grants.emplace_back(
+                WebGrant { std::move(normalized), WebGrant::Access::READ_WRITE });
+        }
     }
     return grants;
 }

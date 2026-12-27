@@ -266,6 +266,7 @@ imza_target(imza_permissions
     src/permissions/shell.cpp
     src/permissions/shell_analysis.cpp
     src/permissions/verdict.cpp
+    src/permissions/web.cpp
 )
 target_link_libraries(imza_permissions PUBLIC
     imza_conversation

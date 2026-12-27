@@ -818,19 +818,46 @@ TEST_CASE("capabilities parse, validate, and roundtrip")
         out << R"({"capabilities": {"web": false, "subagents": 2}})";
     }
     CHECK(imza::load_config(path, cfg) == imza::Status::OK);
-    CHECK_FALSE(cfg.capabilities.web);
+    CHECK(cfg.capabilities.web == imza::WebAccessMode::OFF);
     CHECK(cfg.capabilities.subagents == 2);
     CHECK(imza::save_config(path, cfg) == imza::Status::OK);
     imza::Config reloaded;
     CHECK(imza::load_config(path, reloaded) == imza::Status::OK);
-    CHECK_FALSE(reloaded.capabilities.web);
+    CHECK(reloaded.capabilities.web == imza::WebAccessMode::OFF);
     CHECK(reloaded.capabilities.subagents == 2);
+
+    const auto strict_path = temp_file("capabilities-strict.json");
+    {
+        std::ofstream out(strict_path);
+        out << R"({"capabilities": {"web": "strict"},)"
+               R"("allow": {"domains": ["*.docs.rs", "localhost:3000"]},)"
+               R"("deny": {"domains": ["evil.example.com"]}})";
+    }
+    imza::Config strict_cfg;
+    CHECK(imza::load_config(strict_path, strict_cfg) == imza::Status::OK);
+    CHECK(strict_cfg.capabilities.web == imza::WebAccessMode::STRICT);
+    CHECK(strict_cfg.allow.domains
+        == std::vector<std::string> { "*.docs.rs", "localhost:3000" });
+    CHECK(strict_cfg.deny.domains
+        == std::vector<std::string> { "evil.example.com" });
+    CHECK(imza::save_config(strict_path, strict_cfg) == imza::Status::OK);
+    imza::Config strict_reloaded;
+    CHECK(imza::load_config(strict_path, strict_reloaded) == imza::Status::OK);
+    CHECK(strict_reloaded.capabilities.web == imza::WebAccessMode::STRICT);
+    CHECK(strict_reloaded.allow.domains == strict_cfg.allow.domains);
+    CHECK(strict_reloaded.deny.domains == strict_cfg.deny.domains);
 
     const std::array invalid {
         std::pair {
             "capabilities-over.json", R"({"capabilities": {"subagents": 9}})" },
         std::pair { "capabilities-negative.json",
             R"({"capabilities": {"subagents": -1}})" },
+        std::pair { "capabilities-web-bad.json",
+            R"({"capabilities": {"web": "bogus"}})" },
+        std::pair { "allow-domain-bad.json",
+            R"({"allow": {"domains": ["https://a.com/path"]}})" },
+        std::pair { "allow-curl-denied.json",
+            R"({"allow": {"commands": [{"program": "curl"}]}})" },
     };
     for (const auto& [name, json] : invalid) {
         CAPTURE(name);

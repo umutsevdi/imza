@@ -169,11 +169,12 @@ namespace {
 PermissionContext make_permission_context(const Environment& environment,
     const PermissionStore& permissions, SessionMode mode,
     std::vector<std::filesystem::path> skill_directories,
-    const McpSubsystem* mcp, int max_subagents)
+    const McpSubsystem* mcp, int max_subagents, WebAccessMode web_access,
+    std::vector<std::string> denied_domains)
 {
     return { environment.system(), environment.workspace(),
         permissions.snapshot(), mode, std::move(skill_directories), mcp,
-        max_subagents };
+        max_subagents, web_access, std::move(denied_domains) };
 }
 
 const std::filesystem::path& filesystem_target(const FilesystemRequest& request)

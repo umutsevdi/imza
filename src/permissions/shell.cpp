@@ -59,14 +59,20 @@ ShellEvaluation evaluate_shell_request(
     // Deletion programs are rejected outright, before grants: deletion
     // goes through imza.fs.remove so it stays behind the filesystem gate.
     for (const ShellInvocation& invocation : analysis.invocations) {
-        if (!shell_deletion_denied(invocation.program)) {
-            continue;
+        if (shell_deletion_denied(invocation.program)) {
+            return { { PermissionDecision::Kind::REJECT,
+                         "'" + invocation.program
+                             + "' is not permitted; use imza.fs.remove(path) "
+                               "to delete a file or an empty directory" },
+                std::move(request), { } };
         }
-        std::string guidance = "'" + invocation.program
-            + "' is not permitted; use imza.fs.remove(path) to delete a file "
-              "or an empty directory";
-        return { { PermissionDecision::Kind::REJECT, std::move(guidance) },
-            std::move(request), { } };
+        if (shell_http_denied(invocation.program)) {
+            return { { PermissionDecision::Kind::REJECT,
+                         "'" + invocation.program
+                             + "' is not permitted; use imza.web.fetch(url, "
+                               "opts) instead" },
+                std::move(request), { } };
+        }
     }
     // Ahead of the catalogs and grants: `cat .env` must not ride a
     // `cat` entry, and the approval installs no reusable grant.

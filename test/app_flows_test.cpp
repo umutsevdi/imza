@@ -460,11 +460,14 @@ TEST_CASE("settings Preferences tab saves from the keyboard")
     CHECK(persisted.preferences.trim_frequency
         == imza::Preferences::TrimFrequency::NEVER);
 
-    // Web access off.
+    // Web access -> Off (No Protection | Relaxed | Strict | Off).
     REQUIRE(modal->OnEvent(ftxui::Event::ArrowDown));
     REQUIRE(modal->OnEvent(ftxui::Event::ArrowRight));
+    REQUIRE(modal->OnEvent(ftxui::Event::ArrowRight));
+    REQUIRE(modal->OnEvent(ftxui::Event::ArrowRight));
     REQUIRE(modal->OnEvent(ftxui::Event::Return));
-    CHECK_FALSE(env.state->config->snapshot()->capabilities.web);
+    CHECK(env.state->config->snapshot()->capabilities.web
+        == imza::WebAccessMode::OFF);
 
     // Sidebar -> Off; activating it writes config.json.
     REQUIRE(modal->OnEvent(ftxui::Event::ArrowDown));

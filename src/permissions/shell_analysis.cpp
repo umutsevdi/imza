@@ -817,6 +817,11 @@ bool validate_shell_command_grant(
             + "': deletion runs through imza.fs.remove";
         return false;
     }
+    if (shell_http_denied(invocation.program)) {
+        error = "cannot allow '" + invocation.program
+            + "': HTTP requests run through imza.web.fetch";
+        return false;
+    }
     if (shell_launcher_denied(invocation.program)) {
         error = "cannot allow '" + invocation.program
             + "': it runs code that cannot be inspected, so a grant would "

@@ -146,6 +146,14 @@ namespace {
             { "off", Preferences::Sidebar::OFF },
         } };
 
+    constexpr std::array<std::pair<const char*, WebAccessMode>, 4>
+        WEB_ACCESS_NAMES = { {
+            { "no_protection", WebAccessMode::NO_PROTECTION },
+            { "relaxed", WebAccessMode::RELAXED },
+            { "strict", WebAccessMode::STRICT },
+            { "off", WebAccessMode::OFF },
+        } };
+
     template <typename Container>
     void set_if_nonempty(std::optional<Container>& dst, const Container& src)
     {
@@ -253,6 +261,11 @@ struct StoredCommandGrant {
 struct StoredAllow {
     std::optional<std::vector<std::string>> directories;
     std::optional<std::vector<StoredCommandGrant>> commands;
+    std::optional<std::vector<std::string>> domains;
+};
+
+struct StoredDeny {
+    std::optional<std::vector<std::string>> domains;
 };
 
 struct StoredPreferences {
@@ -263,7 +276,7 @@ struct StoredPreferences {
 };
 
 struct StoredCapabilities {
-    std::optional<bool> web;
+    std::optional<JsonValue> web;
     std::optional<int> subagents;
 };
 
@@ -276,8 +289,27 @@ struct StoredConfig {
     std::optional<StoredSkills> skills;
     std::optional<std::map<std::string, StoredMcpServer>> mcp_servers;
     std::optional<StoredAllow> allow;
+    std::optional<StoredDeny> deny;
     std::optional<std::vector<std::string>> instructions;
 };
+
+bool parse_web_access_mode(std::string_view text, WebAccessMode& out)
+{
+    if (text == "true") {
+        out = WebAccessMode::RELAXED;
+        return true;
+    }
+    if (text == "false") {
+        out = WebAccessMode::OFF;
+        return true;
+    }
+    return parse_enum(WEB_ACCESS_NAMES, std::string(text), out);
+}
+
+const char* web_access_mode_str(WebAccessMode mode)
+{
+    return enum_str(WEB_ACCESS_NAMES, mode, "relaxed");
+}
 
 Status load_config(
     const std::filesystem::path& path, Config& out, std::string* error)
@@ -339,7 +371,21 @@ Status load_config(
 
     if (stored.capabilities) {
         if (stored.capabilities->web.has_value()) {
-            out.capabilities.web = *stored.capabilities->web;
+            const JsonValue& raw = *stored.capabilities->web;
+            if (raw.is_boolean()) {
+                out.capabilities.web = raw.get<bool>()
+                    ? WebAccessMode::RELAXED
+                    : WebAccessMode::OFF;
+            } else if (raw.is_string()) {
+                const std::string& text = raw.get<std::string>();
+                if (!parse_web_access_mode(text, out.capabilities.web)) {
+                    return fail(Status::CONFIG_ERROR,
+                        "unknown 'capabilities.web' value '" + text + "'");
+                }
+            } else {
+                return fail(Status::CONFIG_ERROR,
+                    "'capabilities.web' must be a mode string or boolean");
+            }
         }
         if (stored.capabilities->subagents.has_value()) {
             const int subagents = *stored.capabilities->subagents;
@@ -608,11 +654,11 @@ Status load_config(
                         " 'program'");
                 }
                 if (shell_deletion_denied(grant.program)
+                    || shell_http_denied(grant.program)
                     || shell_launcher_denied(grant.program)) {
                     return fail(Status::CONFIG_ERROR,
                         "'allow.commands' entry for '" + grant.program
-                            + "' cannot be granted: it runs code that cannot "
-                              "be inspected");
+                            + "' cannot be granted");
                 }
                 if (entry.subcommand.has_value()) {
                     if (entry.subcommand->empty()) {
@@ -624,6 +670,27 @@ Status load_config(
                 }
                 out.allow.commands.push_back(std::move(grant));
             }
+        }
+        if (stored.allow->domains) {
+            for (const std::string& entry : *stored.allow->domains) {
+                std::string normalized;
+                if (!domain_pattern_valid(entry, normalized)) {
+                    return fail(Status::CONFIG_ERROR,
+                        "invalid 'allow.domains' entry '" + entry + "'");
+                }
+                out.allow.domains.push_back(std::move(normalized));
+            }
+        }
+    }
+
+    if (stored.deny && stored.deny->domains) {
+        for (const std::string& entry : *stored.deny->domains) {
+            std::string normalized;
+            if (!domain_pattern_valid(entry, normalized)) {
+                return fail(Status::CONFIG_ERROR,
+                    "invalid 'deny.domains' entry '" + entry + "'");
+            }
+            out.deny.domains.push_back(std::move(normalized));
         }
     }
 
@@ -731,7 +798,8 @@ namespace {
             StoredCapabilities capabilities;
             const CapabilitiesConfig defaults = CapabilitiesConfig { };
             if (cfg.capabilities.web != defaults.web) {
-                capabilities.web = cfg.capabilities.web;
+                capabilities.web = JsonValue(
+                    std::string(web_access_mode_str(cfg.capabilities.web)));
             }
             if (cfg.capabilities.subagents != defaults.subagents) {
                 capabilities.subagents = cfg.capabilities.subagents;
@@ -877,7 +945,8 @@ namespace {
             stored.mcp_servers = std::move(servers);
         }
 
-        if (!cfg.allow.directories.empty() || !cfg.allow.commands.empty()) {
+        if (!cfg.allow.directories.empty() || !cfg.allow.commands.empty()
+            || !cfg.allow.domains.empty()) {
             StoredAllow allow;
             if (!cfg.allow.directories.empty()) {
                 std::vector<std::string> directories;
@@ -899,7 +968,16 @@ namespace {
                 }
                 allow.commands = std::move(commands);
             }
+            if (!cfg.allow.domains.empty()) {
+                allow.domains = cfg.allow.domains;
+            }
             stored.allow = std::move(allow);
+        }
+
+        if (!cfg.deny.domains.empty()) {
+            StoredDeny deny;
+            deny.domains = cfg.deny.domains;
+            stored.deny  = std::move(deny);
         }
 
         if (!cfg.instructions.empty()) {
@@ -1123,6 +1201,6 @@ template <> struct glz::meta<imza::StoredConfig> {
     static constexpr auto value = glz::object("$schema", &T::schema_url,
         "preferences", &T::preferences, "capabilities", &T::capabilities,
         "providers", &T::providers, "models", &T::models, "skills", &T::skills,
-        "mcp_servers", &T::mcp_servers, "allow", &T::allow, "instructions",
-        &T::instructions);
+        "mcp_servers", &T::mcp_servers, "allow", &T::allow, "deny", &T::deny,
+        "instructions", &T::instructions);
 };

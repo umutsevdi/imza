@@ -117,6 +117,38 @@ struct HttpPostOptions {
     std::vector<std::string>* response_headers = nullptr;
 };
 
+using HttpChunkCallback = std::function<bool(const char* data, std::size_t n)>;
+
+struct HttpFetchOptions {
+    std::string method = "GET";
+    std::vector<std::string> headers;
+    std::string body;
+    long timeout_secs = 30;
+    // 0 = uncapped. For downloads, sets CURLOPT_MAXFILESIZE_LARGE too so
+    // oversized responses abort at headers with Status::TRUNCATED.
+    std::size_t max_bytes = 5 * 1024 * 1024;
+    bool download         = false;
+    std::function<bool()> interrupted;
+};
+
+struct HttpFetchResponse {
+    long status_code = 0;
+    std::vector<std::string> headers;
+    std::string body;
+    std::size_t bytes_written = 0;
+    bool truncated            = false;
+};
+
+// General HTTP(S) request without auto-redirects (caller follows hops through
+// policy); pins protocols strictly to http,https.
+Status http_fetch(const std::string& url, const HttpFetchOptions& opts,
+    HttpFetchResponse& out, const HttpChunkCallback& on_chunk = { },
+    std::string* error_out = nullptr);
+
+// Resolves a redirect `location` against `base_url` via libcurl's CURLU.
+bool resolve_redirect_url(
+    const std::string& base_url, const std::string& location, std::string& out);
+
 // Aborts every in-flight http_* transfer: each perform's progress callback
 // sees the bumped generation and returns failure immediately. Used at
 // teardown so subsystem stops() can join workers that are mid-request

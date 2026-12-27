@@ -78,6 +78,9 @@ namespace {
         if (req.name == "load_mcp") {
             return "Connect to an MCP server";
         }
+        if (req.name == "web.fetch") {
+            return "Send an HTTP request";
+        }
         return "Allow this operation to run";
     }
 
@@ -242,6 +245,28 @@ namespace {
             return detail.empty()
                 ? detail_row("server", mcp->id)
                 : detail_row("server", mcp->id + "  " + detail);
+        }
+        if (const auto* web = std::get_if<WebRequest>(&req.request)) {
+            Elements rows { detail_row(web->method, web->url) };
+            if (!web->filename.empty()) {
+                rows.push_back(detail_row("file", web->filename));
+            }
+            if (!web->header_names.empty()) {
+                std::string joined;
+                for (std::size_t i = 0; i < web->header_names.size(); ++i) {
+                    if (i > 0) {
+                        joined += ", ";
+                    }
+                    joined += web->header_names[i];
+                }
+                rows.push_back(detail_row("headers", joined));
+            }
+            if (!web->body_preview.empty()) {
+                rows.push_back(section_title("Body"));
+                rows.push_back(
+                    code_block(preview_text(web->body_preview), "", width));
+            }
+            return vbox(std::move(rows));
         }
         return text("");
     }

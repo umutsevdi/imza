@@ -32,6 +32,8 @@ struct PermissionContext {
     const McpSubsystem* mcp = nullptr;
     // Model-facing subagent tool task ceiling; 0 disables delegation.
     int max_subagents = MAX_SUBAGENT_TASKS;
+    WebAccessMode web_access = WebAccessMode::RELAXED;
+    std::vector<std::string> denied_domains;
 };
 
 struct PermissionDecision {
@@ -62,7 +64,9 @@ bool command_touches_sensitive(std::string_view command);
 PermissionContext make_permission_context(const Environment& environment,
     const PermissionStore& permissions, SessionMode mode,
     std::vector<std::filesystem::path> skill_directories = { },
-    const McpSubsystem* mcp = nullptr, int max_subagents = MAX_SUBAGENT_TASKS);
+    const McpSubsystem* mcp = nullptr, int max_subagents = MAX_SUBAGENT_TASKS,
+    WebAccessMode web_access = WebAccessMode::RELAXED,
+    std::vector<std::string> denied_domains = { });
 FilesystemEvaluation evaluate_filesystem_request(
     FilesystemRequest request, const PermissionContext& context);
 std::optional<ExternalGrant> filesystem_session_grant(

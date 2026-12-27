@@ -360,6 +360,39 @@ std::filesystem::path prepare_imza_temporary_directory(
     return canonical;
 }
 
+std::filesystem::path prepare_imza_artifacts_directory(
+    const std::filesystem::path& temp_root, std::optional<FileLock>& lock_out)
+{
+    std::error_code error;
+    const std::filesystem::path artifacts = temp_root / "artifacts";
+    std::filesystem::create_directories(artifacts, error);
+#if !defined(_WIN32)
+    std::filesystem::permissions(artifacts, std::filesystem::perms::owner_all,
+        std::filesystem::perm_options::replace, error);
+#endif
+    const std::filesystem::path lock_path = temp_root / "artifacts.lock";
+    {
+        auto exclusive = acquire_file_lock(
+            lock_path, FileLockRequest { FileLockMode::EXCLUSIVE, false });
+        if (std::holds_alternative<FileLock>(exclusive)) {
+            std::error_code iter_error;
+            for (const auto& entry :
+                std::filesystem::directory_iterator(artifacts, iter_error)) {
+                std::error_code rm_error;
+                std::filesystem::remove_all(entry.path(), rm_error);
+            }
+        }
+    }
+    auto shared = acquire_file_lock(
+        lock_path, FileLockRequest { FileLockMode::SHARED, false });
+    if (std::holds_alternative<FileLock>(shared)) {
+        lock_out = std::move(std::get<FileLock>(shared));
+    }
+    std::error_code canon_error;
+    const auto canonical = std::filesystem::weakly_canonical(artifacts, canon_error);
+    return canon_error ? artifacts : canonical;
+}
+
 SystemEnvironment detect_system_environment()
 {
     SystemEnvironment environment;
@@ -376,6 +409,9 @@ SystemEnvironment detect_system_environment()
     }
     environment.temporary_directory
         = prepare_imza_temporary_directory(temporary_directory);
+    environment.artifacts_directory
+        = environment.temporary_directory / "artifacts";
+    std::filesystem::create_directories(environment.artifacts_directory, error);
     environment.has_git = find_in_path("git");
 #ifdef _WIN32
     static const char* const clipboard_candidates[] = { "clip", "win32yank" };
@@ -446,9 +482,15 @@ Environment::Environment(std::vector<std::string> instructions)
               }
               placeholder.temporary_directory
                   = prepare_imza_temporary_directory(temporary_directory);
+              placeholder.artifacts_directory
+                  = placeholder.temporary_directory / "artifacts";
               return placeholder;
           }()))
 {
+    if (_system && !_system->temporary_directory.empty()) {
+        prepare_imza_artifacts_directory(
+            _system->temporary_directory, _artifacts_lock);
+    }
     std::error_code initial_error;
     const std::filesystem::path initial_directory
         = std::filesystem::current_path(initial_error);

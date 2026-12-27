@@ -55,10 +55,10 @@ int main(int argc, char** argv)
 
     // Fold config capabilities into the resolved values before the flags
     // and the state read them; the explicit CLI override wins.
-    imza::CliResult resolved = cli;
-    if (!cfg.capabilities.web) {
-        resolved.web = false;
-    }
+    imza::CliResult resolved      = cli;
+    const imza::WebAccessMode web = cli.web.value_or(cfg.capabilities.web);
+    resolved.web                  = web;
+    cfg.capabilities.web          = web;
     if (resolved.max_subagents) {
         cfg.capabilities.subagents = *resolved.max_subagents;
     }
@@ -68,7 +68,8 @@ int main(int argc, char** argv)
         = imza::allow_grants(cfg.allow);
     startup_grants.reserve(startup_grants.size()
         + cli.allowed_directories.size() + cli.allowed_commands.size()
-        + cli.allowed_mcp.size() + cli.allowed_skills.size());
+        + cli.allowed_domains.size() + cli.allowed_mcp.size()
+        + cli.allowed_skills.size());
     auto state = imza::make_application_state(
         imza::PostFn { }, std::move(cfg), imza::StreamFn { }, runtime);
     for (const std::filesystem::path& directory : cli.allowed_directories) {
@@ -76,6 +77,10 @@ int main(int argc, char** argv)
     }
     for (const imza::ShellCommandGrant& command : cli.allowed_commands) {
         startup_grants.emplace_back(command);
+    }
+    for (const std::string& domain : cli.allowed_domains) {
+        startup_grants.emplace_back(
+            imza::WebGrant { domain, imza::WebGrant::Access::READ_WRITE });
     }
     // State does not matter here: the grant covers the connect too.
     for (const std::string& id : cli.allowed_mcp) {

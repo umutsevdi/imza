@@ -61,6 +61,7 @@ void record_call(
 struct GateOutcome {
     std::optional<FilesystemRequest> filesystem;
     std::optional<ShellRequest> shell;
+    std::optional<WebRequest> web;
     std::string denial;
 
     explicit operator bool() const { return denial.empty(); }
@@ -100,6 +101,7 @@ bool resolve_ask(LuaRunContext& run, const std::string& label,
 // Bindings must execute against the canonicalized request returned here.
 GateOutcome authorize_filesystem(lua_State* L, FilesystemRequest request);
 GateOutcome authorize_shell(lua_State* L, const ShellRequest& request);
+GateOutcome authorize_web(lua_State* L, const WebRequest& request);
 
 struct ShellRequestArgs {
     std::string command;

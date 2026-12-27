@@ -5,6 +5,7 @@
 #include "permissions/filesystem.h"
 #include "permissions/shell.h"
 #include "permissions/shell_analysis.h"
+#include "permissions/web.h"
 #include "workspace/environment.h"
 
 #include <chrono>
@@ -357,6 +358,42 @@ GateOutcome authorize_shell(lua_State* L, const ShellRequest& request)
         },
         outcome.denial);
     return allowed ? allow() : outcome;
+}
+
+GateOutcome authorize_web(lua_State* L, const WebRequest& request)
+{
+    GateOutcome outcome;
+    LuaRunContext* run = run_of(L);
+    const std::string label(run->current_binding);
+    const auto allow = [&](const WebRequest& allowed) {
+        outcome.web = allowed;
+        return outcome;
+    };
+    if (!run->host->permission_context) {
+        return allow(request);
+    }
+    const WebEvaluation evaluation
+        = evaluate_web_request(request, run->host->permission_context());
+    if (evaluation.decision.kind == PermissionDecision::Kind::REJECT) {
+        run->log.push_back({ label, request.url, false });
+        outcome.denial = label + ": " + evaluation.decision.reason;
+        return outcome;
+    }
+    if (evaluation.decision.kind == PermissionDecision::Kind::ACCEPT) {
+        return allow(evaluation.request);
+    }
+    const bool allowed = resolve_ask(
+        *run, label, evaluation.request.url, evaluation.session_grants,
+        gate_prompt(label, evaluation.decision.reason, evaluation.request.url,
+            !evaluation.session_grants.empty(), evaluation.request),
+        [&] {
+            const WebEvaluation current
+                = evaluate_web_request(request, run->host->permission_context());
+            return current.decision.kind != PermissionDecision::Kind::REJECT
+                && current.request == evaluation.request;
+        },
+        outcome.denial);
+    return allowed ? allow(evaluation.request) : outcome;
 }
 
 } // namespace imza

@@ -599,19 +599,22 @@ struct ContextSkill {
 };
 
 struct PermissionView {
-    bool web_disabled      = false;
-    bool shell_disabled    = false;
-    int subagent_limit     = MAX_SUBAGENT_TASKS;
-    bool approvals_skipped = false;
+    bool web_disabled        = false;
+    WebAccessMode web_access = WebAccessMode::RELAXED;
+    bool shell_disabled      = false;
+    int subagent_limit       = MAX_SUBAGENT_TASKS;
+    bool approvals_skipped   = false;
     std::vector<std::string> folders;
     std::vector<std::string> commands;
+    std::vector<std::string> domains;
     std::vector<std::string> mcp_servers;
     std::vector<std::string> skills;
 };
 
 PermissionView make_permission_view(RuntimeFlag flags, bool approvals_skipped,
     const PermissionStore::Grants& grants,
-    int max_subagents = MAX_SUBAGENT_TASKS);
+    int max_subagents = MAX_SUBAGENT_TASKS,
+    WebAccessMode web_access = WebAccessMode::RELAXED);
 bool has_custom_permissions(const PermissionView& view);
 
 struct RuntimeEntry {

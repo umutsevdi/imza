@@ -248,13 +248,25 @@ namespace {
             rows.push_back(row("Web access",
                 {
                     choice(
-                        "On", [web] { return web(); },
+                        "No Protection",
+                        [web] { return web() == WebAccessMode::NO_PROTECTION; },
                         save(set(&Config::capabilities,
-                            &CapabilitiesConfig::web, true))),
+                            &CapabilitiesConfig::web,
+                            WebAccessMode::NO_PROTECTION))),
                     choice(
-                        "Off", [web] { return !web(); },
+                        "Relaxed",
+                        [web] { return web() == WebAccessMode::RELAXED; },
                         save(set(&Config::capabilities,
-                            &CapabilitiesConfig::web, false))),
+                            &CapabilitiesConfig::web, WebAccessMode::RELAXED))),
+                    choice(
+                        "Strict",
+                        [web] { return web() == WebAccessMode::STRICT; },
+                        save(set(&Config::capabilities,
+                            &CapabilitiesConfig::web, WebAccessMode::STRICT))),
+                    choice(
+                        "Off", [web] { return web() == WebAccessMode::OFF; },
+                        save(set(&Config::capabilities,
+                            &CapabilitiesConfig::web, WebAccessMode::OFF))),
                 },
                 "agent web tools; applies at next start"));
             rows.push_back(row("Sidebar",

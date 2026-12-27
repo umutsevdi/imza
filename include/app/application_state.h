@@ -86,6 +86,7 @@ struct ApplicationState {
     ModalRequestFn parent_routing;
     std::string agent_label;
     RuntimeFlag runtime_flags = interactive_runtime_flags();
+    WebAccessMode web_access  = WebAccessMode::RELAXED;
     // Subagent tool task ceiling; internal runs are not scoped by it.
     int max_subagents = MAX_SUBAGENT_TASKS;
     std::atomic<bool> alive { true };

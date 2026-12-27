@@ -107,6 +107,8 @@ struct LuaHost {
     std::function<bool()> interrupted;
     // Empty means the platform temporary directory.
     std::function<std::filesystem::path()> bg_log_directory;
+    // Quarantined directory for imza.web.fetch downloads (TEMPDIR/imza/artifacts).
+    std::function<std::filesystem::path()> artifacts_directory;
     // The session id owning background processes; wait/stop reject a pid
     // another run started.
     std::function<std::string()> bg_owner;

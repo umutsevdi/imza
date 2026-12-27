@@ -130,6 +130,9 @@ std::string tool_display_name(const std::string& name)
     if (name == "load_mcp") {
         return "Load MCP";
     }
+    if (name == "web.fetch") {
+        return "Web Fetch";
+    }
     if (name.empty()) {
         return name;
     }

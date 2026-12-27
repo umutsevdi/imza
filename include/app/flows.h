@@ -45,7 +45,7 @@ struct CliResult {
     std::optional<std::filesystem::path> session_path;
     std::optional<std::string> model;
     std::optional<std::string> variant;
-    std::optional<bool> web;
+    std::optional<WebAccessMode> web;
     std::optional<bool> shell;
     std::optional<int> max_subagents;
     std::optional<OneShotRequest> one_shot;
@@ -53,6 +53,7 @@ struct CliResult {
     bool acp_requested    = false;
     std::vector<std::filesystem::path> allowed_directories;
     std::vector<ShellCommandGrant> allowed_commands;
+    std::vector<std::string> allowed_domains;
     // Names/ids resolved in main.cpp once the MCP manager and skill catalog exist.
     std::vector<std::string> allowed_mcp;
     std::vector<std::string> allowed_skills;
@@ -103,9 +104,12 @@ bool allow_add_directory(
     ApplicationState& state, const std::string& path, std::string& error);
 bool allow_add_command(
     ApplicationState& state, const std::string& command, std::string& error);
+bool allow_add_domain(
+    ApplicationState& state, const std::string& domain, std::string& error);
 // Removals persist for next start; live session grants remain additive.
 bool allow_remove_directory(ApplicationState& state, std::size_t index);
 bool allow_remove_command(ApplicationState& state, std::size_t index);
+bool allow_remove_domain(ApplicationState& state, std::size_t index);
 // `mutate` runs under ConfigStore's lock; do not call snapshot() inside it.
 bool save_preferences(
     ApplicationState& state, const std::function<bool(Config&)>& mutate);

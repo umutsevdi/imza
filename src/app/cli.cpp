@@ -1,4 +1,5 @@
 #include "app/flows.h"
+#include "common/url.h"
 #include "common/util.h"
 #include "imza_version.h"
 #include "conversation/persistence.h"
@@ -242,6 +243,7 @@ CliResult run_cli(int argc, char** argv)
     std::string output_json;
     std::vector<std::string> allowed_directories;
     std::vector<std::string> allowed_commands;
+    std::vector<std::string> allowed_domains;
     std::vector<std::string> allowed_mcp;
     std::vector<std::string> allowed_skills;
     bool config_requested = false;
@@ -279,10 +281,12 @@ CliResult run_cli(int argc, char** argv)
            "-V,--variant", variant, "Reasoning variant to use for this session")
         ->type_name("<variant>")
         ->check(CLI::IsMember(REASONING_EFFORT_CHOICES));
-    app.add_option(
-           "-W,--web", web, "Enable or disable web tools (default: true)")
-        ->type_name("<bool>")
-        ->check(CLI::IsMember({ "true", "false" }));
+    app.add_option("-W,--web", web,
+           "Web access mode: no_protection, relaxed, strict, off (default: "
+           "relaxed)")
+        ->type_name("<mode>")
+        ->check(CLI::IsMember(
+            { "true", "false", "no_protection", "relaxed", "strict", "off" }));
     app.add_option("-S,--shell", shell,
            "Enable or disable the shell tool (default: true)")
         ->type_name("<bool>")
@@ -298,6 +302,10 @@ CliResult run_cli(int argc, char** argv)
     app.add_option("-C,--allow-cmd", allowed_commands,
            "Allow one or more shell commands for this session")
         ->type_name("<command>...");
+    app.add_option("--allow-domain", allowed_domains,
+           "Allow one or more web domains or host:port origins for this "
+           "session")
+        ->type_name("<domain>...");
     app.add_option("--allow-mcp", allowed_mcp,
            "Allow one or more MCP servers for this session")
         ->type_name("<id>...");
@@ -336,6 +344,17 @@ CliResult run_cli(int argc, char** argv)
         command_grants.push_back(std::move(grant));
     }
 
+    std::vector<std::string> domain_grants;
+    domain_grants.reserve(allowed_domains.size());
+    for (const std::string& domain : allowed_domains) {
+        std::string normalized;
+        if (!domain_pattern_valid(domain, normalized)) {
+            std::println(stderr, "invalid --allow-domain value: '{}'", domain);
+            return finished(2);
+        }
+        domain_grants.push_back(std::move(normalized));
+    }
+
     auto apply_runtime_options = [&](CliResult& result) {
         result.skip_permissions = skip_permissions;
         for (const std::string& directory : allowed_directories) {
@@ -343,6 +362,7 @@ CliResult run_cli(int argc, char** argv)
                 std::filesystem::absolute(directory).lexically_normal());
         }
         result.allowed_commands = command_grants;
+        result.allowed_domains  = domain_grants;
         result.allowed_mcp      = allowed_mcp;
         result.allowed_skills   = allowed_skills;
         if (!working_directory.empty()) {
@@ -355,7 +375,10 @@ CliResult run_cli(int argc, char** argv)
             result.variant = variant;
         }
         if (!web.empty()) {
-            result.web = web == "true";
+            WebAccessMode parsed = WebAccessMode::RELAXED;
+            if (parse_web_access_mode(web, parsed)) {
+                result.web = parsed;
+            }
         }
         if (!shell.empty()) {
             result.shell = shell == "true";
@@ -442,7 +465,7 @@ RuntimeFlag runtime_flags_for(const CliResult& result)
     int flags = result.one_shot.has_value()
         ? RuntimeFlag::WEB | RuntimeFlag::SHELL | RuntimeFlag::MCP
         : interactive_runtime_flags();
-    if (!result.web.value_or(true)) {
+    if (result.web.value_or(WebAccessMode::RELAXED) == WebAccessMode::OFF) {
         flags &= ~RuntimeFlag::WEB;
     }
     if (!result.shell.value_or(true)) {

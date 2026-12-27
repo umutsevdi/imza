@@ -3,6 +3,8 @@
 #include "common/util.h"
 #include "network/network.h"
 
+#include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdlib>
 #include <map>
@@ -290,6 +292,54 @@ std::string html_to_text(const std::string& html)
     }
 
     return std::string(trim(collapse_blank_lines(out)));
+}
+
+const std::string& web_default_user_agent() { return user_agent(); }
+
+bool is_executable_or_script_extension(std::string_view filename)
+{
+    const auto dot = filename.rfind('.');
+    if (dot == std::string_view::npos || dot + 1 >= filename.size()) {
+        return false;
+    }
+    const std::string ext = to_lower(filename.substr(dot));
+    static constexpr std::array<std::string_view, 53> blacklist {
+        ".exe", ".dll", ".msi", ".msp", ".bat", ".cmd", ".ps1", ".psm1",
+        ".psd1", ".sh", ".bash", ".zsh", ".fish", ".ksh", ".csh", ".py", ".pyw",
+        ".rb", ".pl", ".pm", ".php", ".js", ".mjs", ".cjs", ".ts", ".vbs",
+        ".vbe", ".wsf", ".wsh", ".hta", ".scr", ".com", ".pif", ".cpl", ".jar",
+        ".war", ".so", ".dylib", ".a", ".o", ".dmg", ".pkg", ".deb", ".rpm",
+        ".appimage", ".apk", ".run", ".bin", ".elf", ".lnk", ".command", ".reg",
+        ".inf",
+    };
+    return std::ranges::contains(blacklist, ext);
+}
+
+std::string derive_artifact_filename(const ParsedUrl& url)
+{
+    std::string_view p = url.path;
+    while (!p.empty() && p.back() == '/') {
+        p.remove_suffix(1);
+    }
+    if (const auto sep = p.rfind('/'); sep != std::string_view::npos) {
+        p = p.substr(sep + 1);
+    }
+    std::string clean;
+    for (const char c : p) {
+        const auto u = static_cast<unsigned char>(c);
+        clean += (u < 0x20 || u == 0x7F
+                     || std::string_view("/\\:*?\"<>|").contains(c))
+            ? '_'
+            : c;
+        if (clean.size() >= 180) {
+            break;
+        }
+    }
+    while (!clean.empty() && (clean.back() == ' ' || clean.back() == '.')) {
+        clean.pop_back();
+    }
+    return (clean.empty() || clean == "." || clean == "..") ? "artifact"
+                                                            : clean;
 }
 
 } // namespace imza

@@ -158,7 +158,7 @@ namespace {
 env?: table<string, string>) returns { pid: integer, log: string }, throws
 Starts a command in the background and returns as soon as it is running, so
 it outlives this script and a later script can interact with it (e.g. start
-a server, then curl it). The command's output goes to the returned `log`
+a server, then test it with imza.web.fetch). The command's output goes to the returned `log`
 file, which exists from spawn on: read it with imza.fs.read for partial
 output while it runs and the full output after it exits. `pid` is the
 handle for imza.bg.wait and imza.bg.stop.

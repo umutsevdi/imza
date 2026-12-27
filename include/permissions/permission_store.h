@@ -34,7 +34,8 @@ struct McpGrant {
 };
 
 using PermissionGrant
-    = std::variant<ExternalGrant, ShellCommandGrant, SkillGrant, McpGrant>;
+    = std::variant<ExternalGrant, ShellCommandGrant, SkillGrant, McpGrant,
+        WebGrant>;
 
 class PermissionStore final : public Subsystem {
 public:

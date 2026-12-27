@@ -165,8 +165,26 @@ TEST_CASE("CLI returns runtime session overrides")
     CHECK(result.continue_as_interactive);
     CHECK(result.model == "gpt-test");
     CHECK(result.variant == "high");
-    CHECK(result.web == false);
+    CHECK(result.web == WebAccessMode::OFF);
     CHECK(result.shell == true);
+}
+
+TEST_CASE("CLI accepts web protection modes and --allow-domain")
+{
+    char program[] = "imza";
+    char web_opt[] = "--web";
+    char strict[]  = "strict";
+    char dom_opt[] = "--allow-domain";
+    char dom1[]    = "*.Docs.RS";
+    char dom2[]    = "localhost:3000";
+    char* argv[]   = { program, web_opt, strict, dom_opt, dom1, dom2 };
+
+    const CliResult result = run_cli(6, argv);
+    CHECK(result.continue_as_interactive);
+    CHECK(result.web == WebAccessMode::STRICT);
+    CHECK(result.allowed_domains
+        == std::vector<std::string> { "*.docs.rs", "localhost:3000" });
+    CHECK((runtime_flags_for(result) & RuntimeFlag::WEB) != RuntimeFlag::NONE);
 }
 
 TEST_CASE("CLI exposes dangerous permission skipping in interactive mode")

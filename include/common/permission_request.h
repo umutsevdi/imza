@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <variant>
+#include <vector>
 
 namespace imza {
 
@@ -117,6 +118,29 @@ struct ShellCommandGrant {
     bool operator==(const ShellCommandGrant&) const = default;
 };
 
+struct WebGrant {
+    enum class Access { READ, READ_WRITE };
+
+    std::string pattern;
+    Access access = Access::READ;
+
+    bool operator==(const WebGrant&) const = default;
+};
+
+struct WebRequest {
+    std::string method = "GET";
+    std::string url;
+    std::string host;
+    int port                   = 0;
+    bool download              = false;
+    bool has_sensitive_headers = false;
+    std::vector<std::string> header_names;
+    std::string body_preview;
+    std::string filename;
+
+    bool operator==(const WebRequest&) const = default;
+};
+
 // The skill a prompt is about, rendered as the modal's details.
 struct SkillRequest {
     std::string name;
@@ -138,7 +162,7 @@ struct McpRequest {
 
 // The gated call's own parameters, typed per family.
 using PermissionPromptRequest = std::variant<std::monostate, FilesystemRequest,
-    ShellRequest, SkillRequest, McpRequest>;
+    ShellRequest, SkillRequest, McpRequest, WebRequest>;
 
 // Approval modal payload for a gated call. `id` is the originating
 // tool-call id, or "manual-skill" for the /skill flow.

@@ -1,4 +1,5 @@
 #include "common/shell_policy.h"
+#include "common/util.h"
 
 #include <array>
 
@@ -10,6 +11,19 @@ bool shell_deletion_denied(std::string_view program)
         "del", "erase", "unlink", "shred" };
     for (const std::string_view candidate : denied) {
         if (program == candidate) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool shell_http_denied(std::string_view program)
+{
+    static constexpr std::array<std::string_view, 9> denied { "curl", "wget",
+        "xh", "http", "https", "iwr", "invoke-webrequest", "irm",
+        "invoke-restmethod" };
+    for (const std::string_view candidate : denied) {
+        if (iequal(program, candidate)) {
             return true;
         }
     }

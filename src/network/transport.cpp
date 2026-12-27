@@ -85,19 +85,30 @@ std::optional<std::string> find_http_header(
 namespace {
 
     struct BodySink {
-        std::string* body;
-        std::size_t cap;
-        bool hit_cap;
+        std::string* body                 = nullptr;
+        const HttpChunkCallback* on_chunk = nullptr;
+        std::size_t cap                   = 0;
+        std::size_t written               = 0;
+        bool hit_cap                      = false;
+        bool aborted                      = false;
     };
 
     size_t append_body(char* ptr, size_t, size_t n, void* userdata)
     {
         auto* sink = static_cast<BodySink*>(userdata);
-        if (sink->cap != 0 && sink->body->size() + n > sink->cap) {
+        if (sink->cap != 0 && sink->written + n > sink->cap) {
             sink->hit_cap = true;
             return 0;
         }
-        sink->body->append(ptr, n);
+        if (sink->on_chunk != nullptr) {
+            if (!(*sink->on_chunk)(ptr, n)) {
+                sink->aborted = true;
+                return 0;
+            }
+        } else if (sink->body != nullptr) {
+            sink->body->append(ptr, n);
+        }
+        sink->written += n;
         return n;
     }
 
@@ -215,12 +226,16 @@ namespace {
     std::atomic<std::uint64_t> transfer_generation { 0 };
     thread_local std::uint64_t transfer_generation_snapshot = 0;
 
-    int transfer_progress(void*, curl_off_t, curl_off_t, curl_off_t, curl_off_t)
+    int transfer_progress(void* ud, curl_off_t, curl_off_t, curl_off_t, curl_off_t)
     {
         if (transfer_generation != transfer_generation_snapshot) {
             return 1;
         }
-        return 0;
+        const auto* interrupted
+            = static_cast<const std::function<bool()>*>(ud);
+        return (interrupted != nullptr && *interrupted && (*interrupted)())
+            ? 1
+            : 0;
     }
 
     curl_slist* build_header_list(const std::vector<std::string>& headers)
@@ -232,45 +247,63 @@ namespace {
         return list;
     }
 
-    Status perform(const std::string& url,
-        const std::vector<std::string>& headers, const std::string& payload,
-        bool post, long timeout_secs, long max_redirs, std::string& body,
-        std::size_t max_bytes, long* http_code, bool* truncated,
-        std::vector<std::string>* response_headers = nullptr, bool del = false)
+    Status perform_core(const std::string& url, std::string_view method_sv,
+        const std::vector<std::string>& headers, std::string_view payload,
+        long timeout_secs, long max_redirs, BodySink& sink,
+        bool auto_decompress, bool enforce_max_filesize,
+        const std::function<bool()>* interrupted,
+        std::vector<std::string>* response_headers, long* http_code,
+        bool* truncated, std::string* error_out)
     {
         CURL* handle = reuse_handle();
         if (!handle) {
             return Status::NETWORK_ERROR;
         }
         const SlistGuard list { build_header_list(headers) };
+        char errbuf[CURL_ERROR_SIZE] = { };
 
-        BodySink sink { &body, max_bytes, false };
         curl_easy_reset(handle);
         curl_easy_setopt(handle, CURLOPT_NOSIGNAL, 1L);
-        curl_easy_setopt(handle, CURLOPT_CONNECTTIMEOUT, timeout_secs);
+        curl_easy_setopt(handle, CURLOPT_PROTOCOLS_STR, "http,https");
+        curl_easy_setopt(handle, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
+        curl_easy_setopt(handle, CURLOPT_CONNECTTIMEOUT,
+            std::min(timeout_secs, CONNECT_TIMEOUT_SECS));
         curl_easy_setopt(handle, CURLOPT_TIMEOUT, timeout_secs);
         curl_easy_setopt(
             handle, CURLOPT_FOLLOWLOCATION, max_redirs > 0 ? 1L : 0L);
         if (max_redirs > 0) {
             curl_easy_setopt(handle, CURLOPT_MAXREDIRS, max_redirs);
         }
+        if (auto_decompress) {
+            curl_easy_setopt(handle, CURLOPT_ACCEPT_ENCODING, "");
+        }
+        if (enforce_max_filesize && sink.cap > 0) {
+            curl_easy_setopt(handle, CURLOPT_MAXFILESIZE_LARGE,
+                static_cast<curl_off_t>(sink.cap));
+        }
         curl_easy_setopt(handle, CURLOPT_URL, url.c_str());
         curl_easy_setopt(handle, CURLOPT_HTTPHEADER, list.value);
-        if (post) {
-            curl_easy_setopt(handle, CURLOPT_POST, 1L);
-            curl_easy_setopt(handle, CURLOPT_POSTFIELDS, payload.c_str());
-            curl_easy_setopt(handle, CURLOPT_POSTFIELDSIZE,
-                static_cast<long>(payload.size()));
-        } else if (del) {
-            curl_easy_setopt(handle, CURLOPT_CUSTOMREQUEST, "DELETE");
-        } else {
+        const std::string method(method_sv.empty() ? "GET" : method_sv);
+        if (method == "GET") {
             curl_easy_setopt(handle, CURLOPT_HTTPGET, 1L);
+        } else if (method == "HEAD") {
+            curl_easy_setopt(handle, CURLOPT_NOBODY, 1L);
+        } else {
+            curl_easy_setopt(handle, CURLOPT_CUSTOMREQUEST, method.c_str());
+            if (!payload.empty() || method == "POST" || method == "PUT"
+                || method == "PATCH") {
+                curl_easy_setopt(handle, CURLOPT_POSTFIELDS, payload.data());
+                curl_easy_setopt(handle, CURLOPT_POSTFIELDSIZE,
+                    static_cast<long>(payload.size()));
+            }
         }
         curl_easy_setopt(handle, CURLOPT_WRITEFUNCTION, append_body);
         curl_easy_setopt(handle, CURLOPT_WRITEDATA, &sink);
+        curl_easy_setopt(handle, CURLOPT_ERRORBUFFER, errbuf);
         transfer_generation_snapshot = transfer_generation.load();
         curl_easy_setopt(handle, CURLOPT_XFERINFOFUNCTION, transfer_progress);
-        curl_easy_setopt(handle, CURLOPT_XFERINFODATA, nullptr);
+        curl_easy_setopt(handle, CURLOPT_XFERINFODATA,
+            const_cast<std::function<bool()>*>(interrupted));
         curl_easy_setopt(handle, CURLOPT_NOPROGRESS, 0L);
         if (response_headers != nullptr) {
             curl_easy_setopt(handle, CURLOPT_HEADERFUNCTION, capture_headers);
@@ -278,22 +311,29 @@ namespace {
         }
 
         const CURLcode res = curl_easy_perform(handle);
-
-        long code = 0;
+        long code          = 0;
         curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &code);
         if (http_code != nullptr) {
             *http_code = code;
         }
-        if (res != CURLE_OK) {
-            if (res == CURLE_WRITE_ERROR && sink.hit_cap) {
-                if (truncated != nullptr) {
-                    *truncated = true;
-                }
-                return Status::OK;
-            }
-            return Status::NETWORK_ERROR;
+        if (res == CURLE_OK) {
+            return Status::OK;
         }
-        return Status::OK;
+        if (res == CURLE_FILESIZE_EXCEEDED
+            || (res == CURLE_WRITE_ERROR && sink.hit_cap)) {
+            if (truncated != nullptr) {
+                *truncated = true;
+            }
+            return enforce_max_filesize ? Status::TRUNCATED : Status::OK;
+        }
+        if (res == CURLE_ABORTED_BY_CALLBACK || sink.aborted) {
+            return Status::CANCELLED;
+        }
+        if (error_out != nullptr) {
+            *error_out = errbuf[0] != '\0' ? errbuf : curl_easy_strerror(res);
+        }
+        return res == CURLE_OPERATION_TIMEDOUT ? Status::TIMEOUT
+                                               : Status::NETWORK_ERROR;
     }
 
 } // namespace
@@ -310,8 +350,10 @@ Status http_get(const std::string& url, const std::vector<std::string>& headers,
     long timeout_secs, std::string& body, long* http_code,
     const HttpGetOptions& opts)
 {
-    return perform(url, headers, { }, false, timeout_secs, opts.max_redirs,
-        body, opts.max_bytes, http_code, opts.truncated);
+    BodySink sink { .body = &body, .cap = opts.max_bytes };
+    return perform_core(url, "GET", headers, { }, timeout_secs, opts.max_redirs,
+        sink, false, false, nullptr, nullptr, http_code, opts.truncated,
+        nullptr);
 }
 
 Status http_post(const std::string& url,
@@ -319,16 +361,59 @@ Status http_post(const std::string& url,
     long timeout_secs, std::string& body, long* http_code,
     const HttpPostOptions& opts)
 {
-    return perform(url, headers, payload, true, timeout_secs, opts.max_redirs,
-        body, 0, http_code, nullptr, opts.response_headers);
+    BodySink sink { .body = &body };
+    return perform_core(url, "POST", headers, payload, timeout_secs,
+        opts.max_redirs, sink, false, false, nullptr, opts.response_headers,
+        http_code, nullptr, nullptr);
 }
 
 Status http_delete(const std::string& url,
     const std::vector<std::string>& headers, long timeout_secs, long* http_code)
 {
-    std::string body;
-    return perform(url, headers, { }, false, timeout_secs, 0, body, 0,
-        http_code, nullptr, nullptr, true);
+    BodySink sink;
+    return perform_core(url, "DELETE", headers, { }, timeout_secs, 0, sink,
+        false, false, nullptr, nullptr, http_code, nullptr, nullptr);
+}
+
+Status http_fetch(const std::string& url, const HttpFetchOptions& opts,
+    HttpFetchResponse& out, const HttpChunkCallback& on_chunk,
+    std::string* error_out)
+{
+    out = { };
+    BodySink sink {
+        .body     = on_chunk ? nullptr : &out.body,
+        .on_chunk = on_chunk ? &on_chunk : nullptr,
+        .cap      = opts.max_bytes,
+    };
+    const Status st = perform_core(url, opts.method, opts.headers, opts.body,
+        opts.timeout_secs, 0, sink, !opts.download, opts.download,
+        opts.interrupted ? &opts.interrupted : nullptr, &out.headers,
+        &out.status_code, &out.truncated, error_out);
+    out.bytes_written = sink.written;
+    return st;
+}
+
+bool resolve_redirect_url(
+    const std::string& base_url, const std::string& location, std::string& out)
+{
+    CURLU* u = curl_url();
+    if (u == nullptr) {
+        return false;
+    }
+    bool ok = curl_url_set(u, CURLUPART_URL, base_url.c_str(), 0) == CURLUE_OK
+        && curl_url_set(u, CURLUPART_URL, location.c_str(), 0) == CURLUE_OK;
+    if (ok) {
+        char* resolved = nullptr;
+        if (curl_url_get(u, CURLUPART_URL, &resolved, 0) == CURLUE_OK
+            && resolved != nullptr) {
+            out = resolved;
+            curl_free(resolved);
+        } else {
+            ok = false;
+        }
+    }
+    curl_url_cleanup(u);
+    return ok;
 }
 
 namespace {

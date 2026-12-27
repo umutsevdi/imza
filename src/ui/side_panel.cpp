@@ -283,7 +283,7 @@ private:
             = _state->permissions->snapshot();
         view.permissions = make_permission_view(_state->runtime_flags,
             _state->permissions->skip_permissions(), *grants,
-            _state->max_subagents);
+            _state->max_subagents, _state->web_access);
         return view;
     }
 
@@ -962,7 +962,8 @@ namespace {
             return "skipped";
         }
         const std::size_t count = view.folders.size() + view.commands.size()
-            + view.mcp_servers.size() + view.skills.size();
+            + view.domains.size() + view.mcp_servers.size()
+            + view.skills.size();
         return std::to_string(count);
     }
 
@@ -990,10 +991,17 @@ bool has_runtime_content(const RuntimeView& view)
 std::string runtime_permissions_markdown(const RuntimeView& view)
 {
     const PermissionView& permissions = view.permissions;
+    const char* web_label             = "relaxed";
+    if (permissions.web_disabled || permissions.web_access == WebAccessMode::OFF) {
+        web_label = "off";
+    } else if (permissions.web_access == WebAccessMode::NO_PROTECTION) {
+        web_label = "no protection";
+    } else if (permissions.web_access == WebAccessMode::STRICT) {
+        web_label = "strict";
+    }
     std::string out;
     out += "| Capability | State |\n| --- | --- |\n";
-    out += std::format(
-        "| Web | {} |\n", permissions.web_disabled ? "off" : "on");
+    out += std::format("| Web | {} |\n", web_label);
     out += std::format(
         "| Shell | {} |\n", permissions.shell_disabled ? "off" : "on");
     out += std::format("| Subagents | {} |\n",
@@ -1019,11 +1027,13 @@ std::string runtime_permissions_markdown(const RuntimeView& view)
     };
     append_section("Directories", "Path", permissions.folders);
     append_section("Commands", "Command", permissions.commands);
+    append_section("Domains", "Domain", permissions.domains);
     append_section("MCP servers", "Server", permissions.mcp_servers);
     append_section("Skills", "Skill", permissions.skills);
 
     if (permissions.folders.empty() && permissions.commands.empty()
-        && permissions.mcp_servers.empty() && permissions.skills.empty()) {
+        && permissions.domains.empty() && permissions.mcp_servers.empty()
+        && permissions.skills.empty()) {
         out += "\nNo session grants beyond the workspace.\n";
     }
     return out;
@@ -1094,10 +1104,13 @@ ftxui::Element render_runtime_box(const RuntimeView& view,
 }
 
 PermissionView make_permission_view(RuntimeFlag flags, bool approvals_skipped,
-    const PermissionStore::Grants& grants, int max_subagents)
+    const PermissionStore::Grants& grants, int max_subagents,
+    WebAccessMode web_access)
 {
     PermissionView view;
-    view.web_disabled      = (flags & RuntimeFlag::WEB) == RuntimeFlag::NONE;
+    view.web_disabled      = (flags & RuntimeFlag::WEB) == RuntimeFlag::NONE
+        || web_access == WebAccessMode::OFF;
+    view.web_access        = view.web_disabled ? WebAccessMode::OFF : web_access;
     view.shell_disabled    = (flags & RuntimeFlag::SHELL) == RuntimeFlag::NONE;
     view.subagent_limit    = max_subagents;
     view.approvals_skipped = approvals_skipped;
@@ -1115,10 +1128,17 @@ PermissionView make_permission_view(RuntimeFlag flags, bool approvals_skipped,
             view.mcp_servers.push_back(mcp->server_id);
             continue;
         }
+        if (const auto* web = std::get_if<WebGrant>(&grant)) {
+            std::string label = web->pattern;
+            if (web->access == WebGrant::Access::READ_WRITE) {
+                label += " (read/write)";
+            }
+            view.domains.push_back(std::move(label));
+            continue;
+        }
         const auto& command = std::get<ShellCommandGrant>(grant);
-        std::string label
-            = command.program + " " + command.subcommand.value_or("*");
-        view.commands.push_back(std::move(label));
+        view.commands.push_back(
+            command.program + " " + command.subcommand.value_or("*"));
     }
     const auto sort_unique = [](std::vector<std::string>& values) {
         std::ranges::sort(values);
@@ -1126,6 +1146,7 @@ PermissionView make_permission_view(RuntimeFlag flags, bool approvals_skipped,
     };
     sort_unique(view.folders);
     sort_unique(view.commands);
+    sort_unique(view.domains);
     sort_unique(view.mcp_servers);
     sort_unique(view.skills);
     return view;
@@ -1133,10 +1154,11 @@ PermissionView make_permission_view(RuntimeFlag flags, bool approvals_skipped,
 
 bool has_custom_permissions(const PermissionView& view)
 {
-    return view.web_disabled || view.shell_disabled || view.approvals_skipped
+    return view.web_disabled || view.web_access != WebAccessMode::RELAXED
+        || view.shell_disabled || view.approvals_skipped
         || view.subagent_limit != MAX_SUBAGENT_TASKS || !view.folders.empty()
-        || !view.commands.empty() || !view.mcp_servers.empty()
-        || !view.skills.empty();
+        || !view.commands.empty() || !view.domains.empty()
+        || !view.mcp_servers.empty() || !view.skills.empty();
 }
 
 } // namespace imza

@@ -14,7 +14,12 @@ CHANGELOG
 with six tabs: Preferences, Permissions, Connections, MCP, Skills and Subagents.
 - Added new Preferences panel that can configure update checks,
 session retention, web access and extra instruction files without editing config.json.
-- `/subagents` now opens the Subagents tab, which also holds the subagent limit.
+- Imza's network capabilities are now covered by the sandbox. Imza verifies
+agent's network access, quarantines installed unsafe files, asks for approval
+for unknown domains.
+- Imza's network protection levels can be fine tuned in detail, allowing user
+to choose from `No Protection`, `Relaxed`, `Strict`, `Off`. Imza blocks accessing
+network outside of it's sandbox (via curl or wget).
 - The startup session cleanup now always keeps the newest 30 sessions,
 whatever their age, so coming back after a long time never wipes the history.
 - Fixed shell approval dialogs not displaying `stdin`.

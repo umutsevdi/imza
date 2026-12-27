@@ -16,6 +16,7 @@
 #include "permissions/permission_store.h"
 #include "permissions/shell.h"
 #include "permissions/shell_analysis.h"
+#include "permissions/web.h"
 #include "platform/config.h"
 #include "runtime/mcp_subsystem.h"
 #include "test_fs.h"
@@ -1382,6 +1383,147 @@ TEST_CASE("shell deletion programs are rejected with binding guidance")
     }
     CHECK_FALSE(shell_deletion_denied("ls"));
     CHECK_FALSE(shell_deletion_denied("git"));
+}
+
+TEST_CASE("shell HTTP programs are rejected with web.fetch guidance")
+{
+    PermissionFixture fixture;
+    const PermissionStore::Grants grants { PermissionGrant {
+        ShellCommandGrant { "curl", std::nullopt } } };
+    for (std::string_view program :
+        { "curl", "wget", "xh", "http", "iwr", "Invoke-WebRequest" }) {
+        CHECK(shell_http_denied(program));
+        const ShellEvaluation result
+            = shell_policy(std::string(program) + " https://example.com",
+                fixture.context(Session::Mode::BUILD, grants));
+        CHECK(result.decision.kind == PermissionDecision::Kind::REJECT);
+        CHECK(result.decision.reason.find("imza.web.fetch")
+            != std::string::npos);
+    }
+    ShellCommandGrant grant;
+    std::string err;
+    CHECK_FALSE(validate_shell_command_grant("curl", grant, err));
+    PermissionStore store;
+    CHECK_FALSE(store.install({ ShellCommandGrant { "curl", std::nullopt } }));
+}
+
+TEST_CASE("web policy enforces 4-tier modes, local/external split, and "
+          "downloads")
+{
+    PermissionFixture fixture;
+    const auto ctx = [&](SessionMode mode, WebAccessMode web_mode,
+                         PermissionStore::Grants grants = { },
+                         std::vector<std::string> denied = { }) {
+        PermissionContext c = fixture.context(mode, std::move(grants));
+        c.web_access        = web_mode;
+        c.denied_domains    = std::move(denied);
+        return c;
+    };
+
+    WebRequest ext_get;
+    ext_get.url = "https://docs.rs/tokio";
+    WebRequest local_get;
+    local_get.url = "http://localhost:3000/api";
+    WebRequest lan_get;
+    lan_get.url = "http://192.168.1.50:8080/status";
+
+    // Off rejects all.
+    CHECK(evaluate_web_request(
+              ext_get, ctx(SessionMode::BUILD, WebAccessMode::OFF))
+              .decision.kind
+        == PermissionDecision::Kind::REJECT);
+
+    // Relaxed accepts local (localhost, 192.168.*) GET, asks external domain.
+    CHECK(evaluate_web_request(
+              local_get, ctx(SessionMode::PLAN, WebAccessMode::RELAXED))
+              .decision.kind
+        == PermissionDecision::Kind::ACCEPT);
+    CHECK(evaluate_web_request(
+              lan_get, ctx(SessionMode::PLAN, WebAccessMode::RELAXED))
+              .decision.kind
+        == PermissionDecision::Kind::ACCEPT);
+
+    const auto ext_eval = evaluate_web_request(
+        ext_get, ctx(SessionMode::PLAN, WebAccessMode::RELAXED));
+    REQUIRE(ext_eval.decision.kind == PermissionDecision::Kind::ASK);
+    REQUIRE(ext_eval.session_grants.size() == 1);
+    CHECK(evaluate_web_request(ext_get,
+              ctx(SessionMode::PLAN, WebAccessMode::RELAXED,
+                  ext_eval.session_grants))
+              .decision.kind
+        == PermissionDecision::Kind::ACCEPT);
+
+    // Strict asks on local hosts too, scoped per host:port.
+    const auto strict_local = evaluate_web_request(
+        local_get, ctx(SessionMode::PLAN, WebAccessMode::STRICT));
+    REQUIRE(strict_local.decision.kind == PermissionDecision::Kind::ASK);
+    REQUIRE(strict_local.session_grants.size() == 1);
+    CHECK(evaluate_web_request(local_get,
+              ctx(SessionMode::PLAN, WebAccessMode::STRICT,
+                  strict_local.session_grants))
+              .decision.kind
+        == PermissionDecision::Kind::ACCEPT);
+
+    // Mutations: rejected in Plan even in No Protection; ask in Build for
+    // Relaxed/Strict; accept in Build for No Protection.
+    WebRequest post = local_get;
+    post.method     = "POST";
+    CHECK(evaluate_web_request(
+              post, ctx(SessionMode::PLAN, WebAccessMode::NO_PROTECTION))
+              .decision.kind
+        == PermissionDecision::Kind::REJECT);
+    CHECK(evaluate_web_request(
+              post, ctx(SessionMode::BUILD, WebAccessMode::NO_PROTECTION))
+              .decision.kind
+        == PermissionDecision::Kind::ACCEPT);
+    CHECK(evaluate_web_request(
+              post, ctx(SessionMode::BUILD, WebAccessMode::RELAXED))
+              .decision.kind
+        == PermissionDecision::Kind::ASK);
+
+    // deny.domains wins even in No Protection and over allow grants.
+    CHECK(evaluate_web_request(ext_get,
+              ctx(SessionMode::BUILD, WebAccessMode::NO_PROTECTION,
+                  { WebGrant { "docs.rs", WebGrant::Access::READ_WRITE } },
+                  { "docs.rs" }))
+              .decision.kind
+        == PermissionDecision::Kind::REJECT);
+
+    // Sensitive headers always ask once with no session grant.
+    WebRequest authed            = local_get;
+    authed.has_sensitive_headers = true;
+    const auto auth_eval         = evaluate_web_request(
+        authed, ctx(SessionMode::BUILD, WebAccessMode::RELAXED));
+    CHECK(auth_eval.decision.kind == PermissionDecision::Kind::ASK);
+    CHECK(auth_eval.session_grants.empty());
+
+    // Downloads: safe files allowed on local/granted domains, executables ask.
+    WebRequest dl_ok;
+    dl_ok.url      = "http://localhost:3000/manual.pdf";
+    dl_ok.download = true;
+    dl_ok.filename = "manual.pdf";
+    CHECK(evaluate_web_request(
+              dl_ok, ctx(SessionMode::PLAN, WebAccessMode::RELAXED))
+              .decision.kind
+        == PermissionDecision::Kind::ACCEPT);
+
+    WebRequest dl_exe = dl_ok;
+    dl_exe.url        = "http://localhost:3000/setup.exe";
+    dl_exe.filename   = "setup.exe";
+    const auto exe    = evaluate_web_request(
+        dl_exe, ctx(SessionMode::BUILD, WebAccessMode::RELAXED));
+    CHECK(exe.decision.kind == PermissionDecision::Kind::ASK);
+    CHECK(exe.session_grants.empty());
+
+    // PermissionStore normalizes and matches WebGrant wildcards & access.
+    PermissionStore store;
+    REQUIRE(store.install({ WebGrant { "*.Docs.RS", WebGrant::Access::READ } }));
+    CHECK(grants_cover(store.snapshot(),
+        WebGrant { "api.docs.rs", WebGrant::Access::READ }));
+    CHECK_FALSE(grants_cover(store.snapshot(),
+        WebGrant { "api.docs.rs", WebGrant::Access::READ_WRITE }));
+    CHECK_FALSE(grants_cover(store.snapshot(),
+        WebGrant { "docs.rs", WebGrant::Access::READ }));
 }
 
 TEST_CASE("skill evaluation binds approval to the canonical instruction path")

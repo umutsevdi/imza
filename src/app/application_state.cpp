@@ -39,11 +39,16 @@ namespace {
         return LuaHost {
             .permission_context =
                 [state] {
+                    std::vector<std::string> denied_domains;
+                    if (state->config) {
+                        denied_domains = state->config->snapshot()->deny.domains;
+                    }
                     return state->environment && state->permissions
                         ? make_permission_context(*state->environment,
                               *state->permissions, state->session->mode(),
                               state->session->loaded_skill_directories(),
-                              state->mcp.get(), state->max_subagents)
+                              state->mcp.get(), state->max_subagents,
+                              state->web_access, std::move(denied_domains))
                         : PermissionContext { };
                 },
             .ask = [state](ModalPayload payload) -> std::future<ModalResult> {
@@ -96,6 +101,13 @@ namespace {
                     ? state->environment->system()
                     : nullptr;
                 return system ? system->temporary_directory / "bg"
+                              : std::filesystem::path { };
+            },
+            .artifacts_directory = [state] -> std::filesystem::path {
+                const auto system = state->environment
+                    ? state->environment->system()
+                    : nullptr;
+                return system ? system->artifacts_directory
                               : std::filesystem::path { };
             },
             .bg_owner = [state] { return state->session->session_id(); },
@@ -219,7 +231,8 @@ namespace {
                                           : manager->stop_process(pid, owner);
             },
             .web_enabled
-            = (state->runtime_flags & RuntimeFlag::WEB) != RuntimeFlag::NONE,
+            = (state->runtime_flags & RuntimeFlag::WEB) != RuntimeFlag::NONE
+                && web_access_enabled(state->web_access),
             .shell_enabled
             = (state->runtime_flags & RuntimeFlag::SHELL) != RuntimeFlag::NONE,
             .mcp_enabled
@@ -410,6 +423,7 @@ namespace {
         // Taken before the config moves into the config store.
         std::vector<std::string> instructions = std::move(config.instructions);
         const int max_subagents               = config.capabilities.subagents;
+        const WebAccessMode config_web        = config.capabilities.web;
         // Resolves the providers off the startup path; ConfigStore overlays
         // what it finds.
         const std::filesystem::path cfg_path = config_path();
@@ -515,6 +529,10 @@ namespace {
         state->post          = guarded_post(state.get(), std::move(post));
         state->on_exit       = [] { };
         state->runtime_flags = runtime_flags;
+        state->web_access
+            = (runtime_flags & RuntimeFlag::WEB) == RuntimeFlag::NONE
+            ? WebAccessMode::OFF
+            : config_web;
         state->max_subagents = max_subagents;
         state->can_delegate  = true;
         if (use_default_tools) {
@@ -568,6 +586,7 @@ namespace {
         state->parent_routing = std::move(parent_routing);
         state->agent_label    = std::move(agent_label);
         state->runtime_flags  = parent.runtime_flags;
+        state->web_access     = parent.web_access;
         state->max_subagents  = parent.max_subagents;
         state->can_delegate   = false;
         wire(state, std::move(stream_fn), std::move(tools));
@@ -670,6 +689,7 @@ std::shared_ptr<ApplicationState> make_acp_session_state(
     state->parent_routing = std::move(parent_routing);
     state->agent_label    = "ACP";
     state->runtime_flags  = root.runtime_flags;
+    state->web_access     = root.web_access;
     state->max_subagents  = root.max_subagents;
     state->can_delegate   = false;
     std::vector<Tool> tools = default_tools(lua_host(state.get()),

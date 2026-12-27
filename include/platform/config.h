@@ -120,6 +120,11 @@ struct SubagentModelConfig {
 struct AllowConfig {
     std::vector<std::filesystem::path> directories;
     std::vector<ShellCommandGrant> commands;
+    std::vector<std::string> domains;
+};
+
+struct DenyConfig {
+    std::vector<std::string> domains;
 };
 
 struct Preferences {
@@ -144,9 +149,12 @@ inline std::chrono::days trim_age_days(Preferences::TrimFrequency frequency)
 }
 
 struct CapabilitiesConfig {
-    bool web      = true;
-    int subagents = MAX_SUBAGENT_TASKS;
+    WebAccessMode web = WebAccessMode::RELAXED;
+    int subagents     = MAX_SUBAGENT_TASKS;
 };
+
+bool parse_web_access_mode(std::string_view text, WebAccessMode& out);
+const char* web_access_mode_str(WebAccessMode mode);
 
 struct Config {
     Preferences preferences;
@@ -159,6 +167,7 @@ struct Config {
     std::map<std::string, std::map<std::string, SkillPolicy>> project_skills;
     std::map<std::string, McpServerConfig> mcp_servers;
     AllowConfig allow;
+    DenyConfig deny;
     std::vector<std::string> instructions;
 };
 

@@ -1,6 +1,7 @@
 #include "app/flows.h"
 
 #include "app/slash_commands.h"
+#include "common/url.h"
 #include "common/util.h"
 #include "conversation/persistence.h"
 #include "conversation/transcript.h"
@@ -617,6 +618,41 @@ bool allow_add_command(
     return true;
 }
 
+bool allow_add_domain(
+    ApplicationState& state, const std::string& domain, std::string& error)
+{
+    const std::string trimmed(trim(domain));
+    if (trimmed.empty()) {
+        error = "Enter a domain or host:port to allow.";
+        return false;
+    }
+    std::string normalized;
+    if (!domain_pattern_valid(trimmed, normalized)) {
+        error = "Invalid domain pattern: " + trimmed;
+        return false;
+    }
+    const WebGrant grant { normalized, WebGrant::Access::READ_WRITE };
+    for (const PermissionGrant& stored : allow_grants_view(state)) {
+        if (grant_covers(stored, grant)) {
+            error = "Already covered by an existing grant.";
+            return false;
+        }
+    }
+    if (state.config->update([&normalized](Config& cfg) {
+            if (std::ranges::contains(cfg.allow.domains, normalized)) {
+                return false;
+            }
+            cfg.allow.domains.push_back(normalized);
+            return true;
+        })
+        != ConfigUpdateResult::UPDATED) {
+        error = "Could not save the configuration.";
+        return false;
+    }
+    state.permissions->install({ grant });
+    return true;
+}
+
 template <typename T>
 bool allow_remove(
     ApplicationState& state, T AllowConfig::* member, std::size_t index)
@@ -644,6 +680,11 @@ bool allow_remove_directory(ApplicationState& state, std::size_t index)
 bool allow_remove_command(ApplicationState& state, std::size_t index)
 {
     return allow_remove(state, &AllowConfig::commands, index);
+}
+
+bool allow_remove_domain(ApplicationState& state, std::size_t index)
+{
+    return allow_remove(state, &AllowConfig::domains, index);
 }
 
 bool save_preferences(
@@ -711,9 +752,13 @@ void on_turn_finished(ApplicationState& state, std::string error)
 PermissionContext permission_context_for(
     ApplicationState& state, Session::Mode mode)
 {
+    std::vector<std::string> denied_domains;
+    if (state.config) {
+        denied_domains = state.config->snapshot()->deny.domains;
+    }
     return make_permission_context(*state.environment, *state.permissions, mode,
         state.session->loaded_skill_directories(), state.mcp.get(),
-        state.max_subagents);
+        state.max_subagents, state.web_access, std::move(denied_domains));
 }
 
 PermissionEvaluation evaluate_permission(

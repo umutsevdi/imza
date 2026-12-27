@@ -43,9 +43,15 @@
       "additionalProperties": false,
       "properties": {
         "web": {
-          "type": "boolean",
-          "default": true,
-          "description": "Web access for the agent (web.fetch / web.search / the web Lua module). False disables it for the run; bindings fail closed."
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": ["no_protection", "relaxed", "strict", "off"]
+            },
+            { "type": "boolean" }
+          ],
+          "default": "relaxed",
+          "description": "Web access protection level for the agent: `no_protection`, `relaxed` (default), `strict`, or `off`. Legacy booleans are accepted (`true` -> `relaxed`, `false` -> `off`)."
         },
         "subagents": {
           "type": "integer",
@@ -124,6 +130,25 @@
             [{ "program": "rg" }],
             [{ "program": "git", "subcommand": "status" }]
           ]
+        },
+        "domains": {
+          "type": "array",
+          "description": "Web domains or host:port origins the agent may reach without asking (`example.com`, `*.docs.rs`, `localhost:3000`, or `*`).",
+          "items": { "type": "string", "minLength": 1 },
+          "examples": [["docs.rs", "*.github.com", "localhost:3000"]]
+        }
+      }
+    },
+    "deny": {
+      "type": "object",
+      "description": "Explicit denials that always win over allow rules and the web access mode.",
+      "additionalProperties": false,
+      "properties": {
+        "domains": {
+          "type": "array",
+          "description": "Web domains or host:port origins the agent is never allowed to contact (`example.com`, `*.corp.internal`, `localhost:5432`, or `*`).",
+          "items": { "type": "string", "minLength": 1 },
+          "examples": [["*.corp.internal"]]
         }
       }
     },

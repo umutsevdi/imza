@@ -16,6 +16,7 @@
 #include "common/subsystem.h"
 #include "common/types.h"
 #include "platform/config.h"
+#include "platform/file_lock.h"
 #include "workspace/git.h"
 #include "workspace/skills.h"
 
@@ -29,6 +30,7 @@ struct SystemEnvironment {
     std::string today;
     std::unordered_map<std::string, Skill> global_skills;
     std::filesystem::path temporary_directory;
+    std::filesystem::path artifacts_directory;
     bool has_git { false };
     std::string clipboard_tool;
 };
@@ -64,6 +66,8 @@ std::filesystem::path global_skills_directory();
 void detect_package_managers(std::vector<std::string>& package_managers);
 std::filesystem::path prepare_imza_temporary_directory(
     const std::filesystem::path& base);
+std::filesystem::path prepare_imza_artifacts_directory(
+    const std::filesystem::path& temp_root, std::optional<FileLock>& lock_out);
 // `instructions` are extra files to load alongside the agent file: paths
 // are project-root-relative unless absolute, and missing files are
 // skipped rather than failing the scan.
@@ -190,6 +194,7 @@ private:
     WorkerPool _git_actions;
     std::jthread _system_worker;
     std::jthread _update_worker;
+    std::optional<FileLock> _artifacts_lock;
 };
 
 } // namespace imza
