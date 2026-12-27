@@ -18,9 +18,9 @@ namespace imza {
 // domain.
 
 struct ReadFileRequest {
-    std::filesystem::path target;
+    std::filesystem::path target = { };
     std::size_t first_line = 1;
-    std::optional<std::size_t> last_line;
+    std::optional<std::size_t> last_line = std::nullopt;
 
     bool operator==(const ReadFileRequest&) const = default;
 };
@@ -96,15 +96,15 @@ using FilesystemRequest = std::variant<ReadFileRequest, ListDirectoryRequest,
     MakeDirectoryRequest, RemoveRequest, CopyFileRequest>;
 
 struct ShellRequest {
-    std::string command;
+    std::string command = { };
     std::chrono::seconds timeout { 10 };
-    std::filesystem::path workspace;
+    std::filesystem::path workspace = { };
     // Merged over the inherited environment for the child process; rides
     // the request so execution uses the authorized parameters.
-    std::map<std::string, std::string> env;
+    std::map<std::string, std::string> env = { };
     // Written to the child's stdin before it is closed. Rides the request
     // so the approval shows what drives the command, not only its name.
-    std::string stdin;
+    std::string stdin = { };
 
     bool operator==(const ShellRequest&) const = default;
 };
@@ -112,8 +112,8 @@ struct ShellRequest {
 // A shell command the config allowlist grants outright; the evaluator
 // matches executed commands against granted program/subcommand pairs.
 struct ShellCommandGrant {
-    std::string program;
-    std::optional<std::string> subcommand;
+    std::string program = { };
+    std::optional<std::string> subcommand = std::nullopt;
 
     bool operator==(const ShellCommandGrant&) const = default;
 };

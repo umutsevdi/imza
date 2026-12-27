@@ -43,12 +43,12 @@ struct SlashCommand {
     // Other harnesses' names for this action, without the leading slash.
     // Aliases never shadow a canonical name; `find_command` resolves the
     // canonical name first.
-    std::span<const std::string_view> aliases;
+    std::span<const std::string_view> aliases = { };
     // Closed argument vocabulary, offered by the autocomplete popup after
     // the command and a space; empty when the argument is free-form.
     std::span<const std::string_view> argument_choices { };
     // The Settings tab this command opens; nullopt for every other command.
-    std::optional<SettingsTabId> settings_tab;
+    std::optional<SettingsTabId> settings_tab = std::nullopt;
 };
 
 // One autocomplete hit: the command to run and the alias that matched it,

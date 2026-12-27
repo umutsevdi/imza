@@ -14,7 +14,7 @@
 #include "test_state.h"
 #include "tools/tool.h"
 #include "turn/delegation.h"
-#include "ui/ui.h"
+#include "frontends/tui/ui.h"
 
 #include <algorithm>
 #include <chrono>

@@ -17,7 +17,7 @@
 #include "test_fs.h"
 #include "test_helpers.h"
 #include "test_state.h"
-#include "ui/ui.h"
+#include "frontends/tui/ui.h"
 
 namespace fs = std::filesystem;
 

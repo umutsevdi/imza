@@ -159,13 +159,13 @@ struct McpSignInHooks {
 
 struct McpSignInOutcome {
     Status status = Status::OK;
-    std::string detail;
-    McpAuthorizationServerMetadata as;
-    McpOauthClient client;
-    McpOauthTokens tokens;
+    std::string detail = { };
+    McpAuthorizationServerMetadata as = { };
+    McpOauthClient client = { };
+    McpOauthTokens tokens = { };
     // Set once the browser phase starts; kept on later failures so the
     // caller can offer the URL for manual opening.
-    std::string authorize_url;
+    std::string authorize_url = { };
 };
 
 // Drives the full browser sign-in for one MCP server URL: unauthenticated

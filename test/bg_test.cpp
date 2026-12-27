@@ -238,7 +238,7 @@ TEST_CASE("imza.bg.shell returns the pid and a log that fills as it runs")
                         std::chrono::seconds timeout, const std::string& ws,
                         const std::string& log,
                         const std::map<std::string, std::string>& env,
-                        const std::string& owner) {
+                        const std::string&) {
         const auto handle = manager.start(command, timeout, ws, log, env);
         return handle ? imza::LuaHost::BgHandle { handle->pid, handle->log }
                       : imza::LuaHost::BgHandle { };
@@ -290,7 +290,7 @@ TEST_CASE("imza.bg.wait with a timeout leaves the process running")
                         std::chrono::seconds timeout, const std::string& ws,
                         const std::string& log,
                         const std::map<std::string, std::string>& env,
-                        const std::string& owner) {
+                        const std::string&) {
         const auto handle = manager.start(command, timeout, ws, log, env);
         return handle ? imza::LuaHost::BgHandle { handle->pid, handle->log }
                       : imza::LuaHost::BgHandle { };
@@ -374,7 +374,7 @@ TEST_CASE("imza.bg.wait credits the blocked time back to the budget")
                         std::chrono::seconds timeout, const std::string& ws,
                         const std::string& log,
                         const std::map<std::string, std::string>& env,
-                        const std::string& owner) {
+                        const std::string&) {
         const auto handle = manager.start(command, timeout, ws, log, env);
         return handle ? imza::LuaHost::BgHandle { handle->pid, handle->log }
                       : imza::LuaHost::BgHandle { };

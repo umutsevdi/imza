@@ -33,16 +33,16 @@ struct ModalAnswer {
 };
 
 struct ViewerModal {
-    std::string title;
-    std::string content;
-    std::string lang;
+    std::string title = { };
+    std::string content = { };
+    std::string lang = { };
     std::size_t start_line = 1;
     bool line_numbers      = true;
-    std::string metadata;
+    std::string metadata = { };
     // When set, renders the side-by-side diff view instead of the text.
-    std::optional<DiffView> diff;
+    std::optional<DiffView> diff = std::nullopt;
     // Slug for the exported filename; falls back to the title when empty.
-    std::string save_name;
+    std::string save_name = { };
 };
 
 struct SessionsModal { };

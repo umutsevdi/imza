@@ -6,7 +6,8 @@
 #include <thread>
 #include <utility>
 
-#include "acp/stdio_server.h"
+#include "frontends/acp/stdio_server.h"
+#include "frontends/headless/one_shot.h"
 #include "app/application_state.h"
 #include "app/flows.h"
 #include "permissions/permission_store.h"
@@ -15,7 +16,7 @@
 #include "platform/credential_subsystem.h"
 #include "mcp/mcp_subsystem.h"
 #include "workspace/skills.h"
-#include "ui/ui.h"
+#include "frontends/tui/ui.h"
 
 int main(int argc, char** argv)
 {

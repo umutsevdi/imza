@@ -14,7 +14,7 @@
 #include "test_helpers.h"
 #include "test_platform.h"
 #include "test_state.h"
-#include "ui/ui.h"
+#include "frontends/tui/ui.h"
 #include "workspace/environment.h"
 #include "workspace/git.h"
 

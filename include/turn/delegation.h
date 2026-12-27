@@ -59,8 +59,8 @@ struct SubagentOptions {
     // whose instructions are self-contained.
     bool bare_system = false;
     std::chrono::seconds timeout { 0 };
-    std::optional<std::uint64_t> max_output_tokens;
-    std::shared_ptr<Session> transcript;
+    std::optional<std::uint64_t> max_output_tokens = std::nullopt;
+    std::shared_ptr<Session> transcript = { };
 };
 
 class Delegation final : public Subsystem {

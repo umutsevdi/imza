@@ -87,19 +87,19 @@ struct McpOauthCredentials {
 };
 
 struct McpServerConfig {
-    std::string id;
-    std::string label;
-    std::string description;
+    std::string id = { };
+    std::string label = { };
+    std::string description = { };
     std::string type = "http";
-    std::string catalog_id;
-    std::string url;
-    std::map<std::string, std::string> headers;
-    std::string bearer_token;
-    McpOauthCredentials oauth;
-    std::string command;
-    std::vector<std::string> args;
-    std::map<std::string, std::string> env;
-    std::string working_directory;
+    std::string catalog_id = { };
+    std::string url = { };
+    std::map<std::string, std::string> headers = { };
+    std::string bearer_token = { };
+    McpOauthCredentials oauth = { };
+    std::string command = { };
+    std::vector<std::string> args = { };
+    std::map<std::string, std::string> env = { };
+    std::string working_directory = { };
     bool enabled      = true;
     bool autoload     = false;
     long timeout_secs = 0;

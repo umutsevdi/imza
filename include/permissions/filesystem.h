@@ -21,19 +21,19 @@ struct SystemEnvironment;
 struct WorkspaceEnvironment;
 
 struct PermissionContext {
-    std::shared_ptr<const SystemEnvironment> system;
-    std::shared_ptr<const WorkspaceEnvironment> workspace;
-    PermissionStore::Snapshot grants;
+    std::shared_ptr<const SystemEnvironment> system = { };
+    std::shared_ptr<const WorkspaceEnvironment> workspace = { };
+    PermissionStore::Snapshot grants = { };
     SessionMode mode = SessionMode::PLAN;
     // Loaded skills' directories: reading under one is implied by the
     // skill's approval; writing there is not.
-    std::vector<std::filesystem::path> skill_directories;
+    std::vector<std::filesystem::path> skill_directories = { };
     // MCP inventory for the load_mcp gate; null when the run has no MCP.
     const McpSubsystem* mcp = nullptr;
     // Model-facing subagent tool task ceiling; 0 disables delegation.
     int max_subagents = MAX_SUBAGENT_TASKS;
     WebAccessMode web_access = WebAccessMode::RELAXED;
-    std::vector<std::string> denied_domains;
+    std::vector<std::string> denied_domains = { };
 };
 
 struct PermissionDecision {

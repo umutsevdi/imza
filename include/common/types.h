@@ -13,11 +13,11 @@ namespace imza {
 struct Attachment {
     enum class Type { TEXT, IMAGE, PDF };
 
-    std::string path;
-    std::string content;
+    std::string path = { };
+    std::string content = { };
     Type type = Type::TEXT;
-    std::string media_type;
-    std::string encoded;
+    std::string media_type = { };
+    std::string encoded = { };
 
     std::string encoded_or_compute() const;
     const char* type_name() const;
@@ -76,18 +76,18 @@ struct UsageSummary {
 inline constexpr std::string_view ACP_UNNAMED_CLIENT = "acp";
 
 struct SavedSession {
-    std::filesystem::path path;
-    std::string title;
-    std::string saved_at;
-    UsageSummary usage;
+    std::filesystem::path path = { };
+    std::string title = { };
+    std::string saved_at = { };
+    UsageSummary usage = { };
     // The interface that created the session, and the only tag separating
     // them: empty for the terminal, otherwise the ACP client's
     // clientInfo.name (or ACP_UNNAMED_CLIENT when it sent none). Scopes ACP
     // listings, lookups, and deletes.
-    std::string client;
+    std::string client = { };
     // The session's working directory, so ACP listings report and filter cwd
     // without opening the session file.
-    std::optional<std::filesystem::path> workspace;
+    std::optional<std::filesystem::path> workspace = std::nullopt;
 
     bool operator==(const SavedSession&) const = default;
 };
@@ -152,10 +152,10 @@ inline constexpr std::string_view OPENAI_SUBSCRIPTION_ID
 // id that pairs it with its result. Neutral value type shared by transport,
 // tools, and the transcript.
 struct ToolCallRequest {
-    std::string name;
-    std::string args;
-    std::string description;
-    std::string id;
+    std::string name = { };
+    std::string args = { };
+    std::string description = { };
+    std::string id = { };
 };
 
 // A tool call as carried in a provider message.
@@ -196,14 +196,14 @@ struct SkillPolicyChanges {
 };
 
 struct ConnectResult {
-    std::string id;
-    std::string endpoint;
-    std::string api_key;
-    std::string label;
+    std::string id = { };
+    std::string endpoint = { };
+    std::string api_key = { };
+    std::string label = { };
     bool persist = true;
-    std::string refresh_token;
+    std::string refresh_token = { };
     std::int64_t expires_at = 0;
-    std::string account_id;
+    std::string account_id = { };
 };
 
 struct ModelChoice {

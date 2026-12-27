@@ -23,16 +23,16 @@ enum class McpServerState { OFFLINE, CONNECTING, CONNECTED, FAILED, INACTIVE };
 enum class McpSignInStatus { NONE, RUNNING, FAILED };
 
 struct McpServerSnapshot {
-    std::string id;
-    std::string label;
-    std::string description;
-    std::string detail;
+    std::string id = { };
+    std::string label = { };
+    std::string description = { };
+    std::string detail = { };
     McpServerState state    = McpServerState::OFFLINE;
     std::size_t tool_count  = 0;
     bool autoload           = false;
     bool oauth              = false;
     McpSignInStatus sign_in = McpSignInStatus::NONE;
-    std::string sign_in_detail;
+    std::string sign_in_detail = { };
 };
 
 struct McpSubsystemHooks {

@@ -1,5 +1,6 @@
 #include "app/application_state.h"
 #include "app/flows.h"
+#include "frontends/headless/one_shot.h"
 #include "conversation/persistence.h"
 #include "common/json.h"
 #include "platform/config.h"

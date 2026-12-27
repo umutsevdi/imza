@@ -19,12 +19,12 @@ struct ThinkingBlock {
 
 struct Message {
     enum class Type { SYSTEM, USER, ASSISTANT, TOOL };
-    Type type;
-    std::string content;
-    std::vector<ToolCallEntry> tool_calls;
-    std::string tool_call_id;
-    std::vector<ThinkingBlock> thinking;
-    std::vector<Attachment> media;
+    Type type = Type::USER;
+    std::string content = { };
+    std::vector<ToolCallEntry> tool_calls = { };
+    std::string tool_call_id = { };
+    std::vector<ThinkingBlock> thinking = { };
+    std::vector<Attachment> media = { };
 };
 
 struct Usage {
@@ -49,14 +49,14 @@ struct UsageEntry {
 };
 
 struct ChatRequest {
-    std::string model;
-    std::vector<Message> messages;
-    std::vector<ToolSpec> tools;
+    std::string model = { };
+    std::vector<Message> messages = { };
+    std::vector<ToolSpec> tools = { };
     double temperature = 0.7;
-    std::optional<std::string> reasoning_effort;
-    std::optional<std::uint64_t> thinking_budget;
-    std::optional<std::uint64_t> max_output_tokens;
-    std::function<bool()> interrupted;
+    std::optional<std::string> reasoning_effort = std::nullopt;
+    std::optional<std::uint64_t> thinking_budget = std::nullopt;
+    std::optional<std::uint64_t> max_output_tokens = std::nullopt;
+    std::function<bool()> interrupted = { };
 };
 
 const char* role_str(Message::Type type);

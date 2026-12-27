@@ -15,6 +15,7 @@
 #include <variant>
 #include <vector>
 
+#include "common/cow.h"
 #include "common/imza_signal.h"
 #include "common/json.h"
 #include "common/modal.h"
@@ -25,7 +26,7 @@
 #include "network/chat.h"
 #include "network/network.h"
 #include "providers/pricing.h"
-#include "common/modal_queue.h"
+#include "conversation/modal_queue.h"
 #include "workspace/attachments.h"
 #include "workspace/skills.h"
 
@@ -43,19 +44,19 @@ inline std::string fold_compaction_summary(
 }
 
 struct UserTurn {
-    std::string text;
-    std::vector<Attachment> attachments;
+    std::string text = { };
+    std::vector<Attachment> attachments = { };
 };
 
 struct AssistantTurn {
-    std::string markdown;
-    std::string reasoning;
-    std::string reasoning_signature;
-    std::optional<std::chrono::milliseconds> reasoning_ms;
-    std::string model;
-    std::string reasoning_effort;
+    std::string markdown = { };
+    std::string reasoning = { };
+    std::string reasoning_signature = { };
+    std::optional<std::chrono::milliseconds> reasoning_ms = std::nullopt;
+    std::string model = { };
+    std::string reasoning_effort = { };
     std::chrono::system_clock::time_point finished_at { };
-    std::vector<UsageEntry> usage;
+    std::vector<UsageEntry> usage = { };
 };
 
 struct SubagentChat {
@@ -67,23 +68,23 @@ struct ToolCall {
     enum class Phase { PLANNING, EXECUTING };
     struct Result {
         enum class Kind { OUTPUT, ERROR, REJECT, CANCEL };
-        Kind kind;
-        std::string text;
-        std::optional<JsonValue> return_value;
-        std::vector<DiffView> diffs;
-        std::vector<FileChange> changes;
-        std::vector<CanvasView> canvases;
-        std::vector<Attachment> media;
-        std::optional<ShellStatus> shell_status;
-        std::vector<LuaBindingCall> dispatch_log;
+        Kind kind = Kind::OUTPUT;
+        std::string text = { };
+        std::optional<JsonValue> return_value = std::nullopt;
+        std::vector<DiffView> diffs = { };
+        std::vector<FileChange> changes = { };
+        std::vector<CanvasView> canvases = { };
+        std::vector<Attachment> media = { };
+        std::optional<ShellStatus> shell_status = std::nullopt;
+        std::vector<LuaBindingCall> dispatch_log = { };
     };
     std::size_t id = 0;
-    std::string call_id;
-    std::string name;
-    std::string args;
-    std::vector<std::size_t> subagent_ids;
-    std::vector<SubagentChat> subagent_chats;
-    std::optional<Result> result;
+    std::string call_id = { };
+    std::string name = { };
+    std::string args = { };
+    std::vector<std::size_t> subagent_ids = { };
+    std::vector<SubagentChat> subagent_chats = { };
+    std::optional<Result> result = std::nullopt;
     Phase phase = Phase::EXECUTING;
 };
 
@@ -364,17 +365,10 @@ private:
         const StreamEvent& usage_event, const ModelPricing& pricing);
     void _apply_locked(const StreamEvent& ev, const ModelPricing& pricing);
     void _notify_title_change();
-    template <typename T> static void _ensure_unique(std::shared_ptr<T>& ptr)
-    {
-        if (ptr.use_count() > 1) {
-            ptr = std::make_shared<T>(*ptr);
-        }
-    }
 
     mutable std::mutex _mutex;
 
-    std::shared_ptr<std::vector<ConversationItem>> _items
-        = std::make_shared<std::vector<ConversationItem>>();
+    CowPtr<std::vector<ConversationItem>> _items;
     ModalPayload _modal = std::monostate { };
     std::shared_ptr<const ModalPayload> _modal_handle
         = std::make_shared<const ModalPayload>();
@@ -389,15 +383,13 @@ private:
     std::string _title;
     bool _title_generation_claimed = false;
 
-    std::shared_ptr<TodoList> _todo = std::make_shared<TodoList>();
-    std::shared_ptr<std::vector<SessionDoc>> _documents
-        = std::make_shared<std::vector<SessionDoc>>();
+    CowPtr<TodoList> _todo;
+    CowPtr<std::vector<SessionDoc>> _documents;
     // Guard against editing a plan revision the model has not read yet.
     std::size_t _plan_version           = 0;
     std::size_t _plan_seen_version      = 0;
     std::size_t _plan_submitted_version = 0;
-    std::shared_ptr<std::vector<QueuedMessage>> _queued
-        = std::make_shared<std::vector<QueuedMessage>>();
+    CowPtr<std::vector<QueuedMessage>> _queued;
     std::set<std::string> _loaded_skills;
     std::map<std::string, std::string> _skill_contents;
     std::optional<PendingSkillTurn> _pending_skill_turn;

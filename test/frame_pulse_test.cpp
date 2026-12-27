@@ -1,4 +1,4 @@
-#include "ui/frame_pulse.h"
+#include "frontends/tui/frame_pulse.h"
 
 #include <atomic>
 #include <chrono>

@@ -14,7 +14,7 @@
 #include <vector>
 
 #include "common/imza_signal.h"
-#include "common/observable.h"
+#include "common/coalescing_worker.h"
 #include "common/subsystem.h"
 #include "common/types.h"
 #include "workspace/git.h"

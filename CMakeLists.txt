@@ -104,15 +104,15 @@ file(GLOB TEST_SOURCES CONFIGURE_DEPENDS "test/*.cpp")
 #   imza_permissions   src/permissions  (on conversation)
 #   imza_tools         src/tools        (on permissions, lua, treesitter)
 #   imza_turn          src/turn         (on tools)
-#   imza_app           src/app          (on turn, CLI11)
-#   imza_acp           src/acp          (on app)
-#   imza_ui            src/ui           (on app, ftxui, cmark, treesitter)
+#   imza_app           src/app                  (on turn, CLI11)
+#   imza_acp           src/frontends/acp        (on app)
+#   imza_headless      src/frontends/headless   (on app)
+#   imza_tui           src/frontends/tui        (on app, ftxui, cmark, treesitter)
 # Support libraries: imza_lua, imza_cmark, imza_tree_sitter_grammars.
 
 # Common value types, queues, and compiled utilities (no curl, no ftxui, no cmark)
 imza_target(imza_common
     src/common/main_thread_queue.cpp
-    src/common/modal_queue.cpp
     src/common/notification_store.cpp
     src/common/sha256.cpp
     src/common/shell_policy.cpp
@@ -235,6 +235,7 @@ target_link_libraries(imza_workspace PUBLIC
 imza_target(imza_conversation
     src/conversation/format.cpp
     src/conversation/input_history.cpp
+    src/conversation/modal_queue.cpp
     src/conversation/persistence.cpp
     src/conversation/session.cpp
     src/conversation/session_store.cpp
@@ -298,12 +299,11 @@ target_link_libraries(imza_turn PUBLIC
     imza_tools
 )
 
-# Application composition, CLI, flows, slash commands, and one-shot runner
+# Application composition, CLI, flows, and slash commands
 imza_target(imza_app
     src/app/application_state.cpp
     src/app/cli.cpp
     src/app/modal_flow.cpp
-    src/app/one_shot.cpp
     src/app/session_flow.cpp
     src/app/settings_flow.cpp
     src/app/slash_commands.cpp
@@ -318,57 +318,67 @@ target_link_libraries(imza_app PUBLIC
     imza_turn
 )
 
+# Frontends (all peer shells on top of imza_app)
+
 # ACP JSON-RPC stdio server and session adapter
 imza_target(imza_acp
-    src/acp/adapter.cpp
-    src/acp/protocol.cpp
-    src/acp/stdio_server.cpp
-    src/acp/updates.cpp
+    src/frontends/acp/adapter.cpp
+    src/frontends/acp/protocol.cpp
+    src/frontends/acp/stdio_server.cpp
+    src/frontends/acp/updates.cpp
 )
 target_link_libraries(imza_acp PUBLIC
     imza_app
 )
 
-# UI: ftxui components + renderers
-imza_target(imza_ui
-    src/ui/annotations.cpp
-    src/ui/app.cpp
-    src/ui/autocomplete.cpp
-    src/ui/diff_view.cpp
-    src/ui/frame_pulse.cpp
-    src/ui/greeting.cpp
-    src/ui/markdown.cpp
-    src/ui/pickers.cpp
-    src/ui/text_layout.cpp
-    src/ui/widgets.cpp
-    src/ui/modals/commit.cpp
-    src/ui/modals/migrate.cpp
-    src/ui/modals/model_picker.cpp
-    src/ui/modals/sessions.cpp
-    src/ui/modals/settings/connections_tab.cpp
-    src/ui/modals/settings/mcp_tab.cpp
-    src/ui/modals/settings/permissions_tab.cpp
-    src/ui/modals/settings/preferences_tab.cpp
-    src/ui/modals/settings/row_list.cpp
-    src/ui/modals/settings/settings_modal.cpp
-    src/ui/modals/settings/skills_tab.cpp
-    src/ui/modals/settings/subagents_tab.cpp
-    src/ui/modals/signin.cpp
-    src/ui/modals/tools.cpp
-    src/ui/modals/usage.cpp
-    src/ui/one_shot_output.cpp
-    src/ui/review_syntax.cpp
-    src/ui/scroll.cpp
-    src/ui/side_panel.cpp
-    src/ui/sidechat.cpp
-    src/ui/status_line.cpp
-    src/ui/syntax.cpp
-    src/ui/chat.cpp
-    src/ui/plan_doc.cpp
-    src/ui/tab_plan.cpp
-    src/ui/tab_review.cpp
+# Headless one-shot CLI runner (--ask / --exec)
+imza_target(imza_headless
+    src/frontends/headless/one_shot.cpp
 )
-target_link_libraries(imza_ui PUBLIC
+target_link_libraries(imza_headless PUBLIC
+    imza_app
+)
+
+# Interactive TUI: ftxui components + renderers
+imza_target(imza_tui
+    src/frontends/tui/annotations.cpp
+    src/frontends/tui/app.cpp
+    src/frontends/tui/autocomplete.cpp
+    src/frontends/tui/diff_view.cpp
+    src/frontends/tui/frame_pulse.cpp
+    src/frontends/tui/greeting.cpp
+    src/frontends/tui/markdown.cpp
+    src/frontends/tui/pickers.cpp
+    src/frontends/tui/text_layout.cpp
+    src/frontends/tui/widgets.cpp
+    src/frontends/tui/modals/commit.cpp
+    src/frontends/tui/modals/migrate.cpp
+    src/frontends/tui/modals/model_picker.cpp
+    src/frontends/tui/modals/sessions.cpp
+    src/frontends/tui/modals/settings/connections_tab.cpp
+    src/frontends/tui/modals/settings/mcp_tab.cpp
+    src/frontends/tui/modals/settings/permissions_tab.cpp
+    src/frontends/tui/modals/settings/preferences_tab.cpp
+    src/frontends/tui/modals/settings/row_list.cpp
+    src/frontends/tui/modals/settings/settings_modal.cpp
+    src/frontends/tui/modals/settings/skills_tab.cpp
+    src/frontends/tui/modals/settings/subagents_tab.cpp
+    src/frontends/tui/modals/signin.cpp
+    src/frontends/tui/modals/tools.cpp
+    src/frontends/tui/modals/usage.cpp
+    src/frontends/tui/one_shot_output.cpp
+    src/frontends/tui/review_syntax.cpp
+    src/frontends/tui/scroll.cpp
+    src/frontends/tui/side_panel.cpp
+    src/frontends/tui/sidechat.cpp
+    src/frontends/tui/status_line.cpp
+    src/frontends/tui/syntax.cpp
+    src/frontends/tui/chat.cpp
+    src/frontends/tui/plan_doc.cpp
+    src/frontends/tui/tab_plan.cpp
+    src/frontends/tui/tab_review.cpp
+)
+target_link_libraries(imza_tui PUBLIC
     imza_app
     ftxui::ftxui
     imza_cmark
@@ -387,7 +397,8 @@ target_include_directories(imza PRIVATE
 )
 target_link_libraries(imza PRIVATE
     imza_acp
-    imza_ui
+    imza_headless
+    imza_tui
 )
 # Do not add -static-libgcc alongside this: GCC 12+ pulls _dl_find_object
 # (GLIBC_2.35) in through the static unwinder, which raises the glibc floor
@@ -406,7 +417,8 @@ if (IMZA_BUILD_TESTS)
     )
     target_link_libraries(imza_tests PRIVATE
         imza_acp
-        imza_ui
+        imza_headless
+        imza_tui
         imza_cmark
         doctest::doctest
     )

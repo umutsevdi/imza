@@ -1,57 +1,16 @@
 #include "platform/subprocess.h"
 
+#ifndef _WIN32
 #include <algorithm>
 #include <cerrno>
-
-#ifdef _WIN32
-#include "platform/utf8_convert.h"
-#include <windows.h>
-#else
 #include <fcntl.h>
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 extern char** environ;
-#endif
 
 namespace imza {
-
-#ifdef _WIN32
-
-std::vector<wchar_t> build_windows_env_block(
-    const std::map<std::string, std::string>& overrides)
-{
-    if (overrides.empty()) {
-        return { };
-    }
-    std::map<std::wstring, std::wstring> merged;
-    if (LPWCH block = GetEnvironmentStringsW()) {
-        for (const wchar_t* entry = block; *entry != L'\0';) {
-            const std::wstring line(entry);
-            entry += line.size() + 1;
-            const std::size_t eq = line.find(L'=');
-            if (eq != std::wstring::npos && eq > 0) {
-                merged.emplace(line.substr(0, eq), line.substr(eq + 1));
-            }
-        }
-        FreeEnvironmentStringsW(block);
-    }
-    for (const auto& [name, value] : overrides) {
-        merged[to_wide(name)] = to_wide(value);
-    }
-    std::vector<wchar_t> out;
-    for (const auto& [name, value] : merged) {
-        out.insert(out.end(), name.begin(), name.end());
-        out.push_back(L'=');
-        out.insert(out.end(), value.begin(), value.end());
-        out.push_back(L'\0');
-    }
-    out.push_back(L'\0');
-    return out;
-}
-
-#else
 
 namespace {
 
@@ -147,6 +106,6 @@ void redirect_stdio_to_devnull() noexcept
     }
 }
 
-#endif
-
 } // namespace imza
+
+#endif

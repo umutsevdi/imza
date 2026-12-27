@@ -1,7 +1,6 @@
 #include "network/web.h"
 
 #include "common/util.h"
-#include "network/network.h"
 
 #include <algorithm>
 #include <array>
@@ -9,14 +8,11 @@
 #include <cstdlib>
 #include <map>
 #include <string_view>
-#include <vector>
 
 namespace imza {
 
 namespace {
 
-    constexpr long FETCH_TIMEOUT_SECS    = 30;
-    constexpr std::size_t MAX_BODY_BYTES = 5 * 1024 * 1024;
     // Longest `&#x10FFFF;`-style reference treated as an entity.
     constexpr std::size_t MAX_ENTITY_SPAN = 10;
 
@@ -155,49 +151,6 @@ namespace {
     }
 
 } // namespace
-
-Status fetch_url(
-    const std::string& raw_url, FetchedPage& page, std::string& detail)
-{
-    detail.clear();
-    std::string url;
-    const Status normalized = normalize_web_url(raw_url, url);
-    if (normalized != Status::OK) {
-        detail = "only http(s) URLs are allowed";
-        return normalized;
-    }
-
-    const std::vector<std::string> headers = {
-        user_agent(),
-        "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,"
-        "*/*;q=0.8",
-        "Accept-Language: en-US,en;q=0.9",
-    };
-
-    long code      = 0;
-    bool truncated = false;
-    std::string body;
-    const HttpGetOptions opts { MAX_BODY_BYTES, &truncated };
-    if (http_get(url, headers, FETCH_TIMEOUT_SECS, body, &code, opts)
-        != Status::OK) {
-        detail = "request failed";
-        return Status::NETWORK_ERROR;
-    }
-    if (truncated) {
-        detail = "response too large (limit 5 MB)";
-        return Status::API_ERROR;
-    }
-    if (!http_ok(code)) {
-        page.http_code = code;
-        detail         = "HTTP " + std::to_string(code);
-        return Status::API_ERROR;
-    }
-
-    page.url       = std::move(url);
-    page.body      = std::move(body);
-    page.http_code = code;
-    return Status::OK;
-}
 
 std::string html_to_text(const std::string& html)
 {

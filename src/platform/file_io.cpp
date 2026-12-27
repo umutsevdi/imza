@@ -1,8 +1,5 @@
 #include "platform/file_io.h"
 
-#include "common/util.h"
-
-#include <array>
 #include <fstream>
 #include <sstream>
 #include <system_error>
@@ -12,19 +9,6 @@ namespace imza {
 bool is_binary_content(std::string_view content)
 {
     return content.find('\0') != std::string_view::npos;
-}
-
-bool probe_binary_file(
-    const std::filesystem::path& path, std::size_t probe_bytes)
-{
-    std::ifstream file(path, std::ios::binary);
-    if (!file) {
-        return false;
-    }
-    std::string sample(probe_bytes, '\0');
-    file.read(sample.data(), static_cast<std::streamsize>(probe_bytes));
-    const auto read = static_cast<std::size_t>(file.gcount());
-    return is_binary_content(std::string_view(sample.data(), read));
 }
 
 bool read_file_bytes(const std::filesystem::path& path, std::size_t max_bytes,
@@ -92,28 +76,6 @@ bool write_file_bytes(const std::filesystem::path& path,
         return false;
     }
     return true;
-}
-
-std::optional<std::filesystem::path> canonicalize_under(
-    const std::filesystem::path& base, const std::filesystem::path& raw)
-{
-    if (base.empty() || raw.empty()) {
-        return std::nullopt;
-    }
-    std::error_code ec;
-    const std::filesystem::path canonical_base
-        = std::filesystem::weakly_canonical(base, ec);
-    if (ec || canonical_base.empty()) {
-        return std::nullopt;
-    }
-    const std::filesystem::path candidate
-        = raw.is_relative() ? canonical_base / raw : raw;
-    const std::filesystem::path canonical
-        = std::filesystem::weakly_canonical(candidate, ec);
-    if (ec || !path_within(canonical_base, canonical)) {
-        return std::nullopt;
-    }
-    return canonical;
 }
 
 } // namespace imza

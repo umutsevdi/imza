@@ -7,12 +7,7 @@
 
 namespace imza {
 
-#ifdef _WIN32
-// Double-NUL-terminated UTF-16 environment block with `overrides` merged over
-// the inherited process environment. Empty when `overrides` is empty.
-std::vector<wchar_t> build_windows_env_block(
-    const std::map<std::string, std::string>& overrides);
-#else
+#ifndef _WIN32
 // Pre-built POSIX envp array safe to pass into execle/posix_spawnp without
 // post-fork heap allocation.
 struct PreparedPosixEnv {

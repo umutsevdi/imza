@@ -186,7 +186,7 @@ PermissionEvaluation evaluate_tool_request(const ToolCallRequest& original,
             return reject(std::move(request), std::string(LOAD_MCP_ARGS_ERROR));
         }
         return evaluate_load_mcp(std::move(request), arguments.server, context,
-            std::move(grants_of(context)));
+            grants_of(context));
     }
     }
     return reject(

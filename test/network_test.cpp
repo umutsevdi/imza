@@ -932,7 +932,7 @@ TEST_CASE("json boundary drops invalid utf-8 and keeps valid text")
     CHECK(back.name == "table: ");
 
     // Valid multi-byte text survives both directions untouched.
-    JsonTestPayload clean { "caf\xc3\xa9 \xe2\x9c\x93", 1 };
+    JsonTestPayload clean { "caf\xc3\xa9 \xe2\x9c\x93", 1, std::nullopt };
     CHECK(imza::json_dump(clean)
         == "{\"name\":\"caf\xc3\xa9 \xe2\x9c\x93\",\"count\":1}");
 }

@@ -150,25 +150,25 @@ std::vector<SubmissionUsage> submission_usage(
 std::shared_ptr<const std::vector<ConversationItem>> Session::items() const
 {
     std::lock_guard lock(_mutex);
-    return _items;
+    return _items.snapshot();
 }
 
 std::shared_ptr<const TodoList> Session::todo() const
 {
     std::lock_guard lock(_mutex);
-    return _todo;
+    return _todo.snapshot();
 }
 
 std::shared_ptr<const std::vector<QueuedMessage>> Session::queued() const
 {
     std::lock_guard lock(_mutex);
-    return _queued;
+    return _queued.snapshot();
 }
 
 std::shared_ptr<const std::vector<SessionDoc>> Session::documents() const
 {
     std::lock_guard lock(_mutex);
-    return _documents;
+    return _documents.snapshot();
 }
 
 ModalPayload Session::modal() const
@@ -262,17 +262,18 @@ Session::StatusView Session::status_view() const
 bool Session::has_items() const
 {
     std::lock_guard lock(_mutex);
-    return !_items->empty();
+    return !_items.read().empty();
 }
 
 bool Session::has_pending_work() const
 {
     std::lock_guard lock(_mutex);
-    if (_phase != Phase::IDLE || !_queued->empty()) {
+    if (_phase != Phase::IDLE || !_queued.read().empty()) {
         return true;
     }
+    const auto& items = _items.read();
     return std::any_of(
-        _items->begin(), _items->end(), [](const ConversationItem& item) {
+        items.begin(), items.end(), [](const ConversationItem& item) {
             const auto* tool = std::get_if<ToolCall>(&item);
             return tool != nullptr && !tool->result.has_value();
         });
@@ -293,7 +294,8 @@ Signal<>::Subscription Session::subscribe_to_compaction_change(
 std::string Session::plan_doc() const
 {
     std::lock_guard lock(_mutex);
-    for (auto it = _documents->rbegin(); it != _documents->rend(); ++it) {
+    const auto& docs = _documents.read();
+    for (auto it = docs.rbegin(); it != docs.rend(); ++it) {
         if (it->kind == SessionDoc::Kind::PLAN) {
             return it->content;
         }
@@ -304,17 +306,18 @@ std::string Session::plan_doc() const
 bool Session::has_plan() const
 {
     std::lock_guard lock(_mutex);
+    const auto& docs = _documents.read();
     return std::any_of(
-        _documents->rbegin(), _documents->rend(), [](const SessionDoc& doc) {
+        docs.rbegin(), docs.rend(), [](const SessionDoc& doc) {
             return doc.kind == SessionDoc::Kind::PLAN;
         });
 }
 
 SessionSnapshot Session::_build_snapshot() const
 {
-    return { _title, _items, _todo, _documents, _compacted_summary,
-        _compacted_item_count, _mode == Mode::PLAN, _persistence, _totals,
-        _last, _total_cost, _usage_log, _client };
+    return { _title, _items.snapshot(), _todo.snapshot(), _documents.snapshot(),
+        _compacted_summary, _compacted_item_count, _mode == Mode::PLAN,
+        _persistence, _totals, _last, _total_cost, _usage_log, _client };
 }
 
 SessionSnapshot Session::snapshot() const
@@ -326,7 +329,7 @@ SessionSnapshot Session::snapshot() const
 std::optional<SessionSnapshot> Session::snapshot_for_save() const
 {
     std::lock_guard lock(_mutex);
-    if (_items->empty() || !_dirty) {
+    if (_items.read().empty() || !_dirty) {
         return std::nullopt;
     }
     return _build_snapshot();
@@ -339,12 +342,10 @@ void Session::restore(SessionSnapshot snapshot)
         std::lock_guard lock(_mutex);
         previous_mode = _mode;
         _title        = std::move(snapshot.title);
-        _items        = std::const_pointer_cast<std::vector<ConversationItem>>(
-            std::move(snapshot.items));
-        _todo = std::const_pointer_cast<TodoList>(std::move(snapshot.todo));
-        _documents = std::const_pointer_cast<std::vector<SessionDoc>>(
-            std::move(snapshot.documents));
-        _plan_version           = _documents->size();
+        _items.assign(std::move(snapshot.items));
+        _todo.assign(std::move(snapshot.todo));
+        _documents.assign(std::move(snapshot.documents));
+        _plan_version           = _documents.read().size();
         _plan_seen_version      = _plan_version;
         _plan_submitted_version = 0;
         _compacted_summary      = std::move(snapshot.compacted_summary);
@@ -364,7 +365,7 @@ void Session::restore(SessionSnapshot snapshot)
         _mode         = snapshot.plan_mode ? Mode::PLAN : Mode::BUILD;
         _modal        = std::monostate { };
         _modal_handle = std::make_shared<const ModalPayload>(_modal);
-        _queued       = std::make_shared<std::vector<QueuedMessage>>();
+        _queued.reset();
         // A restored conversation carries no pending dialogs, loaded
         // skills, or skill-gated submissions; abandoning settles the
         // promises of any modal that never reached the screen.
@@ -390,7 +391,7 @@ void Session::restore(SessionSnapshot snapshot)
         _next_tool_id        = 1;
         _next_compaction_id  = 1;
         _running_compactions = 0;
-        for (const auto& item : *_items) {
+        for (const auto& item : _items.read()) {
             if (const auto* tool = std::get_if<ToolCall>(&item)) {
                 _next_tool_id = std::max(_next_tool_id, tool->id + 1);
             } else if (const auto* event
@@ -478,7 +479,7 @@ std::vector<std::string> Session::attachment_names() const
     std::lock_guard lock(_mutex);
     std::vector<std::string> names;
     std::set<std::string_view> seen;
-    for (const ConversationItem& item : *_items) {
+    for (const ConversationItem& item : _items.read()) {
         const auto* user = std::get_if<UserTurn>(&item);
         if (user == nullptr) {
             continue;
@@ -500,8 +501,9 @@ bool Session::claim_title_generation()
     std::lock_guard lock(_mutex);
     // A notice carries no user request: a /cd before the first turn must
     // not consume the one-shot claim.
+    const auto& items           = _items.read();
     const bool has_conversation = std::any_of(
-        _items->begin(), _items->end(), [](const ConversationItem& item) {
+        items.begin(), items.end(), [](const ConversationItem& item) {
             return !std::holds_alternative<Notice>(item);
         });
     if (_title_generation_claimed || has_conversation) {
@@ -526,10 +528,10 @@ void Session::set_title(std::string title)
 void Session::cancel_queued(std::size_t id)
 {
     std::lock_guard lock(_mutex);
-    _ensure_unique(_queued);
-    for (auto it = _queued->begin(); it != _queued->end(); ++it) {
+    auto& queued = _queued.mutate();
+    for (auto it = queued.begin(); it != queued.end(); ++it) {
         if (it->id == id) {
-            _queued->erase(it);
+            queued.erase(it);
             return;
         }
     }
@@ -539,20 +541,19 @@ void Session::enqueue_message(
     std::string text, std::vector<Attachment> attachments)
 {
     std::lock_guard lock(_mutex);
-    _ensure_unique(_queued);
-    _queued->push_back(QueuedMessage {
+    _queued.mutate().push_back(QueuedMessage {
         _next_queued_id++, std::move(text), std::move(attachments) });
 }
 
 std::optional<QueuedMessage> Session::pop_queued()
 {
     std::lock_guard lock(_mutex);
-    if (_queued->empty()) {
+    if (_queued.read().empty()) {
         return std::nullopt;
     }
-    _ensure_unique(_queued);
-    QueuedMessage next = std::move(_queued->front());
-    _queued->erase(_queued->begin());
+    auto& queued       = _queued.mutate();
+    QueuedMessage next = std::move(queued.front());
+    queued.erase(queued.begin());
     return next;
 }
 
@@ -670,8 +671,7 @@ void Session::begin_send(std::string text, std::vector<Attachment> attachments)
         std::lock_guard lock(_mutex);
         _persistence = UnsavedSession { };
         _dirty       = true;
-        _ensure_unique(_items);
-        _items->emplace_back(
+        _items.mutate().emplace_back(
             UserTurn { std::move(text), std::move(attachments) });
         _error.clear();
         _phase        = Phase::CONNECTING;
@@ -686,8 +686,7 @@ void Session::append_assistant(std::string model, std::string reasoning_effort)
 {
     std::lock_guard lock(_mutex);
     _dirty = true;
-    _ensure_unique(_items);
-    _items->emplace_back(AssistantTurn { .model = std::move(model),
+    _items.mutate().emplace_back(AssistantTurn { .model = std::move(model),
         .reasoning_effort = std::move(reasoning_effort) });
 }
 
@@ -695,7 +694,6 @@ void Session::set_last_assistant_metadata(
     std::string model, std::string reasoning_effort)
 {
     std::lock_guard lock(_mutex);
-    _ensure_unique(_items);
     if (AssistantTurn* assistant = _last_assistant_locked()) {
         assistant->model            = std::move(model);
         assistant->reasoning_effort = std::move(reasoning_effort);
@@ -706,8 +704,7 @@ void Session::append_item(ConversationItem item)
 {
     std::lock_guard lock(_mutex);
     _dirty = true;
-    _ensure_unique(_items);
-    _items->push_back(std::move(item));
+    _items.mutate().push_back(std::move(item));
 }
 
 void Session::append_notice(std::string text)
@@ -717,8 +714,7 @@ void Session::append_notice(std::string text)
     {
         std::lock_guard lock(_mutex);
         _dirty = true;
-        _ensure_unique(_items);
-        _items->emplace_back(Notice { std::move(text) });
+        _items.mutate().emplace_back(Notice { std::move(text) });
     }
     _notice_published.publish(published);
 }
@@ -741,9 +737,8 @@ std::pair<std::size_t, std::size_t> Session::begin_compaction()
     {
         std::lock_guard lock(_mutex);
         const std::size_t id     = _next_compaction_id++;
-        const std::size_t prefix = last_user_turn_index(*_items).value_or(0);
-        _ensure_unique(_items);
-        _items->emplace_back(
+        const std::size_t prefix = last_user_turn_index(_items.read()).value_or(0);
+        _items.mutate().emplace_back(
             CompactionEvent { id, CompactionEvent::Status::RUNNING });
         ++_running_compactions;
         result = { id, prefix };
@@ -754,7 +749,7 @@ std::pair<std::size_t, std::size_t> Session::begin_compaction()
 
 CompactionEvent* Session::_find_compaction_locked(std::size_t id)
 {
-    for (auto& item : *_items) {
+    for (auto& item : _items.mutate()) {
         auto* event = std::get_if<CompactionEvent>(&item);
         if (event != nullptr && event->id == id) {
             return event;
@@ -781,7 +776,6 @@ void Session::finish_compaction(std::size_t id, std::string summary,
 {
     {
         std::lock_guard lock(_mutex);
-        _ensure_unique(_items);
         if (!_complete_compaction_locked(id,
                 success ? CompactionEvent::Status::COMPLETED
                         : CompactionEvent::Status::FAILED)) {
@@ -800,7 +794,6 @@ void Session::complete_manual_compaction(
 {
     {
         std::lock_guard lock(_mutex);
-        _ensure_unique(_items);
         if (!_complete_compaction_locked(
                 id, CompactionEvent::Status::COMPLETED)) {
             return;
@@ -816,7 +809,7 @@ ToolCall* Session::_find_tool_locked(
     const ToolCallRequest& req, const bool unfinished_only)
 {
     return find_call_locked(
-        *_items,
+        _items.mutate(),
         [unfinished_only](const ToolCall& call) {
             return unfinished_only && call.result.has_value();
         },
@@ -828,7 +821,7 @@ ToolCall* Session::_find_tool_locked(
 ToolCall* Session::_find_planning_tool_locked(const ToolCallRequest& req)
 {
     return find_call_locked(
-        *_items,
+        _items.mutate(),
         [](const ToolCall& call) {
             return call.phase != ToolCall::Phase::PLANNING;
         },
@@ -841,7 +834,6 @@ void Session::set_tool_subagent_chats(
     const ToolCallRequest& req, std::vector<SubagentChat> chats)
 {
     std::lock_guard lock(_mutex);
-    _ensure_unique(_items);
     if (auto* call = _find_tool_locked(req, false)) {
         call->subagent_chats = std::move(chats);
         ++_content_serial;
@@ -852,7 +844,6 @@ void Session::set_tool_subagents(
     const ToolCallRequest& req, std::vector<std::size_t> ids)
 {
     std::lock_guard lock(_mutex);
-    _ensure_unique(_items);
     if (auto* call = _find_tool_locked(req, true)) {
         call->subagent_ids = std::move(ids);
         ++_content_serial;
@@ -873,7 +864,6 @@ void Session::fill_tool_result(
     ToolResultObserver observer;
     {
         std::lock_guard lock(_mutex);
-        _ensure_unique(_items);
         if (auto* call = _find_tool_locked(req, true)) {
             call->result = std::move(result);
             finished     = call;
@@ -881,7 +871,7 @@ void Session::fill_tool_result(
         }
         // Same lock as the result, so stack order matches transcript order.
         _push_undo_locked(std::move(changes));
-        buffer   = _items;
+        buffer   = _items.snapshot();
         observer = _tool_result_observer;
     }
     // Outside the lock: external interfaces push the final update.
@@ -971,11 +961,11 @@ void Session::set_todo(TodoList todo)
 {
     {
         std::lock_guard lock(_mutex);
-        if (todo == *_todo) {
+        if (todo == _todo.read()) {
             return;
         }
         _dirty = true;
-        _todo  = std::make_shared<TodoList>(std::move(todo));
+        _todo.reset(std::move(todo));
     }
     _todo_changed.publish();
 }
@@ -992,8 +982,7 @@ std::string Session::create_plan(std::string content)
             !error.empty()) {
             return error;
         }
-        _ensure_unique(_documents);
-        _documents->push_back(
+        _documents.mutate().push_back(
             SessionDoc { SessionDoc::Kind::PLAN, std::move(content) });
         ++_plan_version;
         _plan_seen_version = _plan_version;
@@ -1008,8 +997,9 @@ std::string Session::edit_plan(
 {
     {
         std::lock_guard lock(_mutex);
-        SessionDoc* plan = nullptr;
-        for (auto it = _documents->rbegin(); it != _documents->rend(); ++it) {
+        const SessionDoc* plan = nullptr;
+        const auto& read_docs  = _documents.read();
+        for (auto it = read_docs.rbegin(); it != read_docs.rend(); ++it) {
             if (it->kind == SessionDoc::Kind::PLAN) {
                 plan = &*it;
                 break;
@@ -1028,9 +1018,9 @@ std::string Session::edit_plan(
         if (!patched) {
             return "imza.plan.edit: " + error;
         }
-        _ensure_unique(_documents);
+        auto& docs = _documents.mutate();
         // Re-resolve after the copy-on-write detach.
-        for (auto it = _documents->rbegin(); it != _documents->rend(); ++it) {
+        for (auto it = docs.rbegin(); it != docs.rend(); ++it) {
             if (it->kind == SessionDoc::Kind::PLAN) {
                 it->content = std::move(*patched);
                 break;
@@ -1048,12 +1038,11 @@ std::string Session::append_build_decision(std::string entry)
 {
     {
         std::lock_guard lock(_mutex);
-        _ensure_unique(_documents);
-        if (_documents->empty()
-            || _documents->back().kind != SessionDoc::Kind::BUILD) {
-            _documents->push_back(SessionDoc { SessionDoc::Kind::BUILD, { } });
+        auto& docs = _documents.mutate();
+        if (docs.empty() || docs.back().kind != SessionDoc::Kind::BUILD) {
+            docs.push_back(SessionDoc { SessionDoc::Kind::BUILD, { } });
         }
-        std::string& content = _documents->back().content;
+        std::string& content = docs.back().content;
         if (!content.empty()) {
             content += "\n\n";
         }
@@ -1068,8 +1057,7 @@ std::string Session::append_handoff_report(std::string content)
 {
     {
         std::lock_guard lock(_mutex);
-        _ensure_unique(_documents);
-        _documents->push_back(
+        _documents.mutate().push_back(
             SessionDoc { SessionDoc::Kind::HANDOFF, std::move(content) });
         _dirty = true;
     }
@@ -1091,7 +1079,8 @@ std::optional<std::string> Session::plan_submission_for_build()
     }
     // Inline the last-PLAN lookup: plan_doc() takes the same lock.
     const SessionDoc* plan = nullptr;
-    for (auto it = _documents->rbegin(); it != _documents->rend(); ++it) {
+    const auto& docs       = _documents.read();
+    for (auto it = docs.rbegin(); it != docs.rend(); ++it) {
         if (it->kind == SessionDoc::Kind::PLAN) {
             plan = &*it;
             break;
@@ -1237,9 +1226,10 @@ std::vector<Message> Session::build_history(
             "<session-summary>\n" + _compacted_summary
                 + "\n</session-summary>" });
     }
-    const std::size_t begin = std::min(_compacted_item_count, _items->size());
-    for (std::size_t index = begin; index < _items->size(); ++index) {
-        const auto& item = (*_items)[index];
+    const auto& items       = _items.read();
+    const std::size_t begin = std::min(_compacted_item_count, items.size());
+    for (std::size_t index = begin; index < items.size(); ++index) {
+        const auto& item = items[index];
         if (const auto* u = std::get_if<UserTurn>(&item)) {
             Message user { Message::Type::USER,
                 message_with_attachments(u->text, u->attachments) };
@@ -1310,12 +1300,12 @@ void Session::set_tool_result_observer(ToolResultObserver observer)
 
 void Session::_apply_locked(const StreamEvent& ev, const ModelPricing& pricing)
 {
-    _ensure_unique(_items);
+    auto& items = _items.mutate();
     switch (ev.kind) {
     case StreamEvent::Kind::CONTENT_DELTA:
         assert(_phase != Phase::AWAITING);
-        if (!_items->empty()) {
-            if (auto* a = std::get_if<AssistantTurn>(&_items->back())) {
+        if (!items.empty()) {
+            if (auto* a = std::get_if<AssistantTurn>(&items.back())) {
                 if (!ev.text.empty()) {
                     _finalize_reasoning(*a);
                     _dirty = true;
@@ -1325,8 +1315,8 @@ void Session::_apply_locked(const StreamEvent& ev, const ModelPricing& pricing)
         }
         break;
     case StreamEvent::Kind::REASONING:
-        if (!_items->empty()) {
-            if (auto* a = std::get_if<AssistantTurn>(&_items->back())) {
+        if (!items.empty()) {
+            if (auto* a = std::get_if<AssistantTurn>(&items.back())) {
                 if (a->reasoning.empty() && !_reasoning_start.has_value()) {
                     _reasoning_start = std::chrono::steady_clock::now();
                 }
@@ -1346,7 +1336,7 @@ void Session::_apply_locked(const StreamEvent& ev, const ModelPricing& pricing)
         }
         // Transient: arguments are still streaming, so the item is not
         // marked dirty and is never persisted or sent back as history.
-        _items->emplace_back(
+        items.emplace_back(
             ToolCall { _next_tool_id++, ev.tool_call.id, ev.tool_call.name, "",
                 { }, { }, std::nullopt, ToolCall::Phase::PLANNING });
         break;
@@ -1359,7 +1349,7 @@ void Session::_apply_locked(const StreamEvent& ev, const ModelPricing& pricing)
             planned->args  = ev.tool_call.args;
             planned->phase = ToolCall::Phase::EXECUTING;
         } else {
-            _items->emplace_back(ToolCall { _next_tool_id++, ev.tool_call.id,
+            items.emplace_back(ToolCall { _next_tool_id++, ev.tool_call.id,
                 ev.tool_call.name, ev.tool_call.args, { }, { }, std::nullopt });
         }
         _dirty = true;
@@ -1391,13 +1381,19 @@ void Session::_apply_locked(const StreamEvent& ev, const ModelPricing& pricing)
 
 AssistantTurn* Session::_last_assistant_locked()
 {
-    return const_cast<AssistantTurn*>(
-        static_cast<const Session*>(this)->_last_assistant_locked());
+    auto& items = _items.mutate();
+    for (auto it = items.rbegin(); it != items.rend(); ++it) {
+        if (auto* a = std::get_if<AssistantTurn>(&*it)) {
+            return a;
+        }
+    }
+    return nullptr;
 }
 
 const AssistantTurn* Session::_last_assistant_locked() const
 {
-    for (auto it = _items->rbegin(); it != _items->rend(); ++it) {
+    const auto& items = _items.read();
+    for (auto it = items.rbegin(); it != items.rend(); ++it) {
         if (const auto* a = std::get_if<AssistantTurn>(&*it)) {
             return a;
         }
@@ -1420,12 +1416,11 @@ void Session::_finish_session_locked(const std::string& error)
     if (_phase == Phase::IDLE) {
         return;
     }
-    _ensure_unique(_items);
     if (auto* a = _last_assistant_locked()) {
         _finalize_reasoning(*a);
     }
     _retry_countdown.reset();
-    std::erase_if(*_items, [](const ConversationItem& item) {
+    std::erase_if(_items.mutate(), [](const ConversationItem& item) {
         const auto* tool = std::get_if<ToolCall>(&item);
         return tool != nullptr && tool->phase == ToolCall::Phase::PLANNING;
     });
@@ -1438,8 +1433,7 @@ void Session::_finish_session_locked(const std::string& error)
 
 void Session::_cancel_dangling_tools_locked()
 {
-    _ensure_unique(_items);
-    for (auto& item : *_items) {
+    for (auto& item : _items.mutate()) {
         auto* tool = std::get_if<ToolCall>(&item);
         if (tool != nullptr && !tool->result.has_value()) {
             tool->result = ToolCall::Result { ToolCall::Result::Kind::CANCEL,
@@ -1508,7 +1502,6 @@ void Session::add_usage(std::vector<UsageEntry> entries)
     }
     {
         std::lock_guard lock(_mutex);
-        _ensure_unique(_items);
         AssistantTurn* turn = _last_assistant_locked();
         for (UsageEntry& entry : entries) {
             _accumulate_usage_locked(entry.usage, entry.cost);

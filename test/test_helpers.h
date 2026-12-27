@@ -14,7 +14,7 @@
 #include "providers/pricing.h"
 #include "tools/lua.h"
 #include "tools/tool.h"
-#include "ui/ui.h"
+#include "frontends/tui/ui.h"
 
 #include <ftxui/component/component.hpp>
 #include <ftxui/component/event.hpp>

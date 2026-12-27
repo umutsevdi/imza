@@ -7,7 +7,7 @@
 #include "test_platform.h"
 #include "test_state.h"
 #include "workspace/skill_subsystem.h"
-#include "ui/ui.h"
+#include "frontends/tui/ui.h"
 
 #include <chrono>
 #include <cstdlib>

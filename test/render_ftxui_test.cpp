@@ -8,8 +8,8 @@
 #include "test_fs.h"
 #include "test_helpers.h"
 #include "test_state.h"
-#include "ui/autocomplete.h"
-#include "ui/ui.h"
+#include "frontends/tui/autocomplete.h"
+#include "frontends/tui/ui.h"
 #include "workspace/git.h"
 
 using imza::test::to_text;

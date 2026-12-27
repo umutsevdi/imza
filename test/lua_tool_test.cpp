@@ -179,7 +179,7 @@ TEST_CASE("lua tool rejects empty scripts and reports errors with positions")
 
 TEST_CASE("lua sandbox denies io, os, debug, require, and binary chunks")
 {
-    for (const std::string& probe :
+    for (const char* probe :
         { "io.read()", "os.clock()", "debug.traceback", "require('string')" }) {
         CHECK(imza::test::run_lua(probe).kind == imza::ToolOutput::Kind::ERROR);
     }

@@ -90,7 +90,7 @@ struct ConnectOutcome {
     bool first_connection   = false;
     bool persisted          = false;
     // Set when the status alone is not specific enough.
-    std::string message;
+    std::string message = { };
 };
 
 using ConnectCompleteFn = std::function<void(ConnectOutcome)>;
