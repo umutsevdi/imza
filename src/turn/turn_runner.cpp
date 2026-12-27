@@ -4,7 +4,7 @@
 #include "conversation/format.h"
 #include "conversation/transcript.h"
 #include "permissions/evaluator.h"
-#include "permissions/filesystem.h"
+#include "permissions/policy.h"
 #include "permissions/permission_store.h"
 #include "permissions/verdict.h"
 #include "providers/pricing.h"

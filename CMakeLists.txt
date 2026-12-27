@@ -252,12 +252,12 @@ target_link_libraries(imza_conversation PUBLIC
 # Permission policy engine and session grants
 imza_target(imza_permissions
     src/permissions/evaluator.cpp
-    src/permissions/filesystem.cpp
+    src/permissions/filesystem_gate.cpp
     src/permissions/permission_store.cpp
-    src/permissions/shell.cpp
     src/permissions/shell_analysis.cpp
+    src/permissions/shell_gate.cpp
     src/permissions/verdict.cpp
-    src/permissions/web.cpp
+    src/permissions/web_gate.cpp
 )
 target_link_libraries(imza_permissions PUBLIC
     imza_conversation

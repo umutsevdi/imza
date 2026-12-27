@@ -1,4 +1,4 @@
-#include "permissions/filesystem.h"
+#include "permissions/filesystem_gate.h"
 
 #include <algorithm>
 #include <array>
@@ -100,7 +100,17 @@ namespace {
     FilesystemEvaluation reject(std::string reason)
     {
         return { { PermissionDecision::Kind::REJECT, std::move(reason) },
-            std::nullopt };
+            std::nullopt, { } };
+    }
+
+    FilesystemEvaluation ask(FilesystemRequest req, std::string reason)
+    {
+        PermissionStore::Grants grants;
+        if (const auto grant = filesystem_session_grant(req)) {
+            grants.push_back(PermissionGrant { *grant });
+        }
+        return { { PermissionDecision::Kind::ASK, std::move(reason) },
+            std::move(req), std::move(grants) };
     }
 
     bool is_read(const FilesystemRequest& request)
@@ -362,18 +372,17 @@ FilesystemEvaluation evaluate_filesystem_request(
         const bool sensitive = path_is_sensitive(target);
         if (sensitive ? exact_path_grant(*context.grants, target)
                       : matches_path(*context.grants, target)) {
-            return { { PermissionDecision::Kind::ACCEPT, "" }, request };
+            return { { PermissionDecision::Kind::ACCEPT, "" }, request, { } };
         }
-        return { { PermissionDecision::Kind::ASK,
-                     "removing files requires approval" },
-            request };
+        return ask(std::move(request), "removing files requires approval");
     }
 
     if (access == FsAccessClass::READ) {
         for (const std::filesystem::path& directory :
             context.skill_directories) {
             if (path_within(directory, target)) {
-                return { { PermissionDecision::Kind::ACCEPT, "" }, request };
+                return { { PermissionDecision::Kind::ACCEPT, "" }, request,
+                    { } };
             }
         }
     }
@@ -389,19 +398,16 @@ FilesystemEvaluation evaluate_filesystem_request(
     // directory grants do not reach into secret material.
     if (path_is_sensitive(target)) {
         if (exact_path_grant(*context.grants, target)) {
-            return { { PermissionDecision::Kind::ACCEPT, "" }, request };
+            return { { PermissionDecision::Kind::ACCEPT, "" }, request, { } };
         }
-        return { { PermissionDecision::Kind::ASK,
-                     "access to sensitive files requires explicit approval" },
-            request };
+        return ask(std::move(request),
+            "access to sensitive files requires explicit approval");
     }
     if (granted
         || (trusted && (!write || context.mode == SessionMode::BUILD))) {
-        return { { PermissionDecision::Kind::ACCEPT, "" }, request };
+        return { { PermissionDecision::Kind::ACCEPT, "" }, request, { } };
     }
-    return { { PermissionDecision::Kind::ASK,
-                 "external directory access requires approval" },
-        request };
+    return ask(std::move(request), "external directory access requires approval");
 }
 
 bool path_is_sensitive(const std::filesystem::path& path)

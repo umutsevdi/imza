@@ -52,8 +52,7 @@ namespace {
         }
 
         LuaRunContext* run    = run_of(L);
-        McpSubsystem* manager = run->host->mcp ? run->host->mcp()
-                                               : run->host->mcp_subsystem;
+        McpSubsystem* manager = run->host->mcp;
         if (manager == nullptr) {
             return fail("mcp.call: MCP is not available in this run");
         }

@@ -1,6 +1,5 @@
 #include "app/flows.h"
 #include "common/types.h"
-#include "turn/prompt_store.h"
 #include "frontends/tui/annotations.h"
 #include "frontends/tui/ui.h"
 #include "workspace/review_subsystem.h"
@@ -308,78 +307,14 @@ namespace {
     private:
         void _send_to_plan()
         {
-            if (_state->review->snapshot().findings.task_id) {
-                return;
+            if (send_review_comments_to_plan(*_state,
+                    [this] { _navigate(WorkflowPhase::PLAN); })) {
+                _selected_comment.reset();
+                _pending_jump.reset();
             }
-            const std::vector<ReviewComment> comments
-                = _state->review->comments();
-            if (comments.empty()) {
-                _state->session->set_error(
-                    "Add a review comment before sending.");
-                return;
-            }
-            if (!_state->providers->active_selection()) {
-                _state->session->set_error(NO_MODEL_SELECTED);
-                return;
-            }
-            std::string prompt = format_review_plan_prompt(
-                _state->prompts->review_plan(), comments);
-            _navigate(WorkflowPhase::PLAN);
-            imza::submit(*_state, std::move(prompt));
-            _state->review->clear_comments();
-            _selected_comment.reset();
-            _pending_jump.reset();
         }
 
-        void _provide_review()
-        {
-            const ReviewSubsystem::Snapshot snapshot
-                = _state->review->snapshot();
-            if (snapshot.status != ReviewSubsystem::LoadStatus::LOADED
-                || snapshot.review->files.empty()) {
-                _state->session->set_error("There are no changes to review.");
-                return;
-            }
-            std::string prompt = format_ai_review_prompt(
-                _state->prompts->review(), *snapshot.review, snapshot.comments);
-            std::string error;
-            (void)run_review_pass(*_state,
-                ReviewPassRequest { .pass = ReviewPass::FINDINGS,
-                    .prompt               = std::move(prompt),
-                    .label                = "AI review",
-                    .complete =
-                        [state = _state](std::string output) {
-                            const ReviewSubsystem::Snapshot current
-                                = state->review->snapshot();
-                            if (!current.review) {
-                                return std::string { };
-                            }
-                            AiReviewParseResult parsed
-                                = parse_ai_review_response(
-                                    output, *current.review);
-                            if (auto* parse_error
-                                = std::get_if<std::string>(&parsed)) {
-                                return std::move(*parse_error);
-                            }
-                            std::vector<ReviewCommentDraft> drafts = std::move(
-                                std::get<std::vector<ReviewCommentDraft>>(
-                                    parsed));
-                            const std::size_t count = drafts.size();
-                            state->review->add_comments(std::move(drafts));
-                            if (state->notifications) {
-                                state->notifications->publish(false,
-                                    count == 1 ? "AI review found 1 finding."
-                                               : "AI review found "
-                                            + std::to_string(count)
-                                            + " findings.");
-                            }
-                            return std::string { };
-                        } },
-                error);
-            if (!error.empty()) {
-                _state->session->set_error(std::move(error));
-            }
-        }
+        void _provide_review() { run_ai_review(*_state); }
 
         void _cancel_review()
         {

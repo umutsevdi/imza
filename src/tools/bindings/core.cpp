@@ -107,13 +107,11 @@ namespace {
 
     int binding_todo_get(lua_State* L)
     {
-        LuaRunContext* run = run_of(L);
-        if (!run->host->todo && run->host->session == nullptr) {
+        Session* session = run_of(L)->host->session;
+        if (session == nullptr) {
             return binding_error(L, "todo.get: unavailable in this context");
         }
-        const TodoList list = run->host->todo
-            ? run->host->todo()
-            : *run->host->session->todo();
+        const TodoList list = *session->todo();
         record_call(L, "todo.get", "", true);
         lua_newtable(L);
         for (std::size_t i = 0; i < list.items.size(); ++i) {
@@ -177,15 +175,11 @@ namespace {
             lua_pop(L, 1);
             list.items.push_back(std::move(item));
         }
-        LuaRunContext* run = run_of(L);
-        if (!run->host->set_todo && run->host->session == nullptr) {
+        Session* session = run_of(L)->host->session;
+        if (session == nullptr) {
             return binding_error(L, "todo.set: unavailable in this context");
         }
-        if (run->host->set_todo) {
-            run->host->set_todo(std::move(list));
-        } else {
-            run->host->session->set_todo(std::move(list));
-        }
+        session->set_todo(std::move(list));
         record_call(L, "todo.set", "", true);
         return 0;
     }
@@ -336,10 +330,8 @@ namespace {
         // Sliced so the checks below stay responsive during a long park.
         constexpr auto SLICE = std::chrono::milliseconds(25);
         while (remaining > std::chrono::milliseconds::zero()) {
-            const bool interrupted = run->host->interrupted
-                ? run->host->interrupted()
-                : (run->host->session != nullptr
-                    && run->host->session->interrupt_requested());
+            const bool interrupted = run->host->session != nullptr
+                && run->host->session->interrupt_requested();
             if (interrupted) {
                 credit_deadline(
                     *run, std::chrono::steady_clock::now() - started);

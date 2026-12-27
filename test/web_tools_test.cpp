@@ -197,11 +197,9 @@ TEST_CASE("imza.web.fetch handles to_text, mutations, downloads, and "
 
     auto make_host = [&](imza::SessionMode mode, imza::WebAccessMode web_mode) {
         imza::LuaHost host;
-        host.web_enabled         = web_mode != imza::WebAccessMode::OFF;
-        host.artifacts_directory = [artifacts] { return artifacts; };
-        host.install_grants      = [&store](imza::PermissionStore::Grants g) {
-            return store.install(std::move(g));
-        };
+        host.web_enabled   = web_mode != imza::WebAccessMode::OFF;
+        host.artifacts_dir = artifacts;
+        host.permissions   = &store;
         host.permission_context = [&store, mode, web_mode] {
             imza::PermissionContext ctx;
             ctx.grants     = store.snapshot();

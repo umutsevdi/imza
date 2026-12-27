@@ -7,7 +7,7 @@
 
 #include "common/permission_request.h"
 #include "common/tool_call.h"
-#include "permissions/filesystem.h"
+#include "permissions/policy.h"
 
 namespace imza {
 

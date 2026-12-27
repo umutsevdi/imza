@@ -20,9 +20,8 @@ namespace {
     // Named by timestamp: the pid is unknown until after the fork.
     std::string new_log_path(const LuaHost& host)
     {
-        fs::path dir
-            = host.bg_log_directory ? host.bg_log_directory() : fs::path { };
-        if (dir.empty() && host.environment != nullptr) {
+        fs::path dir;
+        if (host.environment != nullptr) {
             if (const auto sys = host.environment->system()) {
                 dir = sys->temporary_directory / "bg";
             }
@@ -40,9 +39,6 @@ namespace {
 
     std::string owner_of(const LuaHost& host)
     {
-        if (host.bg_owner) {
-            return host.bg_owner();
-        }
         return host.session != nullptr ? host.session->session_id()
                                        : std::string { };
     }
@@ -58,30 +54,23 @@ namespace {
         }
 
         LuaRunContext* run = run_of(L);
-        if (!run->host->spawn_bg && run->host->bg_manager == nullptr) {
+        if (run->host->bg == nullptr) {
             return binding_error(L, "bg.shell: unavailable in this context");
         }
         const std::string log   = new_log_path(*run->host);
         const std::string owner = owner_of(*run->host);
-        LuaHost::BgHandle handle;
-        if (run->host->spawn_bg) {
-            handle = run->host->spawn_bg(args.command,
-                std::chrono::seconds(args.timeout), args.run_dir, log,
-                args.run_env, owner);
-        } else if (const auto started = run->host->bg_manager->start(
-                       args.command, std::chrono::seconds(args.timeout),
-                       args.run_dir, log, args.run_env, owner)) {
-            handle = { started->pid, started->log };
-        }
-        if (handle.pid == 0) {
+        const auto handle = run->host->bg->start(args.command,
+            std::chrono::seconds(args.timeout), args.run_dir, log, args.run_env,
+            owner);
+        if (!handle || handle->pid == 0) {
             record_call(L, "bg.shell", args.command, false);
             return binding_error(L, "bg.shell: failed to start command", true);
         }
         record_call(L, "bg.shell", args.command, true);
         lua_createtable(L, 0, 2);
-        lua_pushinteger(L, static_cast<lua_Integer>(handle.pid));
+        lua_pushinteger(L, static_cast<lua_Integer>(handle->pid));
         lua_setfield(L, -2, "pid");
-        lua_pushlstring(L, handle.log.data(), handle.log.size());
+        lua_pushlstring(L, handle->log.data(), handle->log.size());
         lua_setfield(L, -2, "log");
         return 1;
     }
@@ -120,20 +109,16 @@ namespace {
             return binding_error(L, "bg.wait: timeout must not be negative");
         }
         LuaRunContext* run = run_of(L);
-        if (!run->host->bg_wait && run->host->bg_manager == nullptr) {
+        if (run->host->bg == nullptr) {
             return binding_error(L, "bg.wait: unavailable in this context");
         }
         const std::string owner = owner_of(*run->host);
         std::optional<BackgroundProcessStatus> status;
         {
             ScopedDeadlineCredit credit(*run);
-            status = run->host->bg_wait
-                ? run->host->bg_wait(pid,
-                      std::chrono::milliseconds(timeout * 1000),
-                      std::stop_token { }, owner)
-                : run->host->bg_manager->wait(pid,
-                      std::chrono::milliseconds(timeout * 1000),
-                      std::stop_token { }, owner);
+            status = run->host->bg->wait(pid,
+                std::chrono::milliseconds(timeout * 1000), std::stop_token { },
+                owner);
         }
         if (!status) {
             record_call(L, "bg.wait", std::to_string(pid), false);
@@ -152,16 +137,14 @@ namespace {
     {
         const std::uint64_t pid = check_pid(L, "bg.stop");
         LuaRunContext* run      = run_of(L);
-        if (!run->host->bg_stop && run->host->bg_manager == nullptr) {
+        if (run->host->bg == nullptr) {
             return binding_error(L, "bg.stop: unavailable in this context");
         }
         const std::string owner = owner_of(*run->host);
         std::optional<BackgroundProcessStatus> status;
         {
             ScopedDeadlineCredit credit(*run);
-            status = run->host->bg_stop
-                ? run->host->bg_stop(pid, owner)
-                : run->host->bg_manager->stop_process(pid, owner);
+            status = run->host->bg->stop_process(pid, owner);
         }
         if (!status) {
             record_call(L, "bg.stop", std::to_string(pid), false);

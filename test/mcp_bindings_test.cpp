@@ -45,7 +45,7 @@ struct McpFixture {
     {
         imza::LuaHost host;
         host.mcp_enabled = enabled;
-        host.mcp = [this] -> imza::McpSubsystem* { return manager.get(); };
+        host.mcp         = manager.get();
         return host;
     }
 };

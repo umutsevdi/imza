@@ -13,7 +13,7 @@
 #include "common/modal.h"
 #include "common/permission_request.h"
 #include "common/tool_call.h"
-#include "permissions/filesystem.h"
+#include "permissions/policy.h"
 #include "tools/lua.h"
 
 extern "C" {
@@ -58,11 +58,9 @@ int binding_error(
 void record_call(
     lua_State* L, std::string_view binding, std::string target, bool ok);
 
-struct GateOutcome {
-    std::optional<FilesystemRequest> filesystem;
-    std::optional<ShellRequest> shell;
-    std::optional<WebRequest> web;
-    std::string denial;
+template <typename Request> struct GateOutcome {
+    std::optional<Request> request = std::nullopt;
+    std::string denial             = { };
 
     explicit operator bool() const { return denial.empty(); }
 };
@@ -99,9 +97,11 @@ bool resolve_ask(LuaRunContext& run, const std::string& label,
     std::string& denial);
 
 // Bindings must execute against the canonicalized request returned here.
-GateOutcome authorize_filesystem(lua_State* L, FilesystemRequest request);
-GateOutcome authorize_shell(lua_State* L, const ShellRequest& request);
-GateOutcome authorize_web(lua_State* L, const WebRequest& request);
+GateOutcome<FilesystemRequest> authorize_filesystem(
+    lua_State* L, FilesystemRequest request);
+GateOutcome<ShellRequest> authorize_shell(
+    lua_State* L, const ShellRequest& request);
+GateOutcome<WebRequest> authorize_web(lua_State* L, const WebRequest& request);
 
 struct ShellRequestArgs {
     std::string command;

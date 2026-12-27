@@ -16,6 +16,8 @@
 
 namespace imza {
 
+struct RemoteSkill;
+
 // ---- CLI & updates (cli.cpp) ----
 
 struct OneShotRequest {
@@ -115,6 +117,9 @@ struct ReviewPassRequest {
 std::optional<std::size_t> run_review_pass(
     ApplicationState& state, ReviewPassRequest request, std::string& error);
 bool cancel_review_pass(ApplicationState& state, ReviewPass pass);
+void run_ai_review(ApplicationState& state);
+bool send_review_comments_to_plan(
+    ApplicationState& state, std::function<void()> before_submit = { });
 void run_handoff(ApplicationState& state);
 void open_commit_modal(ApplicationState& state);
 void stage_file(ApplicationState& state, std::string path, bool staged,
@@ -159,6 +164,9 @@ void mcp_sign_in(ApplicationState& state, const std::string& id);
 void mcp_cancel_sign_in(ApplicationState& state, const std::string& id);
 bool save_skill_policies(
     ApplicationState& state, const SkillPolicyChanges& changes);
+void remove_skill_by_name(ApplicationState& state, const std::string& name);
+void search_remote_skills(ApplicationState& state, const std::string& query);
+void install_remote_skill(ApplicationState& state, const RemoteSkill& skill);
 MigrationApplied import_migration(
     ApplicationState& state, const std::string& source_id, std::string& error);
 

@@ -64,66 +64,59 @@ namespace {
 
     int binding_session_info(lua_State* L)
     {
-        LuaRunContext* run = run_of(L);
-        if (!run->host->session_info && run->host->session == nullptr) {
+        const LuaHost& host = *run_of(L)->host;
+        if (host.session == nullptr) {
             return binding_error(L, "session.info: unavailable in this run");
         }
-        LuaHost::SessionInfo info;
-        if (run->host->session_info) {
-            info = run->host->session_info();
-        } else {
-            if (run->host->environment != nullptr) {
-                if (const auto ws = run->host->environment->workspace()) {
-                    info.workspace = ws->working_directory.string();
-                }
+        std::string workspace;
+        if (host.environment != nullptr) {
+            if (const auto ws = host.environment->workspace()) {
+                workspace = ws->working_directory.string();
             }
-            const Session::StatusView view = run->host->session->status_view();
-            info.mode = view.mode == Session::Mode::BUILD ? "build" : "plan";
-            info.title             = run->host->session->title();
-            info.prompt_tokens     = view.totals.prompt;
-            info.completion_tokens = view.totals.completion;
-            info.total_tokens      = view.totals.total;
-            info.cost              = view.total_cost;
-            info.context_used      = view.last.prompt;
-            if (run->host->providers != nullptr) {
-                if (const auto sel = run->host->providers->active_selection()) {
-                    info.context_limit = run->host->providers->context_limit_for(
-                        sel->model, sel->connection_id);
-                }
+        }
+        const Session::StatusView view = host.session->status_view();
+        const std::string mode
+            = view.mode == Session::Mode::BUILD ? "build" : "plan";
+        const std::string title = host.session->title();
+        std::uint64_t context_limit = 0;
+        if (host.providers != nullptr) {
+            if (const auto sel = host.providers->active_selection()) {
+                context_limit = host.providers->context_limit_for(
+                    sel->model, sel->connection_id);
             }
         }
         lua_createtable(L, 0, 6);
         lua_pushliteral(L, "workspace");
-        lua_pushlstring(L, info.workspace.data(), info.workspace.size());
+        lua_pushlstring(L, workspace.data(), workspace.size());
         lua_settable(L, -3);
         lua_pushliteral(L, "mode");
-        lua_pushlstring(L, info.mode.data(), info.mode.size());
+        lua_pushlstring(L, mode.data(), mode.size());
         lua_settable(L, -3);
         lua_pushliteral(L, "title");
-        lua_pushlstring(L, info.title.data(), info.title.size());
+        lua_pushlstring(L, title.data(), title.size());
         lua_settable(L, -3);
         lua_pushliteral(L, "usage");
         lua_createtable(L, 0, 4);
         lua_pushliteral(L, "prompt");
-        lua_pushinteger(L, static_cast<lua_Integer>(info.prompt_tokens));
+        lua_pushinteger(L, static_cast<lua_Integer>(view.totals.prompt));
         lua_settable(L, -3);
         lua_pushliteral(L, "completion");
-        lua_pushinteger(L, static_cast<lua_Integer>(info.completion_tokens));
+        lua_pushinteger(L, static_cast<lua_Integer>(view.totals.completion));
         lua_settable(L, -3);
         lua_pushliteral(L, "total");
-        lua_pushinteger(L, static_cast<lua_Integer>(info.total_tokens));
+        lua_pushinteger(L, static_cast<lua_Integer>(view.totals.total));
         lua_settable(L, -3);
         lua_pushliteral(L, "cost");
-        lua_pushnumber(L, info.cost);
+        lua_pushnumber(L, view.total_cost);
         lua_settable(L, -3);
         lua_settable(L, -3);
         lua_pushliteral(L, "context");
         lua_createtable(L, 0, 2);
         lua_pushliteral(L, "used");
-        lua_pushinteger(L, static_cast<lua_Integer>(info.context_used));
+        lua_pushinteger(L, static_cast<lua_Integer>(view.last.prompt));
         lua_settable(L, -3);
         lua_pushliteral(L, "limit");
-        lua_pushinteger(L, static_cast<lua_Integer>(info.context_limit));
+        lua_pushinteger(L, static_cast<lua_Integer>(context_limit));
         lua_settable(L, -3);
         lua_settable(L, -3);
         return 1;
@@ -131,8 +124,8 @@ namespace {
 
     int binding_session_search(lua_State* L)
     {
-        LuaRunContext* run = run_of(L);
-        if (!run->host->search_transcript && run->host->session == nullptr) {
+        Session* session = run_of(L)->host->session;
+        if (session == nullptr) {
             return binding_error(L, "session.search: unavailable in this run");
         }
         const char* pattern           = luaL_checkstring(L, 1);
@@ -154,14 +147,12 @@ namespace {
             lua_pop(L, 1);
         }
 
-        const std::vector<ConversationItem> items = run->host->search_transcript
-            ? run->host->search_transcript()
-            : *run->host->session->items();
-        if (items.empty()) {
+        const auto items = session->items();
+        if (items->empty()) {
             lua_newtable(L);
             return 1;
         }
-        std::vector<TranscriptText> texts = transcript_texts(items);
+        std::vector<TranscriptText> texts = transcript_texts(*items);
         if (reverse) {
             std::reverse(texts.begin(), texts.end());
         }

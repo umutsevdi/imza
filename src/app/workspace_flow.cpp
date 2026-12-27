@@ -2,7 +2,7 @@
 
 #include "common/util.h"
 #include "conversation/transcript.h"
-#include "permissions/filesystem.h"
+#include "permissions/filesystem_gate.h"
 #include "platform/command_runner.h"
 #include "turn/delegation.h"
 #include "turn/prompt_store.h"
@@ -219,6 +219,77 @@ bool cancel_review_pass(ApplicationState& state, ReviewPass pass)
         return false;
     }
     return state.subagents->cancel(*current.task_id);
+}
+
+void run_ai_review(ApplicationState& state)
+{
+    const ReviewSubsystem::Snapshot snapshot = state.review->snapshot();
+    if (snapshot.status != ReviewSubsystem::LoadStatus::LOADED
+        || snapshot.review->files.empty()) {
+        state.session->set_error("There are no changes to review.");
+        return;
+    }
+    std::string prompt = format_ai_review_prompt(
+        state.prompts->review(), *snapshot.review, snapshot.comments);
+    std::string error;
+    (void)run_review_pass(state,
+        ReviewPassRequest { .pass = ReviewPass::FINDINGS,
+            .prompt               = std::move(prompt),
+            .label                = "AI review",
+            .complete =
+                [state_ptr = &state](std::string output) {
+                    const ReviewSubsystem::Snapshot current
+                        = state_ptr->review->snapshot();
+                    if (!current.review) {
+                        return std::string { };
+                    }
+                    AiReviewParseResult parsed
+                        = parse_ai_review_response(output, *current.review);
+                    if (auto* parse_error
+                        = std::get_if<std::string>(&parsed)) {
+                        return std::move(*parse_error);
+                    }
+                    std::vector<ReviewCommentDraft> drafts = std::move(
+                        std::get<std::vector<ReviewCommentDraft>>(parsed));
+                    const std::size_t count = drafts.size();
+                    state_ptr->review->add_comments(std::move(drafts));
+                    if (state_ptr->notifications) {
+                        state_ptr->notifications->publish(false,
+                            count == 1 ? "AI review found 1 finding."
+                                       : "AI review found "
+                                    + std::to_string(count) + " findings.");
+                    }
+                    return std::string { };
+                } },
+        error);
+    if (!error.empty()) {
+        state.session->set_error(std::move(error));
+    }
+}
+
+bool send_review_comments_to_plan(
+    ApplicationState& state, std::function<void()> before_submit)
+{
+    if (state.review->snapshot().findings.task_id) {
+        return false;
+    }
+    const std::vector<ReviewComment> comments = state.review->comments();
+    if (comments.empty()) {
+        state.session->set_error("Add a review comment before sending.");
+        return false;
+    }
+    if (!state.providers->active_selection()) {
+        state.session->set_error(NO_MODEL_SELECTED);
+        return false;
+    }
+    std::string prompt = format_review_plan_prompt(
+        state.prompts->review_plan(), comments);
+    if (before_submit) {
+        before_submit();
+    }
+    submit(state, std::move(prompt));
+    state.review->clear_comments();
+    return true;
 }
 
 void run_handoff(ApplicationState& state)

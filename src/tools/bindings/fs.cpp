@@ -680,11 +680,13 @@ namespace {
         const std::string label      = move ? "fs.move" : "fs.copy";
 
         const CopyFileRequest request { raw_source, path };
-        const GateOutcome authorized = authorize_filesystem(L, request);
-        if (!authorized.filesystem) {
+        const GateOutcome<FilesystemRequest> authorized
+            = authorize_filesystem(L, request);
+        if (!authorized.request) {
             return binding_error(L, authorized.denial, true);
         }
-        const auto& canonical = std::get<CopyFileRequest>(*authorized.filesystem);
+        const auto& canonical
+            = std::get<CopyFileRequest>(*authorized.request);
         const std::string source = canonical.source.string();
         const std::string target = canonical.target.string();
 

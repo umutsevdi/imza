@@ -3,7 +3,7 @@
 #include "common/util.h"
 #include "conversation/persistence.h"
 #include "conversation/transcript.h"
-#include "permissions/filesystem.h"
+#include "permissions/filesystem_gate.h"
 #include "permissions/permission_store.h"
 #include "platform/config.h"
 #include "turn/turn_runner.h"

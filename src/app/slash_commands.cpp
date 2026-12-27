@@ -28,7 +28,7 @@ namespace {
         "continue" };
     constexpr std::array<std::string_view, 3> CHDIR_ALIASES { "dir", "chdir",
         "directory" };
-    constexpr std::array<std::string_view, 1> AUTO_ALIASES { "approvals" };
+    constexpr std::array<std::string_view, 2> AUTO_ALIASES { "approvals", "cuck-code" };
     constexpr std::array<std::string_view, 2> AUTO_CHOICES { "on", "off" };
     constexpr std::array<std::string_view, 1> UNDO_ALIASES { "revert" };
     constexpr std::array<std::string_view, 1> USAGE_ALIASES { "spend" };

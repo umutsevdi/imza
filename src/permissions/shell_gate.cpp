@@ -1,9 +1,10 @@
-#include "permissions/shell.h"
+#include "permissions/shell_gate.h"
 
 #include <algorithm>
 #include <string>
 #include <utility>
 
+#include "permissions/filesystem_gate.h"
 #include "permissions/shell_analysis.h"
 
 namespace imza {

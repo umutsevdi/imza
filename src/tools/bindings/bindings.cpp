@@ -2,10 +2,10 @@
 
 #include "permissions/verdict.h"
 
-#include "permissions/filesystem.h"
-#include "permissions/shell.h"
+#include "permissions/filesystem_gate.h"
+#include "permissions/shell_gate.h"
 #include "permissions/shell_analysis.h"
-#include "permissions/web.h"
+#include "permissions/web_gate.h"
 #include "workspace/environment.h"
 
 #include <chrono>
@@ -110,13 +110,14 @@ std::optional<std::map<std::string, std::string>> opt_env_table(
 int authorize_target(lua_State* L, const FilesystemRequest& request,
     const std::string& path, std::string& target)
 {
-    const GateOutcome gate = authorize_filesystem(L, request);
+    const GateOutcome<FilesystemRequest> gate
+        = authorize_filesystem(L, request);
     if (!gate) {
         // authorize_filesystem already logged the denied call with its
         // target; skip the duplicate entry in binding_error.
         return binding_error(L, gate_denied(L, gate.denial, path), true);
     }
-    target = filesystem_target(*gate.filesystem).string();
+    target = filesystem_target(*gate.request).string();
     return 0;
 }
 
@@ -196,16 +197,16 @@ int resolve_shell_request(lua_State* L, std::string_view label,
         return binding_error(L, std::string(label) + ": empty command");
     }
 
-    const GateOutcome gate = authorize_shell(L,
+    const GateOutcome<ShellRequest> gate = authorize_shell(L,
         ShellRequest { out.command, std::chrono::seconds(out.timeout),
             fs::path(out.workspace), out.env, out.stdin });
     if (!gate) {
         return binding_error(L, gate.denial);
     }
     // Execution uses the authorized request's env, never the raw input.
-    out.run_env = gate.shell ? gate.shell->env : out.env;
-    out.run_dir = gate.shell ? gate.shell->workspace.string() : out.workspace;
-    out.stdin   = gate.shell ? gate.shell->stdin : out.stdin;
+    out.run_env = gate.request ? gate.request->env : out.env;
+    out.run_dir = gate.request ? gate.request->workspace.string() : out.workspace;
+    out.stdin   = gate.request ? gate.request->stdin : out.stdin;
     return 0;
 }
 namespace {
@@ -236,11 +237,8 @@ bool resolve_ask(LuaRunContext& run, const std::string& label,
         denial = std::move(reason);
         return false;
     };
-    const bool skip = run.host->skip_permissions
-        ? run.host->skip_permissions()
-        : (run.host->permissions != nullptr
-            && run.host->permissions->skip_permissions());
-    if (skip) {
+    if (run.host->permissions != nullptr
+        && run.host->permissions->skip_permissions()) {
         return true;
     }
     if (run.host->unattended) {
@@ -259,9 +257,8 @@ bool resolve_ask(LuaRunContext& run, const std::string& label,
         return deny(label + ": "
             + (verdict->reason.empty() ? "rejected" : verdict->reason));
     }
-    std::function<bool(PermissionStore::Grants)> installer
-        = run.host->install_grants;
-    if (!installer && run.host->permissions != nullptr) {
+    std::function<bool(PermissionStore::Grants)> installer;
+    if (run.host->permissions != nullptr) {
         installer = [store = run.host->permissions](
                         PermissionStore::Grants g) {
             return store->install(std::move(g));
@@ -281,129 +278,103 @@ bool resolve_ask(LuaRunContext& run, const std::string& label,
     return true;
 }
 
-GateOutcome authorize_filesystem(lua_State* L, FilesystemRequest request)
+namespace {
+
+    template <typename Request, typename EvalFn, typename TargetFn,
+        typename PromptNameFn, typename PromptTargetFn>
+    GateOutcome<Request> authorize_gate(lua_State* L, const Request& request,
+        EvalFn&& evaluate, TargetFn&& log_target, PromptNameFn&& prompt_name,
+        PromptTargetFn&& prompt_target, bool log_allow, bool strict_recheck)
+    {
+        GateOutcome<Request> outcome;
+        LuaRunContext* run = run_of(L);
+        const std::string label(run->current_binding);
+        const auto allow = [&](const Request& allowed) {
+            if (log_allow) {
+                run->log.push_back({ label, log_target(allowed), true });
+            }
+            outcome.request = allowed;
+            return outcome;
+        };
+        if (!run->host->permission_context) {
+            // Trusted mode: no provider (tests, SKIP_PERMISSIONS paths).
+            return allow(request);
+        }
+        const GateEvaluation<Request> evaluation
+            = evaluate(request, run->host->permission_context());
+        if (evaluation.decision.kind == PermissionDecision::Kind::REJECT
+            || !evaluation.request) {
+            run->log.push_back({ label, log_target(request), false });
+            outcome.denial = label + ": " + evaluation.decision.reason;
+            return outcome;
+        }
+        if (evaluation.decision.kind == PermissionDecision::Kind::ACCEPT) {
+            return allow(*evaluation.request);
+        }
+        const bool allowed = resolve_ask(
+            *run, label, log_target(*evaluation.request),
+            evaluation.session_grants,
+            gate_prompt(prompt_name(*evaluation.request),
+                evaluation.decision.reason, prompt_target(*evaluation.request),
+                !evaluation.session_grants.empty(), *evaluation.request),
+            [&] {
+                const GateEvaluation<Request> current
+                    = evaluate(request, run->host->permission_context());
+                const bool verdict_ok = strict_recheck
+                    ? current.decision.kind == PermissionDecision::Kind::ACCEPT
+                    : current.decision.kind != PermissionDecision::Kind::REJECT;
+                return verdict_ok && current.request
+                    && *current.request == *evaluation.request;
+            },
+            outcome.denial);
+        return allowed ? allow(*evaluation.request) : outcome;
+    }
+
+} // namespace
+
+GateOutcome<FilesystemRequest> authorize_filesystem(
+    lua_State* L, FilesystemRequest request)
 {
-    GateOutcome outcome;
-    LuaRunContext* run = run_of(L);
-    const std::string label(run->current_binding);
-    const auto allow = [&](const FilesystemRequest& allowed) {
-        run->log.push_back(
-            { label, filesystem_target(allowed).string(), true });
-        outcome.filesystem = allowed;
-        return outcome;
-    };
-    if (!run->host->permission_context) {
-        // Trusted mode: no provider (tests, SKIP_PERMISSIONS paths).
-        return allow(request);
-    }
-    const FilesystemEvaluation evaluation
-        = evaluate_filesystem_request(request, run->host->permission_context());
-    if (!evaluation.request) {
-        run->log.push_back(
-            { label, filesystem_target(request).string(), false });
-        outcome.denial = label + ": " + evaluation.decision.reason;
-        return outcome;
-    }
-    if (evaluation.decision.kind == PermissionDecision::Kind::ACCEPT) {
-        return allow(*evaluation.request);
-    }
-    PermissionStore::Grants grants;
-    if (const auto grant = filesystem_session_grant(*evaluation.request)) {
-        grants.push_back(PermissionGrant { *grant });
-    }
-    const std::string target = filesystem_target(*evaluation.request).string();
-    const bool allowed       = resolve_ask(
-        *run, label, target, grants,
+    return authorize_gate<FilesystemRequest>(
+        L, request, evaluate_filesystem_request,
+        [](const FilesystemRequest& r) {
+            return filesystem_target(r).string();
+        },
         // The modal keys off the gate operation name ("edit", "write");
         // the dispatch log records the binding's catalog path.
-        gate_prompt(std::string(filesystem_request_name(*evaluation.request)),
-            evaluation.decision.reason, target, !grants.empty(),
-            *evaluation.request),
-        [&] {
-            const FilesystemEvaluation current = evaluate_filesystem_request(
-                request, run->host->permission_context());
-            return current.decision.kind == PermissionDecision::Kind::ACCEPT
-                && current.request && *current.request == *evaluation.request;
+        [](const FilesystemRequest& r) {
+            return std::string(filesystem_request_name(r));
         },
-        outcome.denial);
-    return allowed ? allow(*evaluation.request) : outcome;
+        [](const FilesystemRequest& r) {
+            return filesystem_target(r).string();
+        },
+        /*log_allow=*/true, /*strict_recheck=*/true);
 }
 
-GateOutcome authorize_shell(lua_State* L, const ShellRequest& request)
+GateOutcome<ShellRequest> authorize_shell(
+    lua_State* L, const ShellRequest& request)
 {
-    GateOutcome outcome;
-    LuaRunContext* run = run_of(L);
-    const std::string label(run->current_binding);
+    const std::string label(run_of(L)->current_binding);
     // No allow-path log entry: the binding records the execution outcome
     // (exit status / failure), which is what the dispatch log shows for
     // shell. resolve_ask logs denials.
-    const auto allow = [&] {
-        outcome.shell = request;
-        return outcome;
-    };
-    if (!run->host->permission_context) {
-        // Trusted mode: no provider (tests, SKIP_PERMISSIONS paths).
-        return allow();
-    }
-    const ShellEvaluation evaluation
-        = evaluate_shell_request(request, run->host->permission_context());
-    if (evaluation.decision.kind == PermissionDecision::Kind::REJECT) {
-        run->log.push_back({ label, request.command, false });
-        outcome.denial = label + ": " + evaluation.decision.reason;
-        return outcome;
-    }
-    if (evaluation.decision.kind == PermissionDecision::Kind::ACCEPT) {
-        return allow();
-    }
-    const bool allowed = resolve_ask(
-        *run, label, request.command, evaluation.session_grants,
-        gate_prompt(label, evaluation.decision.reason,
-            evaluation.request.workspace.string(),
-            !evaluation.session_grants.empty(), evaluation.request),
-        [&] {
-            const ShellEvaluation current = evaluate_shell_request(
-                request, run->host->permission_context());
-            return current.decision.kind != PermissionDecision::Kind::REJECT
-                && current.request == evaluation.request;
-        },
-        outcome.denial);
-    return allowed ? allow() : outcome;
+    return authorize_gate<ShellRequest>(
+        L, request, evaluate_shell_request,
+        [](const ShellRequest& r) { return r.command; },
+        [&](const ShellRequest&) { return label; },
+        [](const ShellRequest& r) { return r.workspace.string(); },
+        /*log_allow=*/false, /*strict_recheck=*/false);
 }
 
-GateOutcome authorize_web(lua_State* L, const WebRequest& request)
+GateOutcome<WebRequest> authorize_web(lua_State* L, const WebRequest& request)
 {
-    GateOutcome outcome;
-    LuaRunContext* run = run_of(L);
-    const std::string label(run->current_binding);
-    const auto allow = [&](const WebRequest& allowed) {
-        outcome.web = allowed;
-        return outcome;
-    };
-    if (!run->host->permission_context) {
-        return allow(request);
-    }
-    const WebEvaluation evaluation
-        = evaluate_web_request(request, run->host->permission_context());
-    if (evaluation.decision.kind == PermissionDecision::Kind::REJECT) {
-        run->log.push_back({ label, request.url, false });
-        outcome.denial = label + ": " + evaluation.decision.reason;
-        return outcome;
-    }
-    if (evaluation.decision.kind == PermissionDecision::Kind::ACCEPT) {
-        return allow(evaluation.request);
-    }
-    const bool allowed = resolve_ask(
-        *run, label, evaluation.request.url, evaluation.session_grants,
-        gate_prompt(label, evaluation.decision.reason, evaluation.request.url,
-            !evaluation.session_grants.empty(), evaluation.request),
-        [&] {
-            const WebEvaluation current
-                = evaluate_web_request(request, run->host->permission_context());
-            return current.decision.kind != PermissionDecision::Kind::REJECT
-                && current.request == evaluation.request;
-        },
-        outcome.denial);
-    return allowed ? allow(evaluation.request) : outcome;
+    const std::string label(run_of(L)->current_binding);
+    return authorize_gate<WebRequest>(
+        L, request, evaluate_web_request,
+        [](const WebRequest& r) { return r.url; },
+        [&](const WebRequest&) { return label; },
+        [](const WebRequest& r) { return r.url; },
+        /*log_allow=*/false, /*strict_recheck=*/false);
 }
 
 } // namespace imza

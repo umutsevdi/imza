@@ -18,7 +18,7 @@
 #include "common/subsystem.h"
 #include "common/types.h"
 #include "conversation/session.h"
-#include "permissions/filesystem.h"
+#include "permissions/policy.h"
 extern "C" {
 #include <lua.h>
 }
@@ -80,79 +80,33 @@ private:
 std::unique_ptr<LuaState> make_lua_state();
 std::string render_module_documentation(const LuaModule& module);
 
-// Callbacks the lua bindings use to reach the world outside the VM.
-// Empty members mean the corresponding binding is unavailable (tests,
-// headless without an environment): an empty permission_context means
-// trusted mode (the gate auto-allows every request), ask empty = ASK
-// auto-rejects, todo empty = binding returns an error.
+// Host handles the lua bindings use to reach the world outside the VM.
+// Null subsystem pointers / empty callbacks disable the corresponding
+// bindings (isolated unit tests, headless without an environment): an empty
+// permission_context means trusted mode (gates auto-allow), empty ask
+// auto-rejects ASK verdicts, null session disables todo/plan/build/session.*.
 struct LuaHost {
-    // Direct subsystem handles used by production runs; the std::function
-    // callbacks below remain optional overrides for isolated unit tests.
-    Session* session               = nullptr;
-    Environment* environment       = nullptr;
-    PermissionStore* permissions   = nullptr;
-    ProviderStore* providers       = nullptr;
-    McpSubsystem* mcp_subsystem    = nullptr;
-    BgProcessSubsystem* bg_manager = nullptr;
+    // ---- Direct subsystems (below imza_tools in the DAG) ----
+    Session* session             = nullptr;
+    Environment* environment     = nullptr;
+    PermissionStore* permissions = nullptr;
+    ProviderStore* providers     = nullptr;
+    McpSubsystem* mcp            = nullptr;
+    BgProcessSubsystem* bg       = nullptr;
 
+    // ---- Upward DAG bridges (above imza_tools: app & turn/delegation) ----
     std::function<PermissionContext()> permission_context;
     std::function<std::future<ModalResult>(ModalPayload)> ask;
-    std::function<TodoList()> todo;
-    std::function<void(TodoList)> set_todo;
-    std::function<std::string()> plan_doc;
-    std::function<std::string(std::string)> create_plan;
-    std::function<std::string(
-        const std::string&, const std::string&, std::size_t)>
-        edit_plan;
-    std::function<void()> mark_plan_seen;
-    std::function<bool()> plan_frozen;
-    // Appends one markdown entry to the session's current build log;
-    // empty means the binding is unavailable in this context.
-    std::function<std::string(std::string)> append_build_decision;
-    // True when the session is in Build mode; gates imza.build.decision.
-    std::function<bool()> build_mode;
-    std::function<bool(PermissionStore::Grants)> install_grants;
-    // MCP server sessions; empty accessor means the bindings are
-    // unavailable (no manager in this run).
-    std::function<McpSubsystem*()> mcp;
-    // True when the run's session has an interrupt pending; imza.sleep
-    // bails out on it. Empty means never interrupted (tests).
-    std::function<bool()> interrupted;
-    // Empty means the platform temporary directory.
-    std::function<std::filesystem::path()> bg_log_directory;
-    // Quarantined directory for imza.web.fetch downloads (TEMPDIR/imza/artifacts).
-    std::function<std::filesystem::path()> artifacts_directory;
-    // The session id owning background processes; wait/stop reject a pid
-    // another run started.
-    std::function<std::string()> bg_owner;
-    // Read-only session introspection for imza.session.*; empty accessors
-    // make the bindings unavailable (no session in this run).
-    struct SessionInfo {
-        std::string workspace;
-        std::string mode;
-        std::string title;
-        std::uint64_t prompt_tokens     = 0;
-        std::uint64_t completion_tokens = 0;
-        std::uint64_t total_tokens      = 0;
-        double cost                     = 0.0;
-        std::uint64_t context_used      = 0;
-        std::uint64_t context_limit     = 0;
-    };
-    std::function<SessionInfo()> session_info;
-    // Returns a copy of the conversation items so the binding can scan
-    // them outside the session lock.
-    std::function<std::vector<ConversationItem>()> search_transcript;
-    // Empty disables the imza.subagent module (children, headless).
+
     struct SpawnedAgent {
         std::size_t id = 0;
     };
     struct AgentReport {
-        std::size_t id = 0;
-        std::string status;
-        std::string output;
+        std::size_t id     = 0;
+        std::string status = { };
+        std::string output = { };
     };
-    // Starts the agents without waiting; the request is the lua call the
-    // cards attach to.
+    // Empty disables the imza.subagent module (children, headless).
     std::function<std::vector<SpawnedAgent>(const ToolCallRequest&,
         const std::vector<std::pair<std::string, std::string>>&)>
         spawn_subagents;
@@ -161,30 +115,15 @@ struct LuaHost {
         const ToolCallRequest&, const std::vector<std::size_t>&, long)>
         collect_subagents;
     std::function<std::optional<AgentReport>(std::size_t)> stop_subagent;
-    struct BgHandle {
-        std::uint64_t pid = 0;
-        std::string log;
-    };
-    // Empty pid means the spawn failed; an empty function disables bg.*.
-    std::function<BgHandle(const std::string&, std::chrono::seconds,
-        const std::string&, const std::string&,
-        const std::map<std::string, std::string>&, const std::string&)>
-        spawn_bg;
-    // nullopt for a pid this run does not own; both empty disables bg.*.
-    std::function<std::optional<BackgroundProcessStatus>(std::uint64_t,
-        std::chrono::milliseconds, std::stop_token, const std::string&)>
-        bg_wait;
-    std::function<std::optional<BackgroundProcessStatus>(
-        std::uint64_t, const std::string&)>
-        bg_stop;
+
+    // ---- Per-run capabilities & path overrides ----
     bool web_enabled   = false;
     bool shell_enabled = false;
     bool mcp_enabled   = false;
-    // Live approval-skipping switch; read at each gated call so a
-    // runtime /auto toggle reaches the sandbox without a restart. Empty
-    // means false (tests).
-    std::function<bool()> skip_permissions;
-    bool unattended = false;
+    bool unattended    = false;
+    // Optional override for imza.web.fetch download directory (tests); falls
+    // back to environment->system()->artifacts_directory or TEMPDIR/imza/artifacts.
+    std::filesystem::path artifacts_dir = { };
 };
 
 Tool make_lua_tool(LuaState& state, LuaHost host = { });

@@ -33,16 +33,7 @@ bool all_valid_utf8(std::string_view text)
 imza::LuaHost plan_session_host(imza::Session& session)
 {
     imza::LuaHost host { };
-    host.plan_doc    = [&] { return session.plan_doc(); };
-    host.create_plan = [&](std::string content) {
-        return session.create_plan(std::move(content));
-    };
-    host.edit_plan = [&](const std::string& old, const std::string& fresh,
-                         std::size_t count) {
-        return session.edit_plan(old, fresh, count);
-    };
-    host.mark_plan_seen = [&] { session.mark_plan_seen(); };
-    host.plan_frozen    = [] { return false; };
+    host.session = &session;
     return host;
 }
 
@@ -55,7 +46,6 @@ struct ShellFixture {
     std::shared_ptr<imza::WorkspaceEnvironment> workspace
         = std::make_shared<imza::WorkspaceEnvironment>();
     imza::PermissionStore store;
-    imza::PermissionStore::Grants installed;
     std::optional<imza::ToolVerdict> verdict;
     std::optional<imza::PermissionPrompt> last_prompt;
     int ask_calls         = 0;
@@ -68,19 +58,17 @@ struct ShellFixture {
         return store.install(grants);
     }
 
+    imza::PermissionStore::Grants grants() const { return *store.snapshot(); }
+
     imza::LuaHost host()
     {
         store.set_skip_permissions(skip_permissions);
         imza::LuaHost host;
         host.shell_enabled      = shell_enabled;
-        host.skip_permissions   = [this] { return store.skip_permissions(); };
+        host.permissions        = &store;
         host.permission_context = [this] {
             return imza::PermissionContext { system, workspace,
                 store.snapshot(), imza::SessionMode::BUILD };
-        };
-        host.install_grants = [this](imza::PermissionStore::Grants grants) {
-            installed.insert(installed.end(), grants.begin(), grants.end());
-            return store.install(std::move(grants));
         };
         if (attendable) {
             host.ask = [this](imza::ModalPayload payload) {
@@ -650,10 +638,9 @@ TEST_CASE("bindings outside the workspace return an error value")
 
 TEST_CASE("todo bindings read and write the shared task board")
 {
+    imza::Session session;
     imza::LuaHost host { };
-    imza::TodoList board;
-    host.todo     = [&board] { return board; };
-    host.set_todo = [&board](imza::TodoList todo) { board = std::move(todo); };
+    host.session = &session;
 
     const imza::ToolOutput set
         = imza::test::run_lua("imza.todo.set({"
@@ -661,23 +648,21 @@ TEST_CASE("todo bindings read and write the shared task board")
                               "{content = 'second'},"
                               "{content = 'third', status = 'completed'},"
                               "{content = 'fourth', status = 'cancelled'}})",
-            std::move(host));
+            host);
     CHECK(set.kind == imza::ToolOutput::Kind::OUTPUT);
-    REQUIRE(board.items.size() == 4);
-    CHECK(board.items[0].content == "first");
-    CHECK(board.items[0].status == imza::TodoItem::Status::IN_PROGRESS);
-    CHECK(board.items[1].status == imza::TodoItem::Status::PENDING);
-    CHECK(board.items[2].status == imza::TodoItem::Status::COMPLETED);
-    CHECK(board.items[3].status == imza::TodoItem::Status::CANCELLED);
+    const auto board = session.todo();
+    REQUIRE(board->items.size() == 4);
+    CHECK(board->items[0].content == "first");
+    CHECK(board->items[0].status == imza::TodoItem::Status::IN_PROGRESS);
+    CHECK(board->items[1].status == imza::TodoItem::Status::PENDING);
+    CHECK(board->items[2].status == imza::TodoItem::Status::COMPLETED);
+    CHECK(board->items[3].status == imza::TodoItem::Status::CANCELLED);
 
-    imza::LuaHost host2 { };
-    host2.todo     = [&board] { return board; };
-    host2.set_todo = [&board](imza::TodoList todo) { board = std::move(todo); };
     const imza::ToolOutput get
         = imza::test::run_lua("local rows = imza.todo.get()\n"
                               "print(#rows, rows[1].content, rows[1].status, "
                               "rows[2].status, rows[3].status, rows[4].status)",
-            std::move(host2));
+            host);
     CHECK(get.text
         == "4    first    in_progress    pending    completed    cancelled\n");
 
@@ -779,14 +764,9 @@ TEST_CASE("plan edit requires a prior read and patches the current document")
 
 TEST_CASE("plan mutations are rejected while frozen in build mode")
 {
-    imza::LuaHost host { };
-    host.plan_doc    = [] { return std::string { }; };
-    host.create_plan = [](std::string) { return std::string { }; };
-    host.edit_plan   = [](const std::string&, const std::string&, std::size_t) {
-        return std::string { };
-    };
-    host.mark_plan_seen = [] { };
-    host.plan_frozen    = [] { return true; };
+    imza::Session session;
+    session.set_mode(imza::Session::Mode::BUILD);
+    imza::LuaHost host = plan_session_host(session);
 
     const imza::ToolOutput out = imza::test::run_lua(
         "imza.plan.create('# Requirements')\nprint('dead')", host);
@@ -820,11 +800,8 @@ TEST_CASE("plan bindings are unavailable without host callbacks")
 TEST_CASE("build decision appends to the current build log")
 {
     imza::Session session;
-    imza::LuaHost host         = plan_session_host(session);
-    host.append_build_decision = [&](std::string entry) {
-        return session.append_build_decision(std::move(entry));
-    };
-    host.build_mode = [] { return true; };
+    session.set_mode(imza::Session::Mode::BUILD);
+    imza::LuaHost host = plan_session_host(session);
 
     REQUIRE(
         imza::test::run_lua("imza.build.decision('chose A over B')", host).kind
@@ -851,11 +828,8 @@ TEST_CASE("build decision appends to the current build log")
 TEST_CASE("build decision is rejected outside Build mode")
 {
     imza::Session session;
-    imza::LuaHost host         = plan_session_host(session);
-    host.append_build_decision = [&](std::string entry) {
-        return session.append_build_decision(std::move(entry));
-    };
-    host.build_mode = [] { return false; };
+    session.set_mode(imza::Session::Mode::PLAN);
+    imza::LuaHost host = plan_session_host(session);
 
     const imza::ToolOutput out = imza::test::run_lua(
         "imza.build.decision('nope')\nprint('dead')", host);
@@ -1115,7 +1089,7 @@ TEST_CASE("imza.sh applies the native approval and session grant flow")
     CHECK(shell_request.command == "echo $HOME");
     CHECK(shell_request.timeout == std::chrono::seconds(10));
     CHECK_FALSE(once.last_prompt->allow_for_session);
-    CHECK(once.installed.empty());
+    CHECK(once.grants().empty());
 
     ShellFixture session;
     session.verdict
@@ -1133,8 +1107,9 @@ TEST_CASE("imza.sh applies the native approval and session grant flow")
     CHECK(session.last_prompt->reason.find(imza::test::mutating_program())
         != std::string::npos);
     CHECK(session.last_prompt->allow_for_session);
-    REQUIRE(session.installed.size() == 1);
-    CHECK(std::get<imza::ShellCommandGrant>(session.installed.front()).program
+    const auto session_grants = session.grants();
+    REQUIRE(session_grants.size() == 1);
+    CHECK(std::get<imza::ShellCommandGrant>(session_grants.front()).program
         == imza::test::mutating_program());
 
     ShellFixture rejected;
@@ -1146,7 +1121,7 @@ TEST_CASE("imza.sh applies the native approval and session grant flow")
     REQUIRE(rejected.ask_calls == 1);
     CHECK(denied.kind == imza::ToolOutput::Kind::ERROR);
     CHECK(denied.text.find("no thanks") != std::string::npos);
-    CHECK(rejected.installed.empty());
+    CHECK(rejected.grants().empty());
 }
 
 TEST_CASE("imza.sh accepts pre-installed grants and skip-permissions silently")
@@ -2034,47 +2009,37 @@ TEST_CASE("session.info reports host snapshot and errors when unwired")
     CHECK(missing.kind == imza::ToolOutput::Kind::ERROR);
     CHECK(missing.text.find("unavailable") != std::string::npos);
 
+    imza::Session session;
+    session.set_title("T");
+    session.apply(
+        imza::make_usage_event({ .prompt = 10, .completion = 5, .total = 15 }),
+        imza::ModelPricing { });
     imza::LuaHost host;
-    host.session_info = [] {
-        return imza::LuaHost::SessionInfo {
-            .workspace         = "/tmp/ws",
-            .mode              = "plan",
-            .title             = "T",
-            .prompt_tokens     = 10,
-            .completion_tokens = 5,
-            .total_tokens      = 15,
-            .cost              = 0.5,
-            .context_used      = 10,
-            .context_limit     = 1000,
-        };
-    };
+    host.session = &session;
     const imza::ToolOutput out = imza::test::run_lua(
         "local info = imza.session.info()\n"
-        "print(info.workspace, info.mode, info.title, info.usage.total, "
+        "print(info.mode, info.title, info.usage.total, "
         "info.context.used .. '/' .. info.context.limit)",
-        std::move(host));
+        host);
     CHECK(out.kind == imza::ToolOutput::Kind::OUTPUT);
-    CHECK(out.text == "/tmp/ws    plan    T    15    10/1000\n");
+    CHECK(out.text == "plan    T    15    10/0\n");
 }
 
 TEST_CASE("session.search finds transcript matches with limit and reverse")
 {
+    imza::Session session;
+    session.append_item(imza::UserTurn { "find the alpha needle here" });
+    session.append_item(imza::AssistantTurn { .markdown = "no match" });
+    session.append_item(imza::ToolCall { .args = "{\"q\":\"alpha\"}" });
+    session.append_item(imza::UserTurn { "alpha again at the end" });
     imza::LuaHost host;
-    std::vector<imza::ConversationItem> items;
-    items.push_back(imza::UserTurn { "find the alpha needle here" });
-    items.push_back(imza::AssistantTurn { .markdown = "no match" });
-    items.push_back(imza::ToolCall { .args = "{\"q\":\"alpha\"}" });
-    items.push_back(imza::UserTurn { "alpha again at the end" });
-    host.search_transcript = [&] { return items; };
+    host.session = &session;
 
     const imza::ToolOutput out = imza::test::run_lua(
         "local hits = imza.session.search('alpha')\n"
         "for _, h in ipairs(hits) do print(h.index, h.kind) end\n"
         "print('count', #hits)",
-        std::move(host));
-    // run_lua takes the host by value and moves from it, so restore the
-    // transcript hook for the follow-up scripts below.
-    host.search_transcript = [&] { return items; };
+        host);
     CHECK(out.kind == imza::ToolOutput::Kind::OUTPUT);
     CHECK(out.text.find("count    3") != std::string::npos);
     // Tool calls contribute their args as a separate haystack kind.

@@ -1,20 +1,11 @@
 #pragma once
 
-#include <chrono>
-#include <filesystem>
-#include <vector>
-
 #include "common/permission_request.h"
-#include "permissions/filesystem.h"
-#include "permissions/permission_store.h"
+#include "permissions/policy.h"
 
 namespace imza {
 
-struct ShellEvaluation {
-    PermissionDecision decision;
-    ShellRequest request;
-    PermissionStore::Grants session_grants;
-};
+using ShellEvaluation = GateEvaluation<ShellRequest>;
 
 // The shell gate: turns a command into a verdict through the read-only
 // catalogs and session grants from permissions/shell_analysis.h.

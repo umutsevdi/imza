@@ -14,22 +14,16 @@ namespace {
     int binding_build_decision(lua_State* L)
     {
         const std::string entry = luaL_checkstring(L, 1);
-        LuaRunContext* run      = run_of(L);
-        if (!run->host->append_build_decision && run->host->session == nullptr) {
+        Session* session        = run_of(L)->host->session;
+        if (session == nullptr) {
             return binding_error(
                 L, "build.decision: unavailable in this context");
         }
-        const bool is_build = run->host->build_mode
-            ? run->host->build_mode()
-            : (run->host->session != nullptr
-                && run->host->session->mode() == Session::Mode::BUILD);
-        if (!is_build) {
+        if (session->mode() != Session::Mode::BUILD) {
             return binding_error(
                 L, "build.decision: only available in Build mode");
         }
-        const std::string error = run->host->append_build_decision
-            ? run->host->append_build_decision(entry)
-            : run->host->session->append_build_decision(entry);
+        const std::string error = session->append_build_decision(entry);
         if (!error.empty()) {
             record_call(L, "build.decision", "", false);
             return binding_error(L, "build.decision: " + error, true);

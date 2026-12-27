@@ -6,6 +6,7 @@
 #include "permissions/shell_analysis.h"
 #include "platform/config.h"
 #include "mcp/mcp_subsystem.h"
+#include "workspace/skill_subsystem.h"
 #include "workspace/skills.h"
 
 #include <algorithm>
@@ -184,6 +185,33 @@ bool save_skill_policies(
         return false;
     }
     return true;
+}
+
+void remove_skill_by_name(ApplicationState& state, const std::string& name)
+{
+    if (!state.skill_subsystem) {
+        return;
+    }
+    for (const Skill& skill : state.environment->skills()) {
+        if (skill.name == name) {
+            state.skill_subsystem->remove_path(skill.path);
+            return;
+        }
+    }
+}
+
+void search_remote_skills(ApplicationState& state, const std::string& query)
+{
+    if (state.skill_subsystem) {
+        state.skill_subsystem->search(query);
+    }
+}
+
+void install_remote_skill(ApplicationState& state, const RemoteSkill& skill)
+{
+    if (state.skill_subsystem) {
+        state.skill_subsystem->install(skill);
+    }
 }
 
 MigrationApplied import_migration(

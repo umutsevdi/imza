@@ -4,7 +4,7 @@
 #include "common/util.h"
 #include "network/network.h"
 #include "network/web.h"
-#include "permissions/web.h"
+#include "permissions/web_gate.h"
 #include "tools/web.h"
 #include "workspace/environment.h"
 
@@ -195,8 +195,8 @@ namespace {
         LuaRunContext* run = run_of(L);
         std::filesystem::path artifacts_dir;
         if (download) {
-            if (run->host->artifacts_directory) {
-                artifacts_dir = run->host->artifacts_directory();
+            if (!run->host->artifacts_dir.empty()) {
+                artifacts_dir = run->host->artifacts_dir;
             } else if (run->host->environment != nullptr) {
                 if (const auto sys = run->host->environment->system()) {
                     artifacts_dir = sys->artifacts_directory;
@@ -223,9 +223,6 @@ namespace {
         HttpFetchResponse resp;
 
         const auto is_interrupted = [host = run->host]() -> bool {
-            if (host->interrupted) {
-                return host->interrupted();
-            }
             return host->session != nullptr
                 && host->session->interrupt_requested();
         };
@@ -284,13 +281,13 @@ namespace {
                 req.filename = derive_artifact_filename(parsed);
             }
 
-            const GateOutcome gate = authorize_web(L, req);
+            const GateOutcome<WebRequest> gate = authorize_web(L, req);
             if (!gate) {
                 cleanup_tmp();
                 return binding_error(L, gate.denial, true);
             }
-            current_url = gate.web->url;
-            method      = gate.web->method;
+            current_url = gate.request->url;
+            method      = gate.request->method;
 
             std::string err;
             Status st = run_transfer(
@@ -303,10 +300,10 @@ namespace {
                 if (!unrestricted) {
                     PermissionPrompt prompt { "web.fetch",
                         "Download large file to artifacts",
-                        "downloading '" + gate.web->filename + "' ("
+                        "downloading '" + gate.request->filename + "' ("
                             + format_size_hint(resp.headers)
                             + ") exceeds the 50 MB automatic limit",
-                        current_url, false, "", *gate.web };
+                        current_url, false, "", *gate.request };
                     std::string denial;
                     if (!resolve_ask(*run, "web.fetch", current_url, { },
                             std::move(prompt), [] { return true; }, denial)) {

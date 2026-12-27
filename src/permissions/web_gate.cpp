@@ -1,4 +1,4 @@
-#include "permissions/web.h"
+#include "permissions/web_gate.h"
 
 #include "common/url.h"
 #include "common/util.h"

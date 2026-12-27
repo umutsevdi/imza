@@ -246,33 +246,14 @@ namespace {
 
         void _remove_by_name(const std::string& name)
         {
-            if (!_state->skill_subsystem) {
-                return;
-            }
-            for (const Skill& skill : _state->environment->skills()) {
-                if (skill.name == name) {
-                    _state->skill_subsystem->remove_path(skill.path);
-                    return;
-                }
-            }
+            remove_skill_by_name(*_state, name);
         }
 
         // Rebuilds the row list from the discovered catalogue, picking up
         // skills installed or removed since the modal opened.
         void _refresh_entries()
         {
-            const std::vector<Skill> catalog = _state->environment->skills();
-            const Config config              = _state->providers->config();
-            std::vector<SkillsEntry> fresh;
-            fresh.reserve(catalog.size());
-            for (const Skill& skill : catalog) {
-                const std::string root
-                    = skill.scope == Skill::Scope::PROJECT && skill.project_root
-                    ? skill.project_root->string()
-                    : std::string { };
-                fresh.push_back({ skill.name, skill.description, root,
-                    skill_policy(config, skill), skill.bundled });
-            }
+            std::vector<SkillsEntry> fresh = skills_entries(*_state);
             if (fresh == _entries) {
                 return;
             }
@@ -477,15 +458,13 @@ namespace {
             }
             _searched        = _query;
             _search_selected = 0;
-            if (_state->skill_subsystem) {
-                _state->skill_subsystem->search(_query);
-            }
+            search_remote_skills(*_state, _query);
         }
 
         void _install(const RemoteSkill& skill)
         {
-            if (!_installed.contains(skill.slug) && _state->skill_subsystem) {
-                _state->skill_subsystem->install(skill);
+            if (!_installed.contains(skill.slug)) {
+                install_remote_skill(*_state, skill);
             }
         }
 

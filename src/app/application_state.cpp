@@ -4,7 +4,7 @@
 
 #include "app/flows.h"
 #include "permissions/evaluator.h"
-#include "permissions/filesystem.h"
+#include "permissions/policy.h"
 #include "permissions/permission_store.h"
 #include "platform/command_runner.h"
 #include "platform/credential_subsystem.h"
@@ -38,12 +38,12 @@ namespace {
     LuaHost lua_host(ApplicationState* state)
     {
         LuaHost host;
-        host.session       = state->session.get();
-        host.environment   = state->environment.get();
-        host.permissions   = state->permissions.get();
-        host.providers     = state->providers.get();
-        host.mcp_subsystem = state->mcp.get();
-        host.bg_manager    = state->bg_processes.get();
+        host.session     = state->session.get();
+        host.environment = state->environment.get();
+        host.permissions = state->permissions.get();
+        host.providers   = state->providers.get();
+        host.mcp         = state->mcp.get();
+        host.bg          = state->bg_processes.get();
         host.permission_context = [state] {
             return state->environment && state->permissions
                 ? permission_context_for(*state, state->session->mode())

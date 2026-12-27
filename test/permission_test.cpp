@@ -12,11 +12,11 @@
 #include "common/json.h"
 #include "network/json_io.h"
 #include "permissions/evaluator.h"
-#include "permissions/filesystem.h"
+#include "permissions/filesystem_gate.h"
 #include "permissions/permission_store.h"
-#include "permissions/shell.h"
+#include "permissions/shell_gate.h"
 #include "permissions/shell_analysis.h"
-#include "permissions/web.h"
+#include "permissions/web_gate.h"
 #include "platform/config.h"
 #include "mcp/mcp_subsystem.h"
 #include "test_fs.h"
@@ -1061,7 +1061,8 @@ TEST_CASE("shell policy reuses, combines, and broadens session grants")
     const ShellEvaluation redirected = evaluate("ls > files.txt");
     CHECK(redirected.decision.kind == PermissionDecision::Kind::ASK);
     CHECK(redirected.session_grants.empty());
-    CHECK(redirected.request.command == "ls > files.txt");
+    REQUIRE(redirected.request.has_value());
+    CHECK(redirected.request->command == "ls > files.txt");
 
     // A program-wide grant covers the program, not the options that make
     // it read configuration or run another program.

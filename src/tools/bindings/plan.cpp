@@ -8,44 +8,28 @@ extern "C" {
 namespace imza {
 namespace {
 
-    // Session-state mutation, like imza.todo.*: not gated by the
-    // permission layer, but frozen while a build stint holds the doc
-    // as its contract.
-    bool plan_frozen(lua_State* L)
+    Session* check_plan_writable(lua_State* L, const std::string& binding)
     {
-        LuaRunContext* run = run_of(L);
-        if (run->host->plan_frozen) {
-            return run->host->plan_frozen();
+        Session* session = run_of(L)->host->session;
+        if (session == nullptr) {
+            binding_error(L, binding + ": unavailable in this context");
+            return nullptr;
         }
-        return run->host->session != nullptr
-            && run->host->session->mode() == Session::Mode::BUILD;
-    }
-
-    int plan_guard(lua_State* L, const std::string& binding, bool available)
-    {
-        if (plan_frozen(L)) {
-            return binding_error(L, binding + ": unavailable in Build mode");
+        if (session->mode() == Session::Mode::BUILD) {
+            binding_error(L, binding + ": unavailable in Build mode");
+            return nullptr;
         }
-        if (!available) {
-            return binding_error(L, binding + ": unavailable in this context");
-        }
-        return 0;
+        return session;
     }
 
     int binding_plan_get(lua_State* L)
     {
-        LuaRunContext* run = run_of(L);
-        if (!run->host->plan_doc && run->host->session == nullptr) {
+        Session* session = run_of(L)->host->session;
+        if (session == nullptr) {
             return binding_error(L, "plan.get: unavailable in this context");
         }
-        const std::string content = run->host->plan_doc
-            ? run->host->plan_doc()
-            : run->host->session->plan_doc();
-        if (run->host->mark_plan_seen) {
-            run->host->mark_plan_seen();
-        } else if (run->host->session != nullptr) {
-            run->host->session->mark_plan_seen();
-        }
+        const std::string content = session->plan_doc();
+        session->mark_plan_seen();
         record_call(L, "plan.get", "", true);
         lua_pushlstring(L, content.data(), content.size());
         return 1;
@@ -54,15 +38,8 @@ namespace {
     int binding_plan_create(lua_State* L)
     {
         const std::string doc = luaL_checkstring(L, 1);
-        LuaRunContext* run    = run_of(L);
-        const int guard       = plan_guard(L, "plan.create",
-            run->host->create_plan != nullptr || run->host->session != nullptr);
-        if (guard != 0) {
-            return guard;
-        }
-        const std::string error = run->host->create_plan
-            ? run->host->create_plan(doc)
-            : run->host->session->create_plan(doc);
+        Session* session      = check_plan_writable(L, "plan.create");
+        const std::string error = session->create_plan(doc);
         if (!error.empty()) {
             record_call(L, "plan.create", "", false);
             return binding_error(L, "plan.create: " + error, true);
@@ -85,15 +62,8 @@ namespace {
         if (old.empty()) {
             return binding_error(L, "plan.edit: old must be non-empty");
         }
-        LuaRunContext* run = run_of(L);
-        const int guard    = plan_guard(L, "plan.edit",
-            run->host->edit_plan != nullptr || run->host->session != nullptr);
-        if (guard != 0) {
-            return guard;
-        }
-        const std::string error = run->host->edit_plan
-            ? run->host->edit_plan(old, fresh, count)
-            : run->host->session->edit_plan(old, fresh, count);
+        Session* session        = check_plan_writable(L, "plan.edit");
+        const std::string error = session->edit_plan(old, fresh, count);
         if (!error.empty()) {
             record_call(L, "plan.edit", "", false);
             return binding_error(L, error, true);

@@ -61,8 +61,10 @@ TEST_CASE("imza.sleep rejects a negative duration")
 
 TEST_CASE("imza.sleep bails out when the turn is interrupted")
 {
+    imza::Session session;
+    session.request_interrupt();
     imza::LuaHost host;
-    host.interrupted = [] { return true; };
+    host.session = &session;
     const imza::ToolOutput out
         = imza::test::run_lua("imza.sleep(60)\nprint('dead')", host);
     CHECK(out.kind == imza::ToolOutput::Kind::ERROR);
@@ -72,21 +74,32 @@ TEST_CASE("imza.sleep bails out when the turn is interrupted")
 
 TEST_CASE("the background timeout is clamped to the ceiling")
 {
-    // Timeouts clamp rather than fail, so the ceiling shows up as the value
-    // the host is handed.
+    // Timeouts clamp rather than fail, so the ceiling shows up on the
+    // authorized ShellRequest handed to the permission gate.
+    imza::PermissionStore store;
+    imza::BgProcessSubsystem manager;
     std::chrono::seconds seen_timeout { 0 };
     imza::LuaHost host;
     host.shell_enabled = true;
-    host.spawn_bg
-        = [&](const std::string&, std::chrono::seconds timeout,
-              const std::string&, const std::string&,
-              const std::map<std::string, std::string>&, const std::string&) {
-              seen_timeout = timeout;
-              return imza::LuaHost::BgHandle { 4242, "" };
-          };
+    host.bg            = &manager;
+    host.permissions   = &store;
+    host.permission_context = [&store] {
+        return imza::PermissionContext {
+            .grants = store.snapshot(),
+            .mode   = imza::SessionMode::BUILD,
+        };
+    };
+    host.ask = [&](imza::ModalPayload payload) {
+        const auto& prompt = std::get<imza::PermissionPrompt>(payload);
+        seen_timeout = std::get<imza::ShellRequest>(prompt.request).timeout;
+        std::promise<imza::ModalResult> promise;
+        promise.set_value(
+            imza::ToolVerdict { imza::ToolDecision::REJECT, "probe" });
+        return promise.get_future();
+    };
     const imza::ToolOutput out
-        = imza::test::run_lua("imza.bg.shell('true', 9999)", host);
-    CHECK(out.kind == imza::ToolOutput::Kind::OUTPUT);
+        = imza::test::run_lua("imza.bg.shell('serve', 9999)", host);
+    CHECK(out.kind == imza::ToolOutput::Kind::ERROR);
     CHECK(seen_timeout == std::chrono::seconds(600));
 }
 
@@ -102,12 +115,10 @@ TEST_CASE("imza.bg.shell fails closed without a background host")
 
 TEST_CASE("imza.bg.shell rejects chained commands")
 {
+    imza::BgProcessSubsystem manager;
     imza::LuaHost host;
     host.shell_enabled = true;
-    host.spawn_bg
-        = [](const std::string&, std::chrono::seconds, const std::string&,
-              const std::string&, const std::map<std::string, std::string>&,
-              const std::string&) { return imza::LuaHost::BgHandle { 1, "" }; };
+    host.bg            = &manager;
     const imza::ToolOutput out
         = imza::test::run_lua("imza.bg.shell('true && true')", host);
     CHECK(out.kind == imza::ToolOutput::Kind::ERROR);
@@ -116,12 +127,10 @@ TEST_CASE("imza.bg.shell rejects chained commands")
 
 TEST_CASE("imza.bg.shell is gated by the shell capability")
 {
+    imza::BgProcessSubsystem manager;
     imza::LuaHost host;
     host.shell_enabled = false;
-    host.spawn_bg
-        = [](const std::string&, std::chrono::seconds, const std::string&,
-              const std::string&, const std::map<std::string, std::string>&,
-              const std::string&) { return imza::LuaHost::BgHandle { 1, "" }; };
+    host.bg            = &manager;
     const imza::ToolOutput out
         = imza::test::run_lua("imza.bg.shell('true')", host);
     CHECK(out.kind == imza::ToolOutput::Kind::ERROR);
@@ -130,40 +139,53 @@ TEST_CASE("imza.bg.shell is gated by the shell capability")
 
 TEST_CASE("imza.bg.shell hands the authorized command to the host")
 {
-    std::string seen_command;
-    std::string seen_workspace;
+    imza::BgProcessSubsystem manager;
     imza::LuaHost host;
     host.shell_enabled = true;
-    host.spawn_bg
-        = [&](const std::string& command, std::chrono::seconds,
-              const std::string& workspace, const std::string&,
-              const std::map<std::string, std::string>&, const std::string&) {
-              seen_command   = command;
-              seen_workspace = workspace;
-              return imza::LuaHost::BgHandle { 7, "" };
-          };
-    const imza::ToolOutput out
-        = imza::test::run_lua("imza.bg.shell('echo hi', 300)", host);
-    CHECK(out.kind == imza::ToolOutput::Kind::OUTPUT);
-    CHECK(seen_command == "echo hi");
+    host.bg            = &manager;
+    const imza::ToolOutput out = imza::test::run_lua(
+        "local h = imza.bg.shell('echo hi', 300)\n"
+        "local s = imza.bg.wait(h.pid)\n"
+        "print(s.status, s.exit_code)\n"
+        "print(h.log)",
+        host);
+    REQUIRE(out.kind == imza::ToolOutput::Kind::OUTPUT);
+    CHECK(out.text.find("OK    0") != std::string::npos);
+    std::istringstream lines(out.text);
+    std::string status_line;
+    std::string log_path;
+    std::getline(lines, status_line);
+    std::getline(lines, log_path);
+    CHECK(imza::test::read_all(log_path).find("hi") != std::string::npos);
 }
 
 TEST_CASE("imza.bg.shell passes the env table to the host")
 {
+    imza::PermissionStore store;
+    imza::BgProcessSubsystem manager;
     std::map<std::string, std::string> seen_env;
     imza::LuaHost host;
     host.shell_enabled = true;
-    host.spawn_bg
-        = [&](const std::string&, std::chrono::seconds, const std::string&,
-              const std::string&, const std::map<std::string, std::string>& env,
-              const std::string&) {
-              seen_env = env;
-              return imza::LuaHost::BgHandle { 7, "" };
-          };
+    host.bg            = &manager;
+    host.permissions   = &store;
+    host.permission_context = [&store] {
+        return imza::PermissionContext {
+            .grants = store.snapshot(),
+            .mode   = imza::SessionMode::BUILD,
+        };
+    };
+    host.ask = [&](imza::ModalPayload payload) {
+        const auto& prompt = std::get<imza::PermissionPrompt>(payload);
+        seen_env = std::get<imza::ShellRequest>(prompt.request).env;
+        std::promise<imza::ModalResult> promise;
+        promise.set_value(
+            imza::ToolVerdict { imza::ToolDecision::REJECT, "probe" });
+        return promise.get_future();
+    };
     const imza::ToolOutput out = imza::test::run_lua(
         "imza.bg.shell('serve', nil, nil, { PORT = '8080', DEBUG = '1' })",
         host);
-    CHECK(out.kind == imza::ToolOutput::Kind::OUTPUT);
+    CHECK(out.kind == imza::ToolOutput::Kind::ERROR);
     CHECK(seen_env.size() == 2);
     CHECK(seen_env.at("PORT") == "8080");
     CHECK(seen_env.at("DEBUG") == "1");
@@ -234,19 +256,7 @@ TEST_CASE("imza.bg.shell returns the pid and a log that fills as it runs")
     imza::BgProcessSubsystem manager;
     imza::LuaHost host;
     host.shell_enabled = true;
-    host.spawn_bg = [&](const std::string& command,
-                        std::chrono::seconds timeout, const std::string& ws,
-                        const std::string& log,
-                        const std::map<std::string, std::string>& env,
-                        const std::string&) {
-        const auto handle = manager.start(command, timeout, ws, log, env);
-        return handle ? imza::LuaHost::BgHandle { handle->pid, handle->log }
-                      : imza::LuaHost::BgHandle { };
-    };
-    host.bg_wait = [&](std::uint64_t pid, std::chrono::milliseconds timeout,
-                       std::stop_token, const std::string&) {
-        return manager.wait(pid, timeout);
-    };
+    host.bg            = &manager;
 
     const std::string command = imza::test::fixture_command("tick");
     const imza::ToolOutput out
@@ -286,22 +296,7 @@ TEST_CASE("imza.bg.wait with a timeout leaves the process running")
     imza::BgProcessSubsystem manager;
     imza::LuaHost host;
     host.shell_enabled = true;
-    host.spawn_bg = [&](const std::string& command,
-                        std::chrono::seconds timeout, const std::string& ws,
-                        const std::string& log,
-                        const std::map<std::string, std::string>& env,
-                        const std::string&) {
-        const auto handle = manager.start(command, timeout, ws, log, env);
-        return handle ? imza::LuaHost::BgHandle { handle->pid, handle->log }
-                      : imza::LuaHost::BgHandle { };
-    };
-    host.bg_wait = [&](std::uint64_t pid, std::chrono::milliseconds timeout,
-                       std::stop_token, const std::string&) {
-        return manager.wait(pid, timeout);
-    };
-    host.bg_stop = [&](std::uint64_t pid, const std::string&) {
-        return manager.stop_process(pid);
-    };
+    host.bg            = &manager;
 
     const std::string script = "local h = imza.bg.shell([["
         + imza::test::sleep_seconds(5)
@@ -343,15 +338,10 @@ TEST_CASE("imza.bg.wait with a timeout leaves the process running")
 
 TEST_CASE("imza.bg.wait and imza.bg.stop reject an unknown pid")
 {
+    imza::BgProcessSubsystem manager;
     imza::LuaHost host;
     host.shell_enabled = true;
-    host.bg_wait = [](std::uint64_t, std::chrono::milliseconds, std::stop_token,
-                       const std::string&) {
-        return std::optional<imza::BackgroundProcessStatus>();
-    };
-    host.bg_stop = [](std::uint64_t, const std::string&) {
-        return std::optional<imza::BackgroundProcessStatus>();
-    };
+    host.bg            = &manager;
     const imza::ToolOutput wait
         = imza::test::run_lua("imza.bg.wait(99999)", host);
     CHECK(wait.kind == imza::ToolOutput::Kind::ERROR);
@@ -370,19 +360,7 @@ TEST_CASE("imza.bg.wait credits the blocked time back to the budget")
     imza::BgProcessSubsystem manager;
     imza::LuaHost host;
     host.shell_enabled = true;
-    host.spawn_bg = [&](const std::string& command,
-                        std::chrono::seconds timeout, const std::string& ws,
-                        const std::string& log,
-                        const std::map<std::string, std::string>& env,
-                        const std::string&) {
-        const auto handle = manager.start(command, timeout, ws, log, env);
-        return handle ? imza::LuaHost::BgHandle { handle->pid, handle->log }
-                      : imza::LuaHost::BgHandle { };
-    };
-    host.bg_wait = [&](std::uint64_t pid, std::chrono::milliseconds timeout,
-                       std::stop_token, const std::string&) {
-        return manager.wait(pid, timeout);
-    };
+    host.bg            = &manager;
     const std::string script = "local h = imza.bg.shell([["
         + imza::test::sleep_seconds(1)
         + "]])\n"
