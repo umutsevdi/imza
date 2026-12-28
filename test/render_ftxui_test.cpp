@@ -382,9 +382,13 @@ TEST_CASE("keep_selection_visible clamps the scroll offset to the row count")
 
 TEST_CASE("kitty protocol events normalize onto the legacy keys")
 {
+    using imza::is_clear_input;
+    using imza::is_delete_word;
+    using imza::is_newline_key;
     using imza::normalize_kitty_event;
     using E = ftxui::Event;
     CHECK(normalize_kitty_event(E::Special("\x1B[27u")) == E::Escape);
+    CHECK(normalize_kitty_event(E::Special("\x1B[27;1u")) == E::Escape);
     CHECK(normalize_kitty_event(E::Special("\x1B[9;2u")) == E::TabReverse);
     CHECK(normalize_kitty_event(E::Special("\x1B[99;5u")) == E::CtrlC);
     CHECK(normalize_kitty_event(E::Special("\x1B[69;6u"))
@@ -395,6 +399,57 @@ TEST_CASE("kitty protocol events normalize onto the legacy keys")
     CHECK(normalize_kitty_event(E::Special("\x1B[13;2u"))
         == E::Special("\x1B[13;2u"));
     CHECK(normalize_kitty_event(E::Character("a")) == E::Character("a"));
+
+    // Lock bits (CapsLock=64, NumLock=128) emitted by Windows Terminal and
+    // Kitty on functional keys must not break Esc or modified editing keys.
+    CHECK(normalize_kitty_event(E::Special("\x1B[27;65u")) == E::Escape);
+    CHECK(normalize_kitty_event(E::Special("\x1B[27;129u")) == E::Escape);
+    CHECK(normalize_kitty_event(E::Special("\x1B[27;193u")) == E::Escape);
+    CHECK(normalize_kitty_event(E::Special("\x1B[27;129:1u")) == E::Escape);
+    CHECK(normalize_kitty_event(E::Special("\x1B[27;129:3u"))
+        == E::Special("\x1B[27;129:3u")); // key release ignored
+    CHECK(normalize_kitty_event(E::Special("\x1B[27;9u"))
+        == E::Special("\x1B[27;9u")); // Super+Esc stays distinct
+    CHECK(normalize_kitty_event(E::Special("\x1B[9;129u")) == E::Tab);
+    CHECK(normalize_kitty_event(E::Special("\x1B[9;130u")) == E::TabReverse);
+    CHECK(normalize_kitty_event(E::Special("\x1B[13;129u")) == E::Return);
+    CHECK(normalize_kitty_event(E::Special("\x1B[127;129u")) == E::Backspace);
+
+    // Shift+Enter, Shift+Backspace, Ctrl+Backspace, Shift+Delete with NumLock
+    // and/or CapsLock active.
+    CHECK(is_newline_key(normalize_kitty_event(E::Special("\x1B[13;130u"))));
+    CHECK(is_newline_key(normalize_kitty_event(E::Special("\x1B[13;66u"))));
+    CHECK(is_newline_key(normalize_kitty_event(E::Special("\x1B[13;194u"))));
+    CHECK(is_delete_word(normalize_kitty_event(E::Special("\x1B[127;130u"))));
+    CHECK(is_delete_word(normalize_kitty_event(E::Special("\x1B[127;133u"))));
+    CHECK(is_delete_word(normalize_kitty_event(E::Special("\x1B[127;69u"))));
+    CHECK(is_clear_input(normalize_kitty_event(E::Special("\x1B[3;130u"))));
+
+    // CSI ~ and cursor keys with lock bits stripped; bracketed paste untouched.
+    CHECK(is_clear_input(normalize_kitty_event(E::Special("\x1B[3;130~"))));
+    CHECK(is_delete_word(normalize_kitty_event(E::Special("\x1B[3;133~"))));
+    CHECK(normalize_kitty_event(E::Special("\x1B[3;129~")) == E::Delete);
+    CHECK(normalize_kitty_event(E::Special("\x1B[1;129A")) == E::ArrowUp);
+    CHECK(
+        normalize_kitty_event(E::Special("\x1B[1;133D")) == E::ArrowLeftCtrl);
+    CHECK(is_newline_key(
+        normalize_kitty_event(E::Special("\x1B[27;130;13~"))));
+    CHECK(normalize_kitty_event(E::Special("\x1B[200~"))
+        == E::Special("\x1B[200~"));
+
+    // Keypad keys encoded under Kitty disambiguate mode (including Windows
+    // Terminal's base-layout subparameter on numpad digits).
+    CHECK(normalize_kitty_event(E::Special("\x1B[57414;129u")) == E::Return);
+    CHECK(is_newline_key(
+        normalize_kitty_event(E::Special("\x1B[57414;130u"))));
+    CHECK(normalize_kitty_event(E::Special("\x1B[57400::57424;129u"))
+        == E::Character("1"));
+    CHECK(normalize_kitty_event(E::Special("\x1B[57409::57426;129u"))
+        == E::Character("."));
+    CHECK(normalize_kitty_event(E::Special("\x1B[57417u")) == E::ArrowLeft);
+    CHECK(normalize_kitty_event(E::Special("\x1B[57426u")) == E::Delete);
+    CHECK(is_clear_input(normalize_kitty_event(E::Special("\x1B[57426;2u"))));
+    CHECK(is_delete_word(normalize_kitty_event(E::Special("\x1B[57426;5u"))));
 }
 
 TEST_CASE("make_input gives every field the shared editing keys")
