@@ -104,7 +104,7 @@ struct ShellRequest {
     std::map<std::string, std::string> env = { };
     // Written to the child's stdin before it is closed. Rides the request
     // so the approval shows what drives the command, not only its name.
-    std::string stdin = { };
+    std::string stdin_data = { };
 
     bool operator==(const ShellRequest&) const = default;
 };

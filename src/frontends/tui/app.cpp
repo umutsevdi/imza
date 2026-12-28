@@ -368,12 +368,22 @@ namespace {
                         }
                     });
                 });
-            _phase    = _state->session->mode() == Session::Mode::PLAN
-                ? WorkflowPhase::PLAN
-                : WorkflowPhase::BUILD;
+            _review_available_cached = _review_available();
+            if (_state->start_mode == Preferences::StartMode::REVIEW) {
+                if (_review_available_cached) {
+                    _phase = WorkflowPhase::REVIEW;
+                    _state->review->set_active(true);
+                } else {
+                    _phase = WorkflowPhase::PLAN;
+                    _pending_start_review = !_state->environment->ready();
+                }
+            } else {
+                _phase = _state->session->mode() == Session::Mode::PLAN
+                    ? WorkflowPhase::PLAN
+                    : WorkflowPhase::BUILD;
+            }
             _selected = static_cast<int>(_phase);
             _attach_chat();
-            _review_available_cached = _review_available();
             _rebuild_tab_names();
             _tabs         = make_tab_bar(&_tab_names, &_selected,
                 [this] { _set_phase(static_cast<WorkflowPhase>(_selected)); });
@@ -385,7 +395,7 @@ namespace {
                 _status_line,
                 _modal,
             }));
-            _chat->TakeFocus();
+            _focus_main();
         }
 
         ~Repl() override { _alive->store(false); }
@@ -638,11 +648,17 @@ namespace {
         void _sync_review_availability()
         {
             const bool available = _review_available();
-            if (available == _review_available_cached) {
-                return;
+            if (available != _review_available_cached) {
+                _review_available_cached = available;
+                _rebuild_tab_names();
             }
-            _review_available_cached = available;
-            _rebuild_tab_names();
+            if (_pending_start_review && _state->environment->ready()) {
+                _pending_start_review = false;
+                if (available) {
+                    _set_phase(WorkflowPhase::REVIEW);
+                    return;
+                }
+            }
             if (!available && _phase == WorkflowPhase::REVIEW) {
                 _set_phase(WorkflowPhase::PLAN);
             }
@@ -658,6 +674,7 @@ namespace {
 
         void _set_phase(WorkflowPhase phase)
         {
+            _pending_start_review = false;
             _phase    = phase;
             _selected = static_cast<int>(phase);
             if (const auto mode = workflow_mode(phase)) {
@@ -765,6 +782,7 @@ namespace {
         WorkflowPhase _phase { WorkflowPhase::PLAN };
         std::vector<std::string> _tab_names;
         bool _review_available_cached { false };
+        bool _pending_start_review { false };
         int _selected { 0 };
         ftxui::Box _main_pane_box { };
         ftxui::Box _modal_box { };

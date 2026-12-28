@@ -271,7 +271,7 @@ namespace {
         ShellRequestArgs args;
         // Read stdin before the gate: it is authorized and shown with the
         // command, then executed from the authorized request.
-        args.stdin = opt_string(L, 5).value_or(std::string { });
+        args.stdin_data = opt_string(L, 5).value_or(std::string { });
         if (const int failed = resolve_shell_request(L, "shell",
                 "compose results in Lua instead of chaining with && || ; |", 10,
                 MAX_SCRIPT_SECONDS, args);
@@ -286,7 +286,7 @@ namespace {
         // to the compute budget so a long command does not kill the script.
         const auto started = std::chrono::steady_clock::now();
         CommandResult r    = run_command(command, std::chrono::seconds(timeout),
-            fs::path(args.run_dir), args.stdin, StderrCapture::MERGE,
+            fs::path(args.run_dir), args.stdin_data, StderrCapture::MERGE,
             args.run_env);
         const auto finished = std::chrono::steady_clock::now();
         const double duration

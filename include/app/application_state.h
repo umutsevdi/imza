@@ -83,9 +83,10 @@ struct ApplicationState {
     std::function<void()> on_exit;
     ModalRequestFn parent_routing;
     std::string agent_label;
-    RuntimeFlag runtime_flags = interactive_runtime_flags();
-    WebAccessMode web_access  = WebAccessMode::RELAXED;
-    int max_subagents         = MAX_SUBAGENT_TASKS;
+    RuntimeFlag runtime_flags         = interactive_runtime_flags();
+    WebAccessMode web_access          = WebAccessMode::RELAXED;
+    Preferences::StartMode start_mode = Preferences::StartMode::PLAN;
+    int max_subagents                 = MAX_SUBAGENT_TASKS;
     std::atomic<bool> alive { true };
 
     Signal<>::Subscription env_subscription;

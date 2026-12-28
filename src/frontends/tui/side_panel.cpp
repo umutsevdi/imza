@@ -971,7 +971,7 @@ std::string runtime_permissions_markdown(const RuntimeView& view)
         web_label = "off";
     } else if (permissions.web_access == WebAccessMode::NO_PROTECTION) {
         web_label = "no protection";
-    } else if (permissions.web_access == WebAccessMode::STRICT) {
+    } else if (permissions.web_access == WebAccessMode::STRICT_MODE) {
         web_label = "strict";
     }
     std::string out;

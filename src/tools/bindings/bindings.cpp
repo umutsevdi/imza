@@ -199,14 +199,14 @@ int resolve_shell_request(lua_State* L, std::string_view label,
 
     const GateOutcome<ShellRequest> gate = authorize_shell(L,
         ShellRequest { out.command, std::chrono::seconds(out.timeout),
-            fs::path(out.workspace), out.env, out.stdin });
+            fs::path(out.workspace), out.env, out.stdin_data });
     if (!gate) {
         return binding_error(L, gate.denial);
     }
     // Execution uses the authorized request's env, never the raw input.
-    out.run_env = gate.request ? gate.request->env : out.env;
-    out.run_dir = gate.request ? gate.request->workspace.string() : out.workspace;
-    out.stdin   = gate.request ? gate.request->stdin : out.stdin;
+    out.run_env    = gate.request ? gate.request->env : out.env;
+    out.run_dir    = gate.request ? gate.request->workspace.string() : out.workspace;
+    out.stdin_data = gate.request ? gate.request->stdin_data : out.stdin_data;
     return 0;
 }
 namespace {

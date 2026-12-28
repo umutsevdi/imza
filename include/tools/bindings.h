@@ -108,7 +108,7 @@ struct ShellRequestArgs {
     long timeout = 0;
     std::string workspace;
     std::map<std::string, std::string> env;
-    std::string stdin;
+    std::string stdin_data;
     std::string run_dir;
     std::map<std::string, std::string> run_env;
 };

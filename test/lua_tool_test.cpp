@@ -1011,7 +1011,7 @@ TEST_CASE("imza.sh stdin reaches the child and the approval prompt")
     REQUIRE(asking.last_prompt.has_value());
     const auto& request
         = std::get<imza::ShellRequest>(asking.last_prompt->request);
-    CHECK(request.stdin == "fed on stdin");
+    CHECK(request.stdin_data == "fed on stdin");
     REQUIRE(out.kind == imza::ToolOutput::Kind::OUTPUT);
     CHECK(imza::test::normalize_newlines(out.text) == "fed on stdin    0\n");
 }

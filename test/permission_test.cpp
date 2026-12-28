@@ -1456,11 +1456,11 @@ TEST_CASE("web policy enforces 4-tier modes, local/external split, and "
 
     // Strict asks on local hosts too, scoped per host:port.
     const auto strict_local = evaluate_web_request(
-        local_get, ctx(SessionMode::PLAN, WebAccessMode::STRICT));
+        local_get, ctx(SessionMode::PLAN, WebAccessMode::STRICT_MODE));
     REQUIRE(strict_local.decision.kind == PermissionDecision::Kind::ASK);
     REQUIRE(strict_local.session_grants.size() == 1);
     CHECK(evaluate_web_request(local_get,
-              ctx(SessionMode::PLAN, WebAccessMode::STRICT,
+              ctx(SessionMode::PLAN, WebAccessMode::STRICT_MODE,
                   strict_local.session_grants))
               .decision.kind
         == PermissionDecision::Kind::ACCEPT);

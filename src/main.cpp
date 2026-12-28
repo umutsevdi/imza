@@ -141,6 +141,15 @@ int main(int argc, char** argv)
                     : "unreadable or invalid session file");
             return 2;
         }
+        state->start_mode = state->session->mode() == imza::SessionMode::BUILD
+            ? imza::Preferences::StartMode::BUILD
+            : imza::Preferences::StartMode::PLAN;
+    }
+    if (cli.start_in) {
+        state->start_mode = *cli.start_in;
+        if (*cli.start_in != imza::Preferences::StartMode::REVIEW) {
+            state->session->set_mode(imza::initial_session_mode(*cli.start_in));
+        }
     }
     if (cli.model) {
         const imza::Config config = state->providers->config();

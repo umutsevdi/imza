@@ -216,10 +216,10 @@ namespace {
             }
             Elements rows { code_block(
                 preview_text(shell->command), shell_name(system), width) };
-            if (!shell->stdin.empty()) {
+            if (!shell->stdin_data.empty()) {
                 rows.push_back(section_title("stdin"));
                 rows.push_back(code_block(
-                    preview_text(shell->stdin), shell_name(system), width));
+                    preview_text(shell->stdin_data), shell_name(system), width));
             }
             rows.push_back(hint_bar(metadata));
             return vbox(std::move(rows));

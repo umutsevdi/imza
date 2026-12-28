@@ -15,8 +15,10 @@ Preferences, Permissions, Connections, MCP, Skills, and Subagents. `/subagents`
 opens the Subagents tab, which also holds the subagent limit, while `/model`
 stays its own quick picker.
 - Added a new Preferences tab (`/settings`, `/preferences`, `/prefs`) to
-configure update checks, session retention, web access, sidebar visibility, and
-extra instruction files without editing `config.json`.
+configure update checks, session retention, web access, sidebar visibility,
+startup mode, and extra instruction files without editing `config.json`.
+- Added startup mode configuration (`preferences.start_mode` and
+`--start-in plan|build|review`), defaulting to Plan.
 - Added sidebar visibility controls (`preferences.sidebar`: `always_on`,
 `adaptive`, `off`) and `Ctrl+B` to toggle the left sidebar mid-session, along
 with a narrower sidebar layout and cleaner section headers.

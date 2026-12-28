@@ -600,6 +600,12 @@ void AcpInterface::handle_session_new(
                 return request_modal(*session, std::move(payload));
             });
         SessionSnapshot snapshot;
+        if (_root.config) {
+            snapshot.plan_mode
+                = initial_session_mode(
+                      _root.config->snapshot()->preferences.start_mode)
+                == SessionMode::PLAN;
+        }
         snapshot.client      = _client_label;
         snapshot.persistence = UnsavedSession { };
         state->session->restore(std::move(snapshot));

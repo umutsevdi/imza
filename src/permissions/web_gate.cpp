@@ -135,7 +135,7 @@ WebEvaluation evaluate_web_request(
                 { PermissionGrant {
                     WebGrant { scope, WebGrant::Access::READ_WRITE } } });
         }
-    } else if (!local || context.web_access == WebAccessMode::STRICT) {
+    } else if (!local || context.web_access == WebAccessMode::STRICT_MODE) {
         if (!grants_cover_url(context.grants, parsed, WebGrant::Access::READ)) {
             return ask(std::move(request),
                 "web access to " + scope + " requires approval",

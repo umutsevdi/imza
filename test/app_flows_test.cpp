@@ -445,6 +445,7 @@ TEST_CASE("settings Preferences tab saves from the keyboard")
     CHECK(shown.find("Keep sessions") != std::string::npos);
     CHECK(shown.find("Web access") != std::string::npos);
     CHECK(shown.find("Sidebar") != std::string::npos);
+    CHECK(shown.find("Start in") != std::string::npos);
     CHECK(shown.find("Instruction files") != std::string::npos);
 
     // Retention -> "Forever"; activating it writes config.json.
@@ -480,6 +481,29 @@ TEST_CASE("settings Preferences tab saves from the keyboard")
         imza::load_config(imza::config_path(), persisted) == imza::Status::OK);
     CHECK(persisted.preferences.sidebar == imza::Preferences::Sidebar::OFF);
 
+    // Start in -> Build (Plan | Build | Review); activating it writes config.json.
+    REQUIRE(modal->OnEvent(ftxui::Event::ArrowDown));
+    REQUIRE(modal->OnEvent(ftxui::Event::ArrowRight));
+    REQUIRE(modal->OnEvent(ftxui::Event::Return));
+    CHECK(env.state->config->snapshot()->preferences.start_mode
+        == imza::Preferences::StartMode::BUILD);
+    REQUIRE(
+        imza::load_config(imza::config_path(), persisted) == imza::Status::OK);
+    CHECK(persisted.preferences.start_mode
+        == imza::Preferences::StartMode::BUILD);
+
+    // /new honors the saved start_mode preference.
+    imza::close_modal(*env.state);
+    imza::run_slash(*env.state, "/new");
+    CHECK(env.state->session->mode() == imza::Session::Mode::BUILD);
+    imza::enqueue_user_modal(
+        *env.state, imza::SettingsModal::on(imza::SettingsTabId::PREFERENCES));
+    REQUIRE(env.pump.wait_for([&] {
+        return std::holds_alternative<imza::SettingsModal>(
+            env.session->modal());
+    }));
+    modal->Render();
+
     // Tab moves to the Permissions tab without disturbing the saved value.
     REQUIRE(modal->OnEvent(ftxui::Event::Tab));
     modal->Render();
@@ -490,6 +514,24 @@ TEST_CASE("settings Preferences tab saves from the keyboard")
     CHECK(env.state->config->snapshot()->preferences.trim_frequency
         == imza::Preferences::TrimFrequency::NEVER);
     imza::close_modal(*env.state);
+}
+
+TEST_CASE("make_application_state honors preferences.start_mode")
+{
+    imza::test::IsolatedDataHome home;
+    imza::Config build_cfg;
+    build_cfg.preferences.start_mode = imza::Preferences::StartMode::BUILD;
+    auto build_state = imza::make_application_state(
+        imza::PostFn { }, std::move(build_cfg), imza::StreamFn { });
+    CHECK(build_state->start_mode == imza::Preferences::StartMode::BUILD);
+    CHECK(build_state->session->mode() == imza::Session::Mode::BUILD);
+
+    imza::Config review_cfg;
+    review_cfg.preferences.start_mode = imza::Preferences::StartMode::REVIEW;
+    auto review_state = imza::make_application_state(
+        imza::PostFn { }, std::move(review_cfg), imza::StreamFn { });
+    CHECK(review_state->start_mode == imza::Preferences::StartMode::REVIEW);
+    CHECK(review_state->session->mode() == imza::Session::Mode::PLAN);
 }
 
 TEST_CASE("settings modal cycles all six tabs and wraps")
@@ -619,8 +661,8 @@ TEST_CASE("settings Preferences tab adds and removes an instruction file")
     };
     auto listed = [&] { return env.state->config->snapshot()->instructions; };
 
-    // Down past the four preference rows lands in the add form.
-    for (int i = 0; i < 4; ++i) {
+    // Down past the five preference rows lands in the add form.
+    for (int i = 0; i < 5; ++i) {
         REQUIRE(modal->OnEvent(ftxui::Event::ArrowDown));
     }
     imza::test::type(modal, "style.md");

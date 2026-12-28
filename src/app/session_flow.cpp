@@ -194,7 +194,14 @@ namespace detail {
             return;
         }
         state.sessions->deactivate();
-        install_session(state, SessionSnapshot { });
+        SessionSnapshot snapshot;
+        if (state.config) {
+            snapshot.plan_mode
+                = initial_session_mode(
+                      state.config->snapshot()->preferences.start_mode)
+                == SessionMode::PLAN;
+        }
+        install_session(state, std::move(snapshot));
     }
 
     void resolve_pending_undo(ApplicationState& state,

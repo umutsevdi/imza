@@ -181,10 +181,36 @@ TEST_CASE("CLI accepts web protection modes and --allow-domain")
 
     const CliResult result = run_cli(6, argv);
     CHECK(result.continue_as_interactive);
-    CHECK(result.web == WebAccessMode::STRICT);
+    CHECK(result.web == WebAccessMode::STRICT_MODE);
     CHECK(result.allowed_domains
         == std::vector<std::string> { "*.docs.rs", "localhost:3000" });
     CHECK((runtime_flags_for(result) & RuntimeFlag::WEB) != RuntimeFlag::NONE);
+}
+
+TEST_CASE("CLI accepts --start-in plan|build|review and rejects unknown values")
+{
+    for (const auto& [arg, expected] :
+        std::array<std::pair<const char*, Preferences::StartMode>, 3> { {
+            { "plan", Preferences::StartMode::PLAN },
+            { "build", Preferences::StartMode::BUILD },
+            { "review", Preferences::StartMode::REVIEW },
+        } }) {
+        std::string prog = "imza";
+        std::string opt  = "--start-in";
+        std::string val  = arg;
+        char* argv[]     = { prog.data(), opt.data(), val.data() };
+        const CliResult result = run_cli(3, argv);
+        CHECK(result.continue_as_interactive);
+        CHECK(result.start_in == expected);
+    }
+
+    char prog[] = "imza";
+    char opt[]  = "--start-in";
+    char bad[]  = "ship";
+    char* argv[] = { prog, opt, bad };
+    const CliResult rejected = run_cli(3, argv);
+    CHECK_FALSE(rejected.continue_as_interactive);
+    CHECK(rejected.exit_code != 0);
 }
 
 TEST_CASE("CLI exposes dangerous permission skipping in interactive mode")

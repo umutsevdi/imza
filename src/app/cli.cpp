@@ -235,6 +235,7 @@ CliResult run_cli(int argc, char** argv)
     std::string working_directory;
     std::string model;
     std::string variant;
+    std::string start_in;
     std::string web;
     std::string shell;
     int max_subagents = -1;
@@ -281,6 +282,11 @@ CliResult run_cli(int argc, char** argv)
            "-V,--variant", variant, "Reasoning variant to use for this session")
         ->type_name("<variant>")
         ->check(CLI::IsMember(REASONING_EFFORT_CHOICES));
+    app.add_option("--start-in", start_in,
+           "Initial mode for interactive sessions: plan, build, review "
+           "(default: plan)")
+        ->type_name("<mode>")
+        ->check(CLI::IsMember({ "plan", "build", "review" }));
     app.add_option("-W,--web", web,
            "Web access mode: no_protection, relaxed, strict, off (default: "
            "relaxed)")
@@ -373,6 +379,12 @@ CliResult run_cli(int argc, char** argv)
         }
         if (!variant.empty()) {
             result.variant = variant;
+        }
+        if (!start_in.empty()) {
+            Preferences::StartMode parsed = Preferences::StartMode::PLAN;
+            if (parse_start_mode(start_in, parsed)) {
+                result.start_in = parsed;
+            }
         }
         if (!web.empty()) {
             WebAccessMode parsed = WebAccessMode::RELAXED;

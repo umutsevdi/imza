@@ -211,6 +211,45 @@ TEST_CASE("sidebar preference round-trips and rejects unknown values")
     CHECK(error.find("sidebar") != std::string::npos);
 }
 
+TEST_CASE("preferences.start_mode round-trips and rejects unknown values")
+{
+    const auto path = temp_file("preferences-start-mode.json");
+    imza::Config cfg;
+    CHECK(cfg.preferences.start_mode == imza::Preferences::StartMode::PLAN);
+
+    cfg.preferences.start_mode = imza::Preferences::StartMode::BUILD;
+    REQUIRE(imza::save_config(path, cfg) == imza::Status::OK);
+    imza::Config loaded;
+    REQUIRE(imza::load_config(path, loaded) == imza::Status::OK);
+    CHECK(loaded.preferences.start_mode == imza::Preferences::StartMode::BUILD);
+
+    cfg.preferences.start_mode = imza::Preferences::StartMode::REVIEW;
+    REQUIRE(imza::save_config(path, cfg) == imza::Status::OK);
+    REQUIRE(imza::load_config(path, loaded) == imza::Status::OK);
+    CHECK(
+        loaded.preferences.start_mode == imza::Preferences::StartMode::REVIEW);
+
+    // Default value ("plan") is omitted on save and reloads as PLAN.
+    imza::Config defaults;
+    REQUIRE(imza::save_config(path, defaults) == imza::Status::OK);
+    std::ifstream in(path);
+    const std::string raw((std::istreambuf_iterator<char>(in)),
+        std::istreambuf_iterator<char>());
+    CHECK(raw.find("start_mode") == std::string::npos);
+    REQUIRE(imza::load_config(path, loaded) == imza::Status::OK);
+    CHECK(loaded.preferences.start_mode == imza::Preferences::StartMode::PLAN);
+
+    {
+        std::ofstream out(path);
+        out << R"({"preferences": {"start_mode": "yolo"}})";
+    }
+    imza::Config invalid;
+    std::string error;
+    CHECK(
+        imza::load_config(path, invalid, &error) == imza::Status::CONFIG_ERROR);
+    CHECK(error.find("start_mode") != std::string::npos);
+}
+
 TEST_CASE("a config save survives a refused keychain write")
 {
     using imza::Status;
@@ -835,7 +874,7 @@ TEST_CASE("capabilities parse, validate, and roundtrip")
     }
     imza::Config strict_cfg;
     CHECK(imza::load_config(strict_path, strict_cfg) == imza::Status::OK);
-    CHECK(strict_cfg.capabilities.web == imza::WebAccessMode::STRICT);
+    CHECK(strict_cfg.capabilities.web == imza::WebAccessMode::STRICT_MODE);
     CHECK(strict_cfg.allow.domains
         == std::vector<std::string> { "*.docs.rs", "localhost:3000" });
     CHECK(strict_cfg.deny.domains
@@ -843,7 +882,7 @@ TEST_CASE("capabilities parse, validate, and roundtrip")
     CHECK(imza::save_config(strict_path, strict_cfg) == imza::Status::OK);
     imza::Config strict_reloaded;
     CHECK(imza::load_config(strict_path, strict_reloaded) == imza::Status::OK);
-    CHECK(strict_reloaded.capabilities.web == imza::WebAccessMode::STRICT);
+    CHECK(strict_reloaded.capabilities.web == imza::WebAccessMode::STRICT_MODE);
     CHECK(strict_reloaded.allow.domains == strict_cfg.allow.domains);
     CHECK(strict_reloaded.deny.domains == strict_cfg.deny.domains);
 

@@ -34,6 +34,7 @@ struct CliResult {
     std::optional<std::filesystem::path> session_path;
     std::optional<std::string> model;
     std::optional<std::string> variant;
+    std::optional<Preferences::StartMode> start_in;
     std::optional<WebAccessMode> web;
     std::optional<bool> shell;
     std::optional<int> max_subagents;

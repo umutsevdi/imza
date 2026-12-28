@@ -146,11 +146,18 @@ namespace {
             { "off", Preferences::Sidebar::OFF },
         } };
 
+    constexpr std::array<std::pair<const char*, Preferences::StartMode>, 3>
+        START_MODE_NAMES = { {
+            { "plan", Preferences::StartMode::PLAN },
+            { "build", Preferences::StartMode::BUILD },
+            { "review", Preferences::StartMode::REVIEW },
+        } };
+
     constexpr std::array<std::pair<const char*, WebAccessMode>, 4>
         WEB_ACCESS_NAMES = { {
             { "no_protection", WebAccessMode::NO_PROTECTION },
             { "relaxed", WebAccessMode::RELAXED },
-            { "strict", WebAccessMode::STRICT },
+            { "strict", WebAccessMode::STRICT_MODE },
             { "off", WebAccessMode::OFF },
         } };
 
@@ -273,6 +280,7 @@ struct StoredPreferences {
     std::optional<std::string> update_checks;
     std::optional<std::string> trim_frequency;
     std::optional<std::string> sidebar;
+    std::optional<std::string> start_mode;
 };
 
 struct StoredCapabilities {
@@ -292,6 +300,11 @@ struct StoredConfig {
     std::optional<StoredDeny> deny;
     std::optional<std::vector<std::string>> instructions;
 };
+
+bool parse_start_mode(std::string_view text, Preferences::StartMode& out)
+{
+    return parse_enum(START_MODE_NAMES, std::string(text), out);
+}
 
 bool parse_web_access_mode(std::string_view text, WebAccessMode& out)
 {
@@ -366,6 +379,13 @@ Status load_config(
                 SIDEBAR_NAMES, *prefs.sidebar, out.preferences.sidebar)) {
             return fail(Status::CONFIG_ERROR,
                 "unknown 'preferences.sidebar' value '" + *prefs.sidebar + "'");
+        }
+        if (prefs.start_mode
+            && !parse_enum(START_MODE_NAMES, *prefs.start_mode,
+                out.preferences.start_mode)) {
+            return fail(Status::CONFIG_ERROR,
+                "unknown 'preferences.start_mode' value '" + *prefs.start_mode
+                    + "'");
         }
     }
 
@@ -792,6 +812,10 @@ namespace {
         if (cfg.preferences.sidebar != Preferences::Sidebar::ADAPTIVE) {
             preferences.sidebar
                 = enum_str(SIDEBAR_NAMES, cfg.preferences.sidebar, "adaptive");
+        }
+        if (cfg.preferences.start_mode != Preferences::StartMode::PLAN) {
+            preferences.start_mode = enum_str(
+                START_MODE_NAMES, cfg.preferences.start_mode, "plan");
         }
         stored.preferences = std::move(preferences);
         {

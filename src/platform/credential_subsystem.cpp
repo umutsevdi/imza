@@ -65,6 +65,7 @@ namespace {
     {
 #if defined(_WIN32)
         // Credential Manager is part of every supported Windows install.
+        (void)reason;
         return true;
 #elif defined(__APPLE__)
         if (!std::filesystem::exists(SECURITY_BIN)) {

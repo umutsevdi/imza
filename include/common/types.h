@@ -176,7 +176,7 @@ struct ToolSpec {
 // Session interaction mode: PLAN reads and analyzes, BUILD may mutate.
 enum class SessionMode { PLAN, BUILD };
 
-enum class WebAccessMode { NO_PROTECTION, RELAXED, STRICT, OFF };
+enum class WebAccessMode { NO_PROTECTION, RELAXED, STRICT_MODE, OFF };
 
 inline constexpr bool web_access_enabled(WebAccessMode mode)
 {

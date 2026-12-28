@@ -34,6 +34,12 @@
           "enum": ["always_on", "adaptive", "off"],
           "default": "adaptive",
           "description": "Visibility of the left side panel. `adaptive` (the default) shows it when it has content and hides it while a right companion pane is open on terminals narrower than 130 columns. `always_on` pins the panel open in wide terminals even when empty. `off` hides it. `Ctrl+B` toggles the panel for the current session."
+        },
+        "start_mode": {
+          "type": "string",
+          "enum": ["plan", "build", "review"],
+          "default": "plan",
+          "description": "Initial mode for interactive sessions: `plan` (the default), `build`, or `review`. `review` opens the Review tab when a Git repository is available and falls back to Plan otherwise. Overridden per run by `--start-in`."
         }
       }
     },

@@ -191,9 +191,13 @@ namespace {
                 = [config] { return config->snapshot()->capabilities.web; };
             const auto sidebar
                 = [config] { return config->snapshot()->preferences.sidebar; };
-            using Checks  = Preferences::UpdateChecks;
-            using Trim    = Preferences::TrimFrequency;
-            using Sidebar = Preferences::Sidebar;
+            const auto start_mode = [config] {
+                return config->snapshot()->preferences.start_mode;
+            };
+            using Checks    = Preferences::UpdateChecks;
+            using Trim      = Preferences::TrimFrequency;
+            using Sidebar   = Preferences::Sidebar;
+            using StartMode = Preferences::StartMode;
             auto set = [](auto Config::* section, auto member, auto value) {
                 return [section, member, value](Config& c) {
                     (c.*section).*member = value;
@@ -260,9 +264,10 @@ namespace {
                             &CapabilitiesConfig::web, WebAccessMode::RELAXED))),
                     choice(
                         "Strict",
-                        [web] { return web() == WebAccessMode::STRICT; },
+                        [web] { return web() == WebAccessMode::STRICT_MODE; },
                         save(set(&Config::capabilities,
-                            &CapabilitiesConfig::web, WebAccessMode::STRICT))),
+                            &CapabilitiesConfig::web,
+                            WebAccessMode::STRICT_MODE))),
                     choice(
                         "Off", [web] { return web() == WebAccessMode::OFF; },
                         save(set(&Config::capabilities,
@@ -287,6 +292,31 @@ namespace {
                             Sidebar::OFF))),
                 },
                 "left panel visibility; Ctrl+B toggles mid-session"));
+            rows.push_back(row("Start in",
+                {
+                    choice(
+                        "Plan",
+                        [start_mode] {
+                            return start_mode() == StartMode::PLAN;
+                        },
+                        save(set(&Config::preferences, &Preferences::start_mode,
+                            StartMode::PLAN))),
+                    choice(
+                        "Build",
+                        [start_mode] {
+                            return start_mode() == StartMode::BUILD;
+                        },
+                        save(set(&Config::preferences, &Preferences::start_mode,
+                            StartMode::BUILD))),
+                    choice(
+                        "Review",
+                        [start_mode] {
+                            return start_mode() == StartMode::REVIEW;
+                        },
+                        save(set(&Config::preferences, &Preferences::start_mode,
+                            StartMode::REVIEW))),
+                },
+                "initial mode at startup; Review requires a Git repo"));
             return Container::Vertical(std::move(rows));
         }
 

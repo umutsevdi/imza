@@ -136,7 +136,17 @@ struct Preferences {
     TrimFrequency trim_frequency = TrimFrequency::MONTHLY;
     enum class Sidebar { ALWAYS_ON, ADAPTIVE, OFF };
     Sidebar sidebar = Sidebar::ADAPTIVE;
+    enum class StartMode { PLAN, BUILD, REVIEW };
+    StartMode start_mode = StartMode::PLAN;
 };
+
+bool parse_start_mode(std::string_view text, Preferences::StartMode& out);
+
+inline SessionMode initial_session_mode(Preferences::StartMode mode)
+{
+    return mode == Preferences::StartMode::BUILD ? SessionMode::BUILD
+                                                 : SessionMode::PLAN;
+}
 
 inline std::chrono::days trim_age_days(Preferences::TrimFrequency frequency)
 {

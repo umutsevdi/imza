@@ -300,6 +300,10 @@ namespace {
         std::vector<std::string> instructions = std::move(config.instructions);
         const int max_subagents               = config.capabilities.subagents;
         const WebAccessMode config_web        = config.capabilities.web;
+        const Preferences::StartMode start_mode
+            = config.preferences.start_mode;
+        state->start_mode = start_mode;
+        state->session->set_mode(initial_session_mode(start_mode));
         // Resolves the providers off the startup path; ConfigStore overlays
         // what it finds.
         const std::filesystem::path cfg_path = config_path();
