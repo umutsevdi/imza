@@ -58,20 +58,26 @@ iteration does.
 
 * Plan → Build → Review workflow built around a co-editable plan document,
 with review findings fed back into planning as revisions
-* Interactive diffs and AI-assisted code review
+* Interactive diffs, AI-assisted code review, and Git staging, commits, and
+pushes from the sidebar
 * Sandboxed Lua tool execution: fewer model round trips, less context overhead
-* Shell-aware, scoped permission controls
+* Scoped filesystem, shell, and web permission controls, with domain allow/deny
+rules and quarantined downloads
+* Editor integration over the Agent Client Protocol (ACP) for Zed, JetBrains,
+Neovim, and other ACP clients
 * Full MCP support
 * Sidechat for asking questions without disrupting the main agent's work
 * `/undo` reverts the last file change the agent made, one file per press
-* Bring-your-own-model support, including local OpenAI-compatible models
-* Native terminal UI (no Electron, no JavaScript runtime)
+* Bring-your-own-model support, OS keychain credential storage, and
+first-launch import from OpenCode or Codex
+* Native terminal UI (no Electron, no JavaScript runtime) with a unified
+`/settings` modal
 * Up to eight concurrent research or build subagents
 * Persistent sessions, transcripts, and automatic context compaction
 * Overridable prompts: replace any built-in prompt fragment with your own
   Markdown in a `prompts/` directory
-* `@path` file and `$skill` skill attachments, plus image and multimodal prompts
-* Session-level token, context, and cost usage insight
+* `@path` file and `$skill` skill attachments, plus image and PDF reading
+* Session and lifetime token, context, and cost usage insight (`/usage`)
 * Headless execution for scripts, CI, and development tooling
 * Terminal notifications when an attended agent finishes or needs input
 
@@ -92,12 +98,13 @@ Run Imza non-interactively from scripts, CI jobs, or other development tools.
 Use `--ask` for a one-shot, read-only query or `--exec` for a one-shot
 task that can modify files.
 
-Grant only the directories and commands required by the task:
+Grant only the directories, commands, and domains required by the task:
 
 ```sh
 imza --exec "build the project and summarize the changes" \
   --allow-dir ../shared-assets \
-  --allow-cmd "git status" "cmake --build"
+  --allow-cmd "git status" "cmake --build" \
+  --allow-domain docs.rs
 ```
 
 `--allow-dir` grants access beneath the specified directory.
@@ -105,6 +112,11 @@ imza --exec "build the project and summarize the changes" \
 A quoted `--allow-cmd` value such as `"git status"` grants only that
 command/subcommand pair. Providing only the program name grants access to all
 of its subcommands for the current session.
+
+`--allow-domain`, `--allow-mcp`, and `--allow-skill` pre-approve web domains,
+MCP servers, and skills the same way, and `--web` sets the web access mode
+(`no_protection`, `relaxed`, `strict`, or `off`). Pass `--output-json <path>`
+for a machine-readable result in scripts and CI.
 
 ## Composable Tool Execution
 
@@ -138,10 +150,13 @@ Pre-built packages for Linux and Windows are available from the
 > Downloaded macOS packages are currently unsigned. On first launch,
 > right-click the application and select Open to allow it through Gatekeeper.
 
-Run `imza` after installation. On first launch, use `/connect` to configure a
-provider and `/model` to select a model.
+Run `imza` after installation. On first launch, Imza opens Settings to
+configure a provider (or offers to import existing connections from OpenCode or
+Codex), and `/model` selects the active model.
 
-Type `/` in the chat input to browse the available commands.
+Type `/` in the chat input to browse the available commands, or open
+`/settings` to manage preferences, permissions, connections, MCP servers,
+skills, and subagents.
 
 > Installed builds check for new releases and notify you when one is available.
 > Run `imza --update` to install the latest version.
