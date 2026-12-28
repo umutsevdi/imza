@@ -264,8 +264,15 @@ namespace {
 
         curl_easy_reset(handle);
         curl_easy_setopt(handle, CURLOPT_NOSIGNAL, 1L);
+#if LIBCURL_VERSION_NUM >= 0x075500
         curl_easy_setopt(handle, CURLOPT_PROTOCOLS_STR, "http,https");
         curl_easy_setopt(handle, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
+#else
+        curl_easy_setopt(handle, CURLOPT_PROTOCOLS,
+            static_cast<long>(CURLPROTO_HTTP | CURLPROTO_HTTPS));
+        curl_easy_setopt(handle, CURLOPT_REDIR_PROTOCOLS,
+            static_cast<long>(CURLPROTO_HTTP | CURLPROTO_HTTPS));
+#endif
         curl_easy_setopt(handle, CURLOPT_CONNECTTIMEOUT,
             std::min(timeout_secs, CONNECT_TIMEOUT_SECS));
         curl_easy_setopt(handle, CURLOPT_TIMEOUT, timeout_secs);

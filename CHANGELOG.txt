@@ -10,25 +10,39 @@ CHANGELOG
 -------------------------------------------------------------------------------
 1.0.0 - Unreleased
 -------------------------------------------------------------------------------
-- Redesigned all Settings panels. Configuration now lives in one Settings modal
-with six tabs: Preferences, Permissions, Connections, MCP, Skills and Subagents.
-- Added new Preferences panel that can configure update checks,
-session retention, web access and extra instruction files without editing config.json.
-- Imza's network capabilities are now covered by the sandbox. Imza verifies
-agent's network access, quarantines installed unsafe files, asks for approval
-for unknown domains.
-- Imza's network protection levels can be fine tuned in detail, allowing user
-to choose from `No Protection`, `Relaxed`, `Strict`, `Off`. Imza blocks accessing
-network outside of it's sandbox (via curl or wget).
-- The startup session cleanup now always keeps the newest 30 sessions,
-whatever their age, so coming back after a long time never wipes the history.
-- Fixed shell approval dialogs not displaying `stdin`.
-- Fixed Plan/Build/Review buttons sometimes taking focus.
-- Improved capabilities of imza's Lua runtime.
-- Databricks now connects through Unity Gateway (`/ai-gateway/mlflow/v1`),
-its current route. Provider URLs that depend on your environment are read
-from the provider catalog instead of being hard-coded.
+- Redesigned all Settings panels into one unified Settings modal with six tabs:
+Preferences, Permissions, Connections, MCP, Skills, and Subagents. `/subagents`
+opens the Subagents tab, which also holds the subagent limit, while `/model`
+stays its own quick picker.
+- Added a new Preferences tab (`/settings`, `/preferences`, `/prefs`) to
+configure update checks, session retention, web access, sidebar visibility, and
+extra instruction files without editing `config.json`.
+- Added sidebar visibility controls (`preferences.sidebar`: `always_on`,
+`adaptive`, `off`) and `Ctrl+B` to toggle the left sidebar mid-session, along
+with a narrower sidebar layout and cleaner section headers.
+- Replaced binary web on/off with four Web Access protection levels
+(`No Protection`, `Relaxed`, `Strict`, `Off`) in Settings → Preferences,
+`capabilities.web`, and `--web`, plus domain allow and deny rules
+(`allow.domains`, `deny.domains`, `--allow-domain`, Settings → Permissions).
+- Agent network access and downloads are now covered by Imza's permission and
+quarantine layer: unknown domains, executable downloads, and large files ask
+for approval, and shell HTTP clients (`curl`, `wget`, etc.) are blocked so web
+requests stay inside Imza's sandbox.
+- Startup session cleanup now always keeps the newest 30 regular sessions
+regardless of age, so returning after a long absence never wipes your history.
+- Improved Imza's Lua sandbox and web search capabilities.
+- Databricks now connects through Unity Gateway (`/ai-gateway/mlflow/v1`), its
+current route. Environment-dependent provider URLs are now read from the
+provider catalog instead of being hard-coded.
 - Removed the `llama` provider, which is no longer offered.
+- General security and persistence hardening.
+- Fixed shell approval dialogs not displaying `stdin`, Plan/Build/Review tabs
+sometimes taking focus, a missing MCP startup toggle in add forms, inline diff
+and chart widths in chat, and nested markdown blockquotes and ordered list
+numbering.
+- Fixed lifetime `/usage` totals miscounting per-model rows, canvas chart
+categories not surviving session reloads, and several ACP session and
+document-update bugs.
 
 -------------------------------------------------------------------------------
 0.8.3 - 2026-12-13
@@ -46,8 +60,8 @@ readable on light themes.
 previous word, Shift+Delete clears the draft; Shift+Enter inserts a line break.
 - Imza now speaks the kitty keyboard protocol, providing compatible shortcuts
 to modern terminals.
-- Fixed a bug that caused pickers to not scroll on long lists.
-- Fixed an error on MacOS where the keychain refuses a write.
+- Fixed a bug that caused pickers not to scroll on long lists.
+- Fixed an error on macOS where the keychain refused a write.
 
 -------------------------------------------------------------------------------
 0.8.1 - 2026-12-02
@@ -83,7 +97,7 @@ and quitting while the agent waits for your approval no longer hangs;
 skill installs also stop cleanly on shutdown.
 - Long provider and model names now truncate cleanly in the usage
 breakdown instead of cutting mid-character.
-- Agents can now access bundled changelog.
+- Agents can now access the bundled changelog.
 
 -------------------------------------------------------------------------------
 0.7.6 - 2026-11-22
@@ -109,7 +123,7 @@ in the config, or `--max-subagents` on the command line).
 - Links in chat replies, plan documents and viewers now open in your browser
 when clicked.
 - The sidebar now appears only when it has something to show.
-- Fixed mouse wheel scroll bug on panes with overflowing content.
+- Fixed a mouse wheel scroll bug on panes with overflowing content.
 
 -------------------------------------------------------------------------------
 0.7.4 - 2026-11-12
@@ -125,7 +139,7 @@ requests with the machine's own credentials automatically.
 - Thought blocks now stream directly in the chat in dimmed text and their
 header toggles them open or closed in place instead of opening a viewer.
 - Fixed the chat hint bar incorrectly displaying the shortcut even when
-toggle is not available.
+the toggle is not available.
 
 -------------------------------------------------------------------------------
 0.7.3 - 2026-11-07
@@ -149,13 +163,13 @@ Databricks, which build their address from a variable you export
 `DATABRICKS_HOST`) instead of a fixed one. These providers have no model
 list to fetch, so their models come from the built-in catalog and Test
 verifies your key with a single-token request.
-- Execution blocks now explicitly displays used tools.
+- Execution blocks now explicitly display used tools.
 - Imza can now be driven from editors that support the Agent Client
-Protocol (ACP), running imza's sandbox and permission layers with the interface
-provided by the IDE or text editor of choice. Imza exposes many of it's 
-features through ACP. However features of imza that are beyond ACP specification
-are not exposed. And they should be configured through imza itself or it's
-configuration file.
+Protocol (ACP), running Imza's sandbox and permission layers with the interface
+provided by the IDE or text editor of choice. Imza exposes many of its
+features through ACP. However, features of Imza that are beyond the ACP
+specification are not exposed and should be configured through Imza itself or
+its configuration file.
 
 -------------------------------------------------------------------------------
 0.7.1 - 2026-10-27
@@ -207,7 +221,7 @@ still being tested.
 - Fixed sessions opened by another Imza process not being recognized as
 in use on Windows, letting a switch overwrite them.
 - Fixed child processes on Windows losing their environment.
-- Fixed a bug that caused agent's mode to be displayed incorrectly when
+- Fixed a bug that caused the agent's mode to be displayed incorrectly when
 loaded from a session.
 
 -------------------------------------------------------------------------------
@@ -241,7 +255,7 @@ happening invisibly.
 0.6.3 - 2026-10-15
 -------------------------------------------------------------------------------
 - Added bindings for `imza.sleep` and `imza.bg.shell`.
-- Increased timeout limits for shell commands and lua bindings.
+- Increased timeout limits for shell commands and Lua bindings.
 - Startup no longer waits on the first git scan, so the window appears sooner; 
 the Changes widget fills in a moment later.
 - The agent can now ask to connect an MCP server it discovers; approval is per 
@@ -339,19 +353,19 @@ session switching.
 -------------------------------------------------------------------------------
 - Added support for Google, DeepInfra, Fireworks AI, SiliconFlow and CoreWeave.
 - Added a loading animation to the input bar while the agent is working.
-- Fixed scroll behaviour of Plan Document pane.
-- Bindings now aborts the script on error instead of being silently ignored.
-- Fixed Sidechat pane layout issues on Build mode.
+- Fixed scroll behaviour of the Plan Document pane.
+- Bindings now abort the script on error instead of failing silently.
+- Fixed Sidechat pane layout issues in Build mode.
 - Fixed Sidechat pane animation issues. 
 
 -------------------------------------------------------------------------------
 0.5.0 - 2026-09-30
 -------------------------------------------------------------------------------
-- Redesigned Plan Mode. Plan mode now generates a spec document on demand on
-side pane. You can attach notes to any block or section in the document 
-and send them as one revise request to update. You can also request for update
+- Redesigned Plan Mode. Plan mode now generates a spec document on demand in
+a side pane. You can attach notes to any block or section in the document
+and send them as one revise request to update. You can also request updates
 via chat messages.
-Plans and it's revisions are stored in session data.
+Plans and their revisions are stored in session data.
 - Added the /compact and /make-skill commands.
 - Added multi-modal input support for image types and PDF files.
 - Added support for charts.
@@ -362,7 +376,7 @@ main chat.
 Plan tab.
 - Fixed keyboard focus not returning to the chat after closing a dialog.
 - Added syntax highlighting for Markdown, YAML, TOML, C#, and XML files,
-registered TSX and Jupyter notebook files.
+and registered TSX and Jupyter notebook files.
 - fs.write now creates missing parent directories instead of failing.
 - A welcome banner is shown in the chat when the app opens, until the first
 message is sent.
@@ -382,7 +396,7 @@ agent no longer looks idle while it streams a tool call's arguments.
 -------------------------------------------------------------------------------
 0.4.0 - 2026-09-22
 -------------------------------------------------------------------------------
-- NEW: Rewritten the agent tool call system. See: <https://github.com/umutsevdi/imza/discussions/1>
+- NEW: Rewrote the agent tool call system. See: <https://github.com/umutsevdi/imza/discussions/1>
 - Tool call results use custom renderers depending on return types.
 - Clearer tool error messages: failed file lookups show the resolved path,
 edits report the searched text, and the Lua tool description documents the
@@ -400,12 +414,12 @@ into other coding agents.
 - Increased maximum timeout for streams. Added retry for server errors (HTTP 
 408, 409, 5xx).
 - Imza sends a recognizable user-agent on provider requests.
-- Loaded sessions continue in place, active chats are locked against other imza
+- Loaded sessions continue in place; active chats are locked against other imza
 processes.
-- Added `Sidechat`, a place to ask questions without disrupting the main 
-agent. The Sidechat is toggled with Ctrl+S, its context reloads from the main
-chat on the next prompt. 
-- Session explorer and Connect now deletes with the Del key, so filtering no
+- Added `Sidechat`, a place to ask questions without disrupting the main
+agent. The Sidechat is toggled with Ctrl+S; its context reloads from the main
+chat on the next prompt.
+- Session explorer and Connect now delete with the Del key, so filtering no
 longer triggers deletions.
 - Updated Subagent model picker.
 
@@ -418,8 +432,8 @@ longer triggers deletions.
 -------------------------------------------------------------------------------
 0.2.2 - 2026-09-13
 -------------------------------------------------------------------------------
-- Fixed a bug that caused curl request to abruptly end on MacOS.
-- Performance improvements in `read` tool calls and session changes
+- Fixed a bug that caused curl requests to end abruptly on macOS.
+- Performance improvements in `read` tool calls and session changes.
 - Added per-prompt overrides from Markdown files in the user data directory.
 - Improved permission system.
 - Added persistent chat input history and fixed multiline paste submission.
@@ -440,7 +454,7 @@ longer triggers deletions.
 - Text wrapping and session file locking fixes.
 - Added support for more model providers.
 - Added `find` tool.
-- Fixed various tool bugs
+- Fixed various tool bugs.
 
 -------------------------------------------------------------------------------
 0.1.3 - 2026-09-09
@@ -461,7 +475,7 @@ longer triggers deletions.
 - Added CLI commands.
 - Rewritten permission system.
     - Permissions can be set using CLI options or using user responses.
-    - Added shell command evaluation based permissions.
+    - Added shell command evaluation-based permissions.
     - Added directory access management.
 - Performance improvements on large conversations.
 - Performance improvements on large diff reviews.
@@ -472,7 +486,7 @@ longer triggers deletions.
 0.1.1 - 2026-09-05
 -------------------------------------------------------------------------------
 - Added syntax highlighting for 20 languages.
-- Markdown rendering for `ViewerModal`'s.
+- Markdown rendering for `ViewerModal`s.
 - Added labels for custom providers.
 
 -------------------------------------------------------------------------------
