@@ -36,6 +36,7 @@ namespace {
             , _layout(std::move(layout))
             , _focused(focused)
             , _editor([this] { animation::RequestAnimationFrame(); })
+            , _session_id(_state->session->session_id())
         {
             Add(_editor.input());
             _revise_button
@@ -224,10 +225,20 @@ namespace {
         // converging on the session state.
         void _maybe_reload()
         {
+            const std::string session_id  = _state->session->session_id();
+            const bool session_changed    = session_id != _session_id;
             const bool signaled           = _on_plan_changed.exchange(false);
             const std::string session_doc = _state->session->plan_doc();
-            if (!signaled && session_doc == _current) {
+            if (!session_changed && !signaled && session_doc == _current) {
                 return;
+            }
+            if (session_changed) {
+                _session_id = session_id;
+                _notes.clear();
+                _editor.close();
+                _status.clear();
+                _selected            = 0;
+                _pending_note_select = -1;
             }
             const SessionSnapshot snap = _state->session->snapshot();
             _revision                  = 0;
@@ -517,6 +528,7 @@ namespace {
         LayoutFn _layout;
         const bool* _focused;
         AnnotationEditor<int> _editor;
+        std::string _session_id;
         Component _revise_button;
         std::string _current;
         std::vector<MarkdownBlock> _blocks;

@@ -195,6 +195,12 @@ std::uint64_t Session::modal_serial() const
     return _modal_serial;
 }
 
+std::uint64_t Session::modal_generation() const
+{
+    std::lock_guard lock(_mutex);
+    return _modal_generation;
+}
+
 std::uint64_t Session::content_serial() const
 {
     std::lock_guard lock(_mutex);
@@ -404,6 +410,7 @@ void Session::restore(SessionSnapshot snapshot)
         // otherwise block compaction and switching forever.
         _cancel_dangling_tools_locked();
         ++_modal_serial;
+        ++_modal_generation;
         ++_content_serial;
     }
     _attachments_changed.publish();
@@ -1115,6 +1122,7 @@ void Session::clear_modal()
     std::lock_guard lock(_mutex);
     _modal        = std::monostate { };
     _modal_handle = std::make_shared<const ModalPayload>(_modal);
+    ++_modal_generation;
 }
 
 void Session::bump_modal_serial()
@@ -1154,6 +1162,7 @@ void Session::present_modal(ModalPayload payload)
         _phase = Phase::AWAITING;
     }
     ++_modal_serial;
+    ++_modal_generation;
 }
 
 void Session::set_phase(Phase phase)

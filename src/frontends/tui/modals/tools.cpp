@@ -289,10 +289,7 @@ namespace {
             const std::shared_ptr<const ModalPayload> payload
                 = st.modal_handle();
             if (payload->index() == 0) {
-                if (_built) {
-                    _clear_built_content();
-                }
-                _built = false;
+                _reset_built();
                 return text("");
             }
             _ensure_built(st, *payload);
@@ -313,6 +310,11 @@ namespace {
         // forwarded by hand or they never advance.
         void OnAnimation(animation::Params& params) override
         {
+            if (_built && !_session->exit_confirm()
+                && _session->modal_kind() == 0) {
+                _reset_built();
+                return;
+            }
             if (_body) {
                 _body->OnAnimation(params);
             }
@@ -425,29 +427,22 @@ namespace {
 
         void _ensure_built(const Session& st, const ModalPayload& payload)
         {
-            if (_built && _serial == st.modal_serial()) {
+            const std::uint64_t generation = st.modal_generation();
+            const std::size_t kind         = payload.index();
+            // Rebuild only on a new modal presentation or an in-place kind
+            // swap (e.g. Settings -> ModelPicker). Background serial bumps
+            // are observed directly by views that refresh (ModelPicker,
+            // Connections, MCP) so in-progress drafts and scroll stay intact.
+            if (_built && _built_generation == generation
+                && _built_kind == kind) {
                 return;
             }
-            // The wizard's step is view state, and committing an import bumps
-            // the serial (model fetches publish); rebuilding would drop the
-            // user back on the choose step. The other payloads re-read their
-            // data from the payload and survive a rebuild.
-            if (_built && std::holds_alternative<MigrateModal>(payload)
-                && std::holds_alternative<MigrateModal>(st.modal())) {
-                _serial = st.modal_serial();
-                return;
-            }
-            // The settings tabs keep draft state for the modal's lifetime;
-            // a serial bump (a manager refresh, a finished connect) must
-            // not rebuild them.
-            if (_built && std::holds_alternative<SettingsModal>(payload)) {
-                _serial = st.modal_serial();
-                return;
-            }
-            _built  = true;
-            _serial = st.modal_serial();
+            _clear_built_content();
+            _built            = true;
+            _built_kind       = kind;
+            _built_generation = generation;
             std::visit(
-                [this](const auto& payload) { _build(payload); }, payload);
+                [this](const auto& modal) { _build(modal); }, payload);
         }
 
         void _build(const PermissionPrompt& request)
@@ -618,6 +613,16 @@ namespace {
         }
 
         void _build(std::monostate) { _clear_built_content(); }
+
+        void _reset_built()
+        {
+            if (_built) {
+                _clear_built_content();
+            }
+            _built            = false;
+            _built_kind       = 0;
+            _built_generation = 0;
+        }
 
         void _clear_built_content()
         {
@@ -800,8 +805,9 @@ namespace {
 
         std::shared_ptr<ApplicationState> _state;
         std::shared_ptr<Session> _session;
-        bool _built           = false;
-        std::uint64_t _serial = 0;
+        bool _built                     = false;
+        std::size_t _built_kind         = 0;
+        std::uint64_t _built_generation = 0;
 
         QuestionForm _form;
         std::vector<CardState> _cards;

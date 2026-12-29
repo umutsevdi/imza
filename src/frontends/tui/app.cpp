@@ -741,6 +741,10 @@ namespace {
             const bool open = _state->session->exit_confirm()
                 || _state->session->modal_kind() != 0;
             if (_modal_was_open && !open) {
+                // Tear down the closed modal view immediately so its
+                // subscriptions and background workers do not linger until
+                // another modal opens.
+                (void)_modal->Render();
                 if (_phase == WorkflowPhase::PLAN) {
                     _plan_tab->TakeFocus();
                 } else {

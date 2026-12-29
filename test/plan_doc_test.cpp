@@ -467,3 +467,31 @@ TEST_CASE("wheel scroll moves the selection like review")
     const std::string head = frame();
     CHECK(head.find("Requirements") != std::string::npos);
 }
+
+TEST_CASE("plan doc clears notes and open editor when switching sessions")
+{
+    auto fx = make_focused_doc(imza::test::make_test_state(), true, skeleton);
+    (void)imza::test::to_text(fx.doc->Render(), 100, 40);
+
+    note_second_item(fx, "stale session note");
+    REQUIRE(fx.doc->OnEvent(ftxui::Event::Return));
+    const std::string before = imza::test::to_text(fx.doc->Render(), 100, 40);
+    CHECK(before.find("stale session note") != std::string::npos);
+    CHECK(before.find("Leave a note") != std::string::npos);
+
+    // Restoring another session replaces session_id() and must not carry
+    // over unsent notes or an open note editor.
+    imza::SessionSnapshot next;
+    auto docs = std::make_shared<std::vector<imza::SessionDoc>>();
+    docs->push_back(imza::SessionDoc { imza::SessionDoc::Kind::PLAN,
+        "# Requirements\nsecond session plan\n# Approach\nx\n# Changes\nx\n# "
+        "Verification\nx" });
+    next.documents = std::move(docs);
+    fx.state->session->restore(std::move(next));
+
+    const std::string after = imza::test::to_text(fx.doc->Render(), 100, 40);
+    CHECK(after.find("second session plan") != std::string::npos);
+    CHECK(after.find("stale session note") == std::string::npos);
+    CHECK(after.find("Leave a note") == std::string::npos);
+    CHECK(after.find("1 notes") == std::string::npos);
+}

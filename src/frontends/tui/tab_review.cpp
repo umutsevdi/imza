@@ -142,6 +142,9 @@ namespace {
             }
             _rendered_review = snapshot.review;
             if (snapshot.review->files.empty()) {
+                _highlights.clear();
+                _wraps.clear();
+                _highlighted_review.reset();
                 return center(
                            text("Working tree is clean") | color(PANEL_FG_DIM))
                     | flex;
@@ -150,7 +153,7 @@ namespace {
             const int review_width  = review_content_width(ctx);
             const bool side_by_side = review_width >= 100;
             _render_radius = ctx.height > 0 ? std::max(20, ctx.height) : 120;
-            _prepare_highlights(*snapshot.review, review_width, side_by_side);
+            _prepare_highlights(snapshot.review, review_width, side_by_side);
 
             Elements rows;
             for (std::size_t file_index = 0;
@@ -348,16 +351,17 @@ namespace {
         }
 
         void _prepare_highlights(
-            const RepositoryReview& review, int review_width, bool side_by_side)
+            const std::shared_ptr<const RepositoryReview>& review,
+            int review_width, bool side_by_side)
         {
-            if (_highlighted_review == &review
+            if (_highlighted_review.lock() == review
                 && _highlighted_width == review_width
                 && _highlighted_side_by_side == side_by_side) {
                 return;
             }
             _highlights.clear();
             _wraps.clear();
-            _highlighted_review       = &review;
+            _highlighted_review       = review;
             _highlighted_width        = review_width;
             _highlighted_side_by_side = side_by_side;
         }
@@ -967,7 +971,7 @@ namespace {
         mutable std::map<const ReviewLine*,
             std::pair<int, std::vector<std::string>>>
             _wraps;
-        const RepositoryReview* _highlighted_review = nullptr;
+        std::weak_ptr<const RepositoryReview> _highlighted_review;
         const std::vector<const ReviewComment*>* _file_comments = nullptr;
         std::deque<Box> _boxes;
         std::vector<int> _box_rows;

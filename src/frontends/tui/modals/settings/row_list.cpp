@@ -20,7 +20,10 @@ void RowList::_notify()
 
 void RowList::arm(int index)
 {
+    _confirm.clear();
     _confirm.arm(index);
+    _cursor.in_add   = false;
+    _cursor.selected = index;
     _notify();
 }
 
@@ -38,12 +41,21 @@ bool RowList::handle_confirm_key(const Event& event)
     if (!_confirm.any()) {
         return false;
     }
+    int target = _cursor.selected;
+    if (!_confirm.armed_at(target)) {
+        for (const auto& [index, armed] : _confirm.armed) {
+            if (armed) {
+                target = index;
+                break;
+            }
+        }
+    }
     if (event == Event::Character('y')) {
-        confirm_remove(_cursor.selected);
+        confirm_remove(target);
         return true;
     }
     if (event == Event::Character('n')) {
-        cancel_confirm(_cursor.selected);
+        cancel_confirm(target);
         return true;
     }
     return false;

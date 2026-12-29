@@ -201,6 +201,9 @@ public:
     std::size_t modal_kind() const;
     std::shared_ptr<const ModalPayload> modal_handle() const;
     std::uint64_t modal_serial() const;
+    // Incremented only when a modal opens or closes (not on refresh bumps),
+    // so views can tell a new presentation apart from an in-place refresh.
+    std::uint64_t modal_generation() const;
     std::uint64_t content_serial() const;
     std::string session_id() const;
     Phase phase() const;
@@ -372,9 +375,10 @@ private:
     ModalPayload _modal = std::monostate { };
     std::shared_ptr<const ModalPayload> _modal_handle
         = std::make_shared<const ModalPayload>();
-    bool _exit_confirm            = false;
-    std::uint64_t _modal_serial   = 0;
-    std::uint64_t _content_serial = 0;
+    bool _exit_confirm              = false;
+    std::uint64_t _modal_serial     = 0;
+    std::uint64_t _modal_generation = 0;
+    std::uint64_t _content_serial   = 0;
     Phase _phase                  = Phase::IDLE;
     Mode _mode                    = Mode::PLAN;
     std::string _client;

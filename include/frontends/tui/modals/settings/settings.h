@@ -3,6 +3,7 @@
 #include <ftxui/component/component_base.hpp>
 
 #include <functional>
+#include <initializer_list>
 #include <memory>
 #include <span>
 #include <string>
@@ -48,6 +49,19 @@ struct RowTabChrome {
         return EscapeResult::DECLINED;
     }
 };
+
+// Returns the member slot whose Component currently holds focus, so a form
+// rebuild can re-focus the replacement written into that same slot.
+inline ftxui::Component* focused_slot(
+    std::initializer_list<ftxui::Component*> slots)
+{
+    for (ftxui::Component* slot : slots) {
+        if (slot != nullptr && *slot != nullptr && (*slot)->Focused()) {
+            return slot;
+        }
+    }
+    return nullptr;
+}
 
 class SettingsTabComponent : public ftxui::ComponentBase {
 public:

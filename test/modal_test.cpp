@@ -7,6 +7,7 @@
 #include "common/modal.h"
 #include "common/util.h"
 #include "conversation/format.h"
+#include "mcp/mcp_subsystem.h"
 #include "platform/command_runner.h"
 #include "test_fs.h"
 #include "test_helpers.h"
@@ -931,4 +932,81 @@ TEST_CASE("open_commit_modal refuses when nothing is staged")
     CHECK(state->session->modal().index() == 0);
     CHECK(state->session->error().find("Stage at least one file")
         != std::string::npos);
+}
+
+TEST_CASE("modal lifecycle rebuilds, preserves drafts, and tears down on close")
+{
+    AgentEnv env;
+    ftxui::ScreenInteractive screen
+        = ftxui::ScreenInteractive::FixedSize(100, 40);
+    auto root = imza::make_repl_root(env.state, &screen);
+
+    const auto render_flat = [&] {
+        return imza::test::collapse_whitespace(imza::test::without_ansi(
+            imza::test::to_text(root->Render(), 100, 40)));
+    };
+
+    // 1. Open skill PermissionPrompt, enter REASON phase, and verify a
+    // background modal_serial bump keeps the typed rejection reason intact.
+    imza::PermissionPrompt prompt;
+    prompt.name              = "load_skill";
+    prompt.description       = "Load skill docs";
+    prompt.reason            = "skill instructions require approval";
+    prompt.allow_for_session = true;
+    prompt.id                = "manual-skill";
+    prompt.request           = imza::SkillRequest { "docs", "project",
+        "/tmp/imza-skill-regression/SKILL.md" };
+    imza::enqueue_user_modal(*env.state, prompt);
+    CHECK(render_flat().find("Allow for this session") != std::string::npos);
+    REQUIRE(imza::test::click_label(root, "Reject", 100, 40));
+    imza::test::type(root, "not safe");
+    env.session->bump_modal_serial();
+    const std::string after_bump = render_flat();
+    CHECK(after_bump.find("Reason for rejecting") != std::string::npos);
+    CHECK(after_bump.find("not safe") != std::string::npos);
+
+    imza::close_modal(*env.state);
+    (void)root->Render();
+
+    // 2. Opening Settings after a prior modal rebuilds SettingsView instead of
+    // rendering the stale prompt buttons, handles Escape cleanly, and tears
+    // down tab subscriptions on close.
+    imza::enqueue_user_modal(
+        *env.state, imza::SettingsModal::on(imza::SettingsTabId::MCP));
+    const std::string after_skill = render_flat();
+    CHECK(after_skill.find("Settings") != std::string::npos);
+    CHECK(after_skill.find("Allow for this session") == std::string::npos);
+
+    REQUIRE(env.state->mcp != nullptr);
+    imza::McpServerConfig dummy;
+    dummy.id      = "test-srv";
+    dummy.enabled = false;
+    const std::uint64_t serial_while_open = env.session->modal_serial();
+    env.state->mcp->reload({ { dummy.id, dummy } });
+    env.pump.pump();
+    CHECK(env.session->modal_serial() > serial_while_open);
+
+    REQUIRE(root->OnEvent(ftxui::Event::Escape));
+    REQUIRE(env.session->modal_kind() == 0);
+    (void)root->Render();
+    const std::uint64_t serial_after_close = env.session->modal_serial();
+    env.state->mcp->reload({ });
+    env.pump.pump();
+    CHECK(env.session->modal_serial() == serial_after_close);
+
+    // 3. ViewerModal (which leaves _body null) -> SettingsModal does not crash
+    // and still closes on Escape.
+    imza::ViewerModal viewer;
+    viewer.title   = "Preview";
+    viewer.content = "hello world";
+    imza::enqueue_user_modal(*env.state, viewer);
+    CHECK(render_flat().find("Preview") != std::string::npos);
+    imza::close_modal(*env.state);
+    (void)root->Render();
+
+    imza::enqueue_user_modal(
+        *env.state, imza::SettingsModal::on(imza::SettingsTabId::SKILLS));
+    CHECK(render_flat().find("Settings") != std::string::npos);
+    REQUIRE(root->OnEvent(ftxui::Event::Escape));
+    CHECK(env.session->modal_kind() == 0);
 }

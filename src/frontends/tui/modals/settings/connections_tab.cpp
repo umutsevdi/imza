@@ -208,6 +208,10 @@ namespace {
 
         void _rebuild()
         {
+            Component* const focused = focused_slot({ &_picker_input,
+                &_label_input, &_base_input, &_key_input, &_subscription_signin,
+                &_test_button, &_save_button });
+
             _snap      = _snap_now();
             _built     = true;
             _providers = _provider_store.provider_options();
@@ -277,9 +281,13 @@ namespace {
             _container->DetachAllChildren();
             _container->Add(_rows_container);
             _container->Add(_add_container);
-            _rows.refocus();
-            if (_rows.in_add() && _picker_input) {
-                _picker_input->TakeFocus();
+            if (focused != nullptr && *focused != nullptr) {
+                (*focused)->TakeFocus();
+            } else {
+                _rows.refocus();
+                if (_rows.in_add() && _picker_input) {
+                    _picker_input->TakeFocus();
+                }
             }
         }
 

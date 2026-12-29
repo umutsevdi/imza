@@ -104,6 +104,7 @@ namespace {
                 }
                 if (event == Event::Return) {
                     imza::delete_saved_session(*_state, _row().path);
+                    _confirm.clear();
                     return true;
                 }
                 return true;

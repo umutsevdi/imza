@@ -322,6 +322,12 @@ namespace {
 
         void _rebuild()
         {
+            Component* const focused = focused_slot({ &_picker_input,
+                &_transport_button, &_token_input, &_command_input, &_args_input,
+                &_env_input, &_workdir_input, &_url_input, &_timeout_input,
+                &_label_input, &_autoload_button, &_add_button,
+                &_signin_button });
+
             _refill_picker();
             _picker_input = make_picker_input(
                 _picker, "type to search servers",
@@ -459,6 +465,8 @@ namespace {
                 // dropping back to the rows at the top.
                 _refocus_transport = false;
                 _transport_button->TakeFocus();
+            } else if (focused != nullptr && *focused != nullptr) {
+                (*focused)->TakeFocus();
             } else {
                 _rows.refocus();
             }

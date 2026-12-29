@@ -867,3 +867,68 @@ TEST_CASE(
     CHECK(snapshot->allow.commands.front().program == "rg");
     imza::close_modal(*env.state);
 }
+
+TEST_CASE(
+    "settings tabs target mouse-armed row confirms and keep form focus on refresh")
+{
+    imza::test::IsolatedDataHome home;
+    imza::test::AgentEnv env;
+    std::string error;
+    REQUIRE(imza::allow_add_command(*env.state, "rg", error));
+    REQUIRE(imza::allow_add_command(*env.state, "git status", error));
+
+    imza::enqueue_user_modal(
+        *env.state, imza::SettingsModal::on(imza::SettingsTabId::PERMISSIONS));
+    REQUIRE(env.pump.wait_for([&] {
+        return std::holds_alternative<imza::SettingsModal>(
+            env.session->modal());
+    }));
+
+    ftxui::Component modal = imza::make_modal(env.state);
+    ftxui::Screen screen   = ftxui::Screen::Create(
+        ftxui::Dimension::Fixed(100), ftxui::Dimension::Fixed(40));
+    ftxui::Render(screen, modal->Render());
+
+    // Keyboard selection is still on row 0 ("rg"); click Remove on row 1
+    // ("git status") and confirm with 'y'.
+    bool clicked = false;
+    const std::vector<std::string> lines = imza::split_lines(screen.ToString());
+    for (std::size_t y = 0; y < lines.size() && !clicked; ++y) {
+        const std::string line = imza::test::without_ansi(lines[y]);
+        if (line.find("git status") == std::string::npos) {
+            continue;
+        }
+        const std::size_t at = line.find("Remove");
+        REQUIRE(at != std::string::npos);
+        ftxui::Mouse mouse;
+        mouse.button = ftxui::Mouse::Left;
+        mouse.motion = ftxui::Mouse::Pressed;
+        mouse.x      = static_cast<int>(at) + 1;
+        mouse.y      = static_cast<int>(y);
+        REQUIRE(modal->OnEvent(ftxui::Event::Mouse("", mouse)));
+        clicked = true;
+    }
+    REQUIRE(clicked);
+    REQUIRE(modal->OnEvent(ftxui::Event::Character('y')));
+    const auto snapshot = env.state->config->snapshot();
+    REQUIRE(snapshot->allow.commands.size() == 1);
+    CHECK(snapshot->allow.commands.front().program == "rg");
+
+    // Tab to Connections, move past the existing connection into Label, and
+    // verify a background modal_serial bump does not steal focus back to the
+    // provider picker.
+    REQUIRE(modal->OnEvent(ftxui::Event::Tab));
+    (void)modal->Render();
+    REQUIRE(modal->OnEvent(ftxui::Event::ArrowDown));
+    REQUIRE(modal->OnEvent(ftxui::Event::ArrowDown));
+    imza::test::type(modal, "my-");
+    (void)modal->Render();
+
+    env.session->bump_modal_serial();
+    (void)modal->Render();
+    imza::test::type(modal, "prod");
+    const std::string rendered = imza::test::without_ansi(
+        imza::test::to_text(modal->Render(), 100, 40));
+    CHECK(rendered.find("my-prod") != std::string::npos);
+    imza::close_modal(*env.state);
+}
