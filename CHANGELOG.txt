@@ -8,6 +8,13 @@ ISSUES & SUPPORT: <https://github.com/umutsevdi/imza/issues>
 
 CHANGELOG
 -------------------------------------------------------------------------------
+Unreleased
+-------------------------------------------------------------------------------
+- From-source builds now use CMake presets: `cmake --preset debug` (or
+`release`) then `cmake --build --preset debug`. Binaries keep their
+`build/debug/` and `build/release/` locations; packages are produced under
+`build/release/`. Building from source now requires Ninja.
+
 1.0.0 - 2026-12-28
 -------------------------------------------------------------------------------
 - Redesigned all Settings panels into one unified Settings modal with six tabs:

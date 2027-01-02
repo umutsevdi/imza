@@ -60,6 +60,7 @@ jobs:
           for attempt in 1 2 3; do
             apt-get install -y git software-properties-common ca-certificates \
                 gnupg python3 python3-pip libcurl4-openssl-dev libsecret-1-dev \
+                ninja-build \
               && break
             if [ "$attempt" = 3 ]; then exit 1; fi
             sleep 15
@@ -88,22 +89,22 @@ jobs:
           CXX: g++-14
         run: |
           export PATH="$HOME/.local/bin:$PATH"
-          cmake -B build -DCMAKE_BUILD_TYPE=Release -DIMZA_STATIC_RUNTIME=ON
+          cmake --preset release -DIMZA_STATIC_RUNTIME=ON
           # Hosted runners OOM-kill the build near the imza_tests link when
           # several -O3 test TUs compile concurrently (exit 137 mid-run).
-          cmake --build build --parallel 2
-          ./build/release/imza_tests
+          cmake --build --preset release --parallel 2
+          ctest --preset release
       - name: Package
         env:
           CC: gcc-14
           CXX: g++-14
         run: |
           export PATH="$HOME/.local/bin:$PATH"
-          cpack --config build/CPackConfig.cmake -G DEB -B build
+          cpack --config build/release/CPackConfig.cmake -G DEB -B build/release
       - uses: actions/upload-artifact@v4
         with:
           name: linux-${{ matrix.arch }}-deb
-          path: build/imza-*.deb
+          path: build/release/imza-*.deb
           if-no-files-found: error
 
   linux-rpm:
@@ -127,28 +128,28 @@ jobs:
       - name: Install dependencies
         run: |
           # EL9 ships python3.9 but the project requires Python 3.10+.
-          dnf install -y gcc-toolset-14 cmake git libcurl-devel make \
-              python3.11 rpm-build libsecret-devel
+          dnf install -y gcc-toolset-14 cmake git libcurl-devel \
+              python3.11 rpm-build libsecret-devel ninja-build
       - uses: actions/checkout@v4
         with:
           submodules: recursive
       - name: Build and test
         run: |
           source /opt/rh/gcc-toolset-14/enable
-          cmake -B build -DCMAKE_BUILD_TYPE=Release -DIMZA_STATIC_RUNTIME=ON \
+          cmake --preset release -DIMZA_STATIC_RUNTIME=ON \
               -DPython3_EXECUTABLE=/usr/bin/python3.11
           # Hosted runners OOM-kill the build near the imza_tests link when
           # several -O3 test TUs compile concurrently (exit 137 mid-run).
-          cmake --build build --parallel 2
-          ./build/release/imza_tests
+          cmake --build --preset release --parallel 2
+          ctest --preset release
       - name: Package
         run: |
           source /opt/rh/gcc-toolset-14/enable
-          cpack --config build/CPackConfig.cmake -G RPM -B build
+          cpack --config build/release/CPackConfig.cmake -G RPM -B build/release
       - uses: actions/upload-artifact@v4
         with:
           name: linux-${{ matrix.arch }}-rpm
-          path: build/imza-*.rpm
+          path: build/release/imza-*.rpm
           if-no-files-found: error
 
   macos:
@@ -167,15 +168,15 @@ jobs:
       - name: Build and test
         run: |
           sdk_root="$(xcrun --sdk macosx --show-sdk-path)"
-          cmake -B build -DCMAKE_BUILD_TYPE=Release \
+          cmake --preset release \
               -DCMAKE_OSX_SYSROOT="$sdk_root" \
               -DCURL_NO_CURL_CMAKE=ON \
               -DCURL_LIBRARY="$sdk_root/usr/lib/libcurl.tbd" \
               -DCURL_INCLUDE_DIR="$sdk_root/usr/include"
           # Heavy -O3 test TUs thrash the hosted runner to the point of the
           # job appearing hung; low parallelism keeps memory under control.
-          cmake --build build --parallel 2
-          ./build/release/imza_tests
+          cmake --build --preset release --parallel 2
+          ctest --preset release
       - name: Package
         run: |
           otool -L build/release/imza
@@ -183,11 +184,11 @@ jobs:
             echo "::error::imza is not linked to the macOS system libcurl."
             exit 1
           fi
-          cmake --build build --target package
+          cmake --build --preset release --target package
       - uses: actions/upload-artifact@v4
         with:
           name: macos
-          path: build/imza-*.pkg
+          path: build/release/imza-*.pkg
           if-no-files-found: error
 
   windows:
@@ -199,26 +200,18 @@ jobs:
         with:
           submodules: recursive
       - run: choco install innosetup -y --no-progress
-      # Multi-config generator: the test binary lands beside the release
-      # executable, so one build serves both.
+      # Ninja needs the MSVC environment; vcvars64 sets it for this step only.
       - name: Build and test
-        # Runs the suite once per test source file: doctest only emits its
-        # banners (streamed thanks to setvbuf in test_main.cpp), so a hang
-        # inside a file announces itself in the log instead of 20 minutes
-        # of silence ending in a manual abort.
-        shell: bash
-        run: |
-          cmake -S . -B build
-          cmake --build build --config Release --parallel
-          for file in test/*_test.cpp; do
-            name="$(basename "$file")"
-            echo "=== $file"
-            ./build/Release/imza_tests.exe -sf="*$name*"
-          done
+        shell: cmd
+        run: >
+          "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          && cmake --preset release
+          && cmake --build --preset release --parallel
+          && ctest --preset release
       - name: Stage installer input
         shell: bash
         run: |
-          cmake --install build --config Release --prefix "$GITHUB_WORKSPACE/staging"
+          cmake --install build/release --prefix "$GITHUB_WORKSPACE/staging"
       - name: Build installer
         shell: pwsh
         run: |

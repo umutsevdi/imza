@@ -9,13 +9,13 @@
 ; GNU GENERAL PUBLIC LICENSE
 ; ------------------------------------------------------------------------------
 
-; Change the following variable to path to the source code.
+; Path to the source tree; CI passes it as /DSource=.
 #ifndef Source
-#define Source "C:\Users\vboxuser\source\repos\imza"
+#error Source is required
 #endif
 
 #ifndef Build
-#define Build Source + "\build\x64-Release"
+#define Build Source + "\build\release"
 #endif
 
 #define imzaName "Imza"

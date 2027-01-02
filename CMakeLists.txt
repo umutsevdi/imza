@@ -31,8 +31,9 @@ endif()
 if(WIN32)
     add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN NOGDI)
 endif()
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/$<IF:$<CONFIG:Debug>,debug,release>)
-set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/$<IF:$<CONFIG:Debug>,debug,release>)
+# Presets configure one tree per config (build/debug, build/release), so
+# binaries sit at the tree root and keep their historical build/<config> paths.
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 
 option(IMZA_BUILD_TESTS "Build and run tests" YES)
 option(IMZA_PACKAGE "Package the executable" YES)
@@ -422,6 +423,9 @@ if (IMZA_BUILD_TESTS)
         imza_cmark
         doctest::doctest
     )
+    enable_testing()
+    include(${doctest_SOURCE_DIR}/scripts/cmake/doctest.cmake)
+    doctest_discover_tests(imza_tests)
     if(WIN32)
         # The loopback HTTP fixtures speak Winsock directly; do not rely on
         # curl pulling the library in transitively.

@@ -43,7 +43,7 @@ Usage:
     scripts/agent_bench.py --all                  # every known agent on PATH
     scripts/agent_bench.py imza crush codex       # named agents from PATH
     scripts/agent_bench.py --runs 5 --json
-    scripts/agent_bench.py build-release/release/imza
+    scripts/agent_bench.py build/release/imza
 
 Run against a Release build; a Debug build is not representative.
 """
@@ -65,7 +65,7 @@ import time
 KNOWN_AGENTS = ("imza", "claude", "codex", "crush", "opencode",
                 "gemini", "cline", "pi")
 
-DEFAULT_BINARY = "build-release/release/imza"
+DEFAULT_BINARY = "build/release/imza"
 DEFAULT_WORKDIR = "/tmp/imza-bench"
 PAGE_KB = 1024.0
 GROWTH_KB = 256.0
@@ -401,8 +401,8 @@ def main() -> int:
         agents = [DEFAULT_BINARY]
     else:
         print(f"no agents given and {DEFAULT_BINARY} is not built; build it "
-              f"with:\n  cmake -B build-release -DCMAKE_BUILD_TYPE=Release\n"
-              f"  cmake --build build-release -j --target imza",
+              f"with:\n  cmake --preset release\n"
+              f"  cmake --build --preset release --target imza",
               file=sys.stderr)
         return 1
 

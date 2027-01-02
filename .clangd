@@ -1,6 +1,7 @@
 # https://clangd.llvm.org/config
 ---
 CompileFlags:
+  CompilationDatabase: build/debug
   Remove:
     - -fmodules-ts
     - -fmodule-mapper=*
