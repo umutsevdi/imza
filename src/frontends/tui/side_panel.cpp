@@ -869,26 +869,34 @@ namespace {
             | color(PANEL_FG_DIM);
     }
 
+    // One single-cell icon per status, so the text column never shifts
+    // as items change state.
+    struct TodoMark {
+        std::string_view icon;
+        ftxui::Color color;
+        bool bright;
+    };
+
+    TodoMark todo_mark(TodoItem::Status status)
+    {
+        using Status = TodoItem::Status;
+        switch (status) {
+        case Status::IN_PROGRESS: return { "◉", PANEL_FG, true };
+        case Status::COMPLETED: return { "✓", PANEL_FG_DIM, false };
+        case Status::CANCELLED: return { "⊘", PANEL_FG_DIM, false };
+        case Status::PENDING: return { "○", PANEL_FG_DIM, false };
+        }
+        return { "○", PANEL_FG_DIM, false };
+    }
+
     Element todo_item(const TodoItem& it)
     {
-        using Status            = TodoItem::Status;
-        ftxui::Color mark_color = PANEL_FG_DIM;
-        bool mark_bold          = false;
-        std::string mark;
-        switch (it.status) {
-        case Status::IN_PROGRESS:
-            mark       = "→";
-            mark_color = PANEL_FG;
-            mark_bold  = true;
-            break;
-        case Status::COMPLETED: mark = "[x]"; break;
-        case Status::CANCELLED: mark = "[-]"; break;
-        case Status::PENDING: mark = "[ ]"; break;
-        }
+        using Status                = TodoItem::Status;
+        const TodoMark mark         = todo_mark(it.status);
         const bool inactive
             = it.status == Status::COMPLETED || it.status == Status::CANCELLED;
-        Element mark_el = text(mark) | color(mark_color);
-        if (mark_bold) {
+        Element mark_el = text(std::string(mark.icon)) | color(mark.color);
+        if (mark.bright) {
             mark_el = std::move(mark_el) | bold;
         }
         Element content
@@ -902,11 +910,18 @@ namespace {
 Element render_todo(const TodoList& todo, const LayoutCtx&)
 {
     Elements parts;
+    std::size_t done = 0;
     for (const auto& it : todo.items) {
+        if (it.status == TodoItem::Status::COMPLETED
+            || it.status == TodoItem::Status::CANCELLED) {
+            ++done;
+        }
         parts.push_back(todo_item(it));
     }
     Element body = parts.empty() ? dim(text("none")) : vbox(std::move(parts));
-    return titled_section("Tasks", std::move(body));
+    return titled_section("Tasks", std::move(body),
+        text(std::to_string(done) + "/" + std::to_string(todo.items.size()))
+            | color(PANEL_FG_DIM));
 }
 
 namespace {

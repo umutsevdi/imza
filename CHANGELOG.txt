@@ -10,10 +10,8 @@ CHANGELOG
 -------------------------------------------------------------------------------
 Unreleased
 -------------------------------------------------------------------------------
-- From-source builds now use CMake presets: `cmake --preset debug` (or
-`release`) then `cmake --build --preset debug`. Binaries keep their
-`build/debug/` and `build/release/` locations; packages are produced under
-`build/release/`. Building from source now requires Ninja.
+- From-source builds now use CMake presets.
+- Improved sidebar task items visually.
 
 1.0.0 - 2026-12-28
 -------------------------------------------------------------------------------
